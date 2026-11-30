@@ -3373,8 +3373,12 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   const [view, setView] = useState('grid');
   const [sort, setSort] = useState({ by: 'date', dir: 'desc' });
   const [search, setSearch] = useState('');
-  const [nav, setNav] = useState(() => { try { const s = JSON.parse(localStorage.getItem('nyza.nav') || 'null'); if (s && s.name) return s; } catch {} return { name: 'files' }; }); // {name:'files'|'shared'|'links'|'activity'|'folder'|'apps'|'app-*', id?}
-  useEffect(() => { try { localStorage.setItem('nyza.nav', JSON.stringify(nav)); } catch {} }, [nav]);
+  // The last view is remembered per account: a browser shared by two accounts
+  // (or one that used to be signed in as someone else) otherwise reopened the
+  // other account's folder on every start — "Not found", over and over.
+  const navKey = 'nyza.nav.' + (user?.id ?? '');
+  const [nav, setNav] = useState(() => { try { localStorage.removeItem('nyza.nav'); const s = JSON.parse(localStorage.getItem(navKey) || 'null'); if (s && s.name) return s; } catch {} return { name: 'files' }; }); // {name:'files'|'shared'|'links'|'activity'|'folder'|'apps'|'app-*', id?}
+  useEffect(() => { try { localStorage.setItem(navKey, JSON.stringify(nav)); } catch {} }, [nav, navKey]);
   // Browser-history integration: every in-app navigation pushes a history
   // entry, so the browser/phone back button steps through views (folder →
   // parent → … → dashboard) instead of jumping straight out.
@@ -3727,6 +3731,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
             onMoveSelection={(sel) => openMove({ kind: 'mixed', ...sel })} view={view} setView={setView} sort={sort} setSort={setSort}
             search={search} setSearch={setSearch} refreshTick={refreshTick}
             onBack={() => setNav({ name: 'files' })}
+            onGone={() => { try { history.replaceState({ nyzaNav: { name: 'files' } }, ''); } catch {} navPopping.current = true; setNav({ name: 'files' }); }}
             onOpenFolder={(f) => setNav({ name: 'folder', id: f.id })}
             onUpload={(fid, fs) => handleUpload(fid, fs)}
             onNewText={(fid) => newText(fid)}
@@ -4371,7 +4376,7 @@ function FolderView({
   folderId, view, setView, sort, setSort, search, setSearch, refreshTick,
   onBack, onOpenFolder, onUpload, onNewText, onShareFolder, onMoveFiles, onUploadLink, onOpenFile, onShareFile, onDeleteFile, onToggleStar, onDropFiles, afterChange,
   onUnzip, onVersions, onDownloadFile, onMoveFolder, onRenameFolder, onRenameFile, onShareFolderItem, onShareInternalFile, onShareInternalFolder, onDeleteFolder, onFolderColor, onLabelFile,
-  onPinFile, onPinFolder, onLockFolder, onUnlockFolder, onMoveSelection,
+  onPinFile, onPinFolder, onLockFolder, onUnlockFolder, onMoveSelection, onGone,
 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -4396,7 +4401,12 @@ function FolderView({
     setLoading(true);
     API.folder(folderId)
       .then((d) => { if (seq !== loadSeq.current) return; setData(d); setLocked(false); setLoading(false); })
-      .catch((e) => { if (seq !== loadSeq.current) return; if (e.status === 423 || e.code === 'locked') { setLocked(true); setData(null); } else { toast(e.message, 'error'); } setLoading(false); });
+      .catch((e) => { if (seq !== loadSeq.current) return; if (e.status === 423 || e.code === 'locked') { setLocked(true); setData(null); }
+        // Deleted, no longer shared, or someone else's: go home instead of
+        // leaving the user stuck on an error.
+        else if (e.status === 404 && onGone) { toast('Dieser Ordner existiert nicht mehr oder ist nicht mehr für dich freigegeben', 'error'); onGone(); return; }
+        else { toast(e.message, 'error'); }
+        setLoading(false); });
   }, [folderId]);
   useEffect(() => { load(); setSelected(new Set()); setSelectedFolders(new Set()); }, [load, refreshTick]);
 

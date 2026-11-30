@@ -24,7 +24,7 @@ export function setToken(t) {
   // different account in the same browser) must drop it, or the next account
   // keeps sending a company id it may not be allowed to see — which surfaced as
   // "Not found" when saving the Firmenprofil.
-  if (!t) localStorage.removeItem('nyza.company');
+  if (!t) { localStorage.removeItem('nyza.company'); localStorage.removeItem('nyza.nav'); }
 }
 
 /**
