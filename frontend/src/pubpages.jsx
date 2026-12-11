@@ -175,6 +175,7 @@ export function PublicSharePage({ token }) {
   const atRoot = stack.length === 0;
   const currentSubfolders = isFolder ? (atRoot ? (data.subfolders || []) : (level?.subfolders || [])) : [];
   const items = isFolder ? (atRoot ? (data.files || []) : (level?.files || [])) : (data.file ? [data.file] : []);
+  const curFolderId = atRoot ? null : stack[stack.length - 1]?.id; // ZIP only where the visitor is
   const name = isFolder ? (atRoot ? data.folder.name : (stack[stack.length - 1]?.name || '')) : (data.file?.name || 'Geteilte Datei');
   const totalSize = isFolder ? items.reduce((s, f) => s + (f.size || 0), 0) : (data.file?.size || 0);
   const galleryMode = isFolder && data.gallery;
@@ -269,8 +270,8 @@ export function PublicSharePage({ token }) {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <Btn variant={selMode ? 'primary' : 'glass'} size="md" icon={Ic.checkSquare(15)} onClick={() => { setSelMode((m) => !m); setSel(new Set()); }}>{selMode ? 'Auswahl beenden' : 'Auswählen'}</Btn>
                 {selMode && sel.size > 0
-                  ? <Btn variant="primary" size="lg" icon={Ic.download(18)} onClick={() => location.href = API.shareZipUrl(token, password, [...sel])}>{sel.size} herunterladen</Btn>
-                  : <Btn variant={selMode ? 'glass' : 'primary'} size="lg" icon={Ic.download(18)} onClick={() => location.href = API.shareZipUrl(token, password)}>Alle herunterladen</Btn>}
+                  ? <Btn variant="primary" size="lg" icon={Ic.download(18)} onClick={() => location.href = API.shareZipUrl(token, password, [...sel], curFolderId)}>{sel.size} herunterladen</Btn>
+                  : <Btn variant={selMode ? 'glass' : 'primary'} size="lg" icon={Ic.download(18)} onClick={() => location.href = API.shareZipUrl(token, password, null, curFolderId)}>Alle herunterladen</Btn>}
               </div>
             )}
           </div>
@@ -308,7 +309,7 @@ export function PublicSharePage({ token }) {
 
           {currentSubfolders.length > 0 && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 14, marginBottom: 26 }}>
-              {currentSubfolders.map((f) => <PortalFolderTile key={f.id} folder={f} onClick={() => enterFolder(f)}/>)}
+              {currentSubfolders.map((f) => <PortalFolderTile key={f.id} folder={f} onClick={() => enterFolder(f)} onDownload={data.allow_download ? () => { location.href = API.shareZipUrl(token, password, null, f.id); } : null}/>)}
             </div>
           )}
 
@@ -460,8 +461,8 @@ export function PublicSharePage({ token }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 32 }}>
               {isFolder ? (
                 <Btn variant="primary" size="xl" icon={Ic.download(20)}
-                  onClick={() => location.href = API.shareZipUrl(token, password)}>
-                  Alles herunterladen
+                  onClick={() => location.href = API.shareZipUrl(token, password, null, curFolderId)}>
+                  {atRoot ? 'Alles herunterladen' : '„' + name + '“ herunterladen'}
                 </Btn>
               ) : (
                 <Btn variant="primary" size="xl" icon={Ic.download(20)}
@@ -511,7 +512,7 @@ export function PublicSharePage({ token }) {
 
           {currentSubfolders.length > 0 && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 14, marginBottom: 26 }}>
-              {currentSubfolders.map((f) => <PortalFolderTile key={f.id} folder={f} onClick={() => enterFolder(f)}/>)}
+              {currentSubfolders.map((f) => <PortalFolderTile key={f.id} folder={f} onClick={() => enterFolder(f)} onDownload={data.allow_download ? () => { location.href = API.shareZipUrl(token, password, null, f.id); } : null}/>)}
             </div>
           )}
 
@@ -1062,12 +1063,12 @@ export function PublicFormPage({ token }) {
 // ───── Public customer portal (/portal/:token) ──────────────────────────────
 // Folder tile matching the owner's own FolderCard look (gradient header in
 // the folder's own tone, name + item count + size) — read-only, no kebab menu.
-function PortalFolderTile({ folder, onClick }) {
+function PortalFolderTile({ folder, onClick, onDownload }) {
   const t = folderTone(folder.tone);
   const tones = t.h, cc = t.c;
   return (
     <div onClick={onClick}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [{ label: 'Öffnen', icon: Ic.folder(15), onClick }]); }}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [{ label: 'Öffnen', icon: Ic.folder(15), onClick }, ...(onDownload ? [{ label: 'Herunterladen', icon: Ic.download(15), onClick: onDownload }] : [])]); }}
       style={{
       borderRadius: 'var(--r-lg)', background: 'var(--surface)', border: '1px solid var(--border)',
       overflow: 'hidden', cursor: 'pointer', transition: 'transform .2s',

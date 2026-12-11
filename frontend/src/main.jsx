@@ -93,7 +93,7 @@ function Root() {
     return <><NyzaAmbient/><PublicContentPlanPage token={route.token}/><ToastHost/><ConfirmHost/></>;
   }
   if (route.kind === 'public-share') {
-    return <><NyzaAmbient/><PublicSharePage token={route.token}/><ToastHost/></>;
+    return <><NyzaAmbient/><PublicSharePage token={route.token}/><ToastHost/><ContextMenuHost/></>;
   }
   if (route.kind === 'public-upload') {
     return <><NyzaAmbient/><PublicUploadPage token={route.token}/><ToastHost/></>;

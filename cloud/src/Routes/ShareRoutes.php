@@ -489,12 +489,37 @@ final class ShareRoutes
         if ($err) return Json::err($res, $err['error'], $err['status']);
         if (!$share['folder_id']) return Json::err($res, 'Single file — use file endpoint', 400);
 
-        $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+        // Optional ?folder=<id> → only that subfolder (where the visitor is),
+        // which must lie inside the shared tree.
+        $owner = (int)$share['user_id'];
+        $root = (int)$share['folder_id'];
+        $sub = (int)($req->getQueryParams()['folder'] ?? 0);
+        if ($sub > 0 && $sub !== $root) {
+            if (!in_array($sub, self::folderTreeIds($owner, $root), true)) return Json::err($res, 'Not found', 404);
+            $root = $sub;
+        }
+        $ids = self::folderTreeIds($owner, $root);
         $place = implode(',', array_fill(0, count($ids), '?'));
-        $files = Database::pdo()->prepare("SELECT * FROM files WHERE folder_id IN ($place) AND deleted_at IS NULL");
+        $pdo = Database::pdo();
+        $files = $pdo->prepare("SELECT * FROM files WHERE folder_id IN ($place) AND deleted_at IS NULL");
         $files->execute($ids);
         $rows = $files->fetchAll();
         if (!$rows) return Json::err($res, 'No files', 404);
+
+        // Keep the subfolder structure inside the ZIP (path relative to $root).
+        $fs = $pdo->prepare("SELECT id, parent_id, name FROM folders WHERE id IN ($place)");
+        $fs->execute($ids);
+        $byId = [];
+        foreach ($fs->fetchAll() as $f) $byId[(int)$f['id']] = $f;
+        $pathOf = static function (int $id) use ($byId, $root): string {
+            $parts = [];
+            for ($i = 0; $id !== $root && isset($byId[$id]) && $i < 100; $i++) {
+                array_unshift($parts, str_replace(['/', '\\'], '-', (string)$byId[$id]['name']));
+                $id = (int)$byId[$id]['parent_id'];
+            }
+            return $parts ? implode('/', $parts) . '/' : '';
+        };
+        $zipName = isset($byId[$root]) ? (string)$byId[$root]['name'] : 'share-' . substr($share['token'], 0, 8);
 
         // Optional ?ids=1,2,3 → only zip the selected files (customer selection).
         $idsParam = (string)($req->getQueryParams()['ids'] ?? '');
@@ -506,10 +531,10 @@ final class ShareRoutes
 
         $members = [];
         foreach ($rows as $r) {
-            $members[] = ['path' => Storage::abs($r['storage_path']), 'name' => $r['name']];
+            $members[] = ['path' => Storage::abs($r['storage_path']), 'name' => $pathOf((int)$r['folder_id']) . $r['name']];
         }
         self::logEvent((int)$share['id'], 'zip', null, null, $req);
-        \Nyza\ZipStreamer::emit($members, 'share-' . substr($share['token'], 0, 8) . '.zip');
+        \Nyza\ZipStreamer::emit($members, $zipName . '.zip');
         return $res; // unreachable — emit() exits after streaming
     }
 
