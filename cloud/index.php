@@ -370,6 +370,8 @@ $err->setDefaultErrorHandler(function ($req, $exception, $displayDetails) {
         ? $exception->getCode() : 500;
     if ($exception instanceof \Slim\Exception\HttpNotFoundException) $status = 404;
     if ($exception instanceof \Slim\Exception\HttpMethodNotAllowedException) $status = 405;
+    // DomainException = a message meant for the user (e.g. "Ordner ist gesperrt"), safe to show.
+    if ($exception instanceof \DomainException) return Json::err($res, $exception->getMessage(), $status, $status === 423 ? 'encrypted' : 'error');
     return Json::err($res, $displayDetails ? $exception->getMessage() : 'Server error', $status);
 });
 

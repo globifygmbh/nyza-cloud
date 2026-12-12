@@ -22,6 +22,7 @@ final class AuthMiddleware implements MiddlewareInterface
         try { // "zuletzt aktiv" for the admin list; throttled so it's one cheap no-op UPDATE most of the time
             \Nyza\Database::pdo()->prepare('UPDATE users SET last_seen_at = NOW() WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < NOW() - INTERVAL 5 MINUTE)')->execute([$uid]);
         } catch (\Throwable $e) {} // column missing until the migration ran
+        \Nyza\Crypt::bind($request); // keys of unlocked encrypted folders for this request only
         $request = $request->withAttribute('uid', $uid);
         return $handler->handle($request);
     }

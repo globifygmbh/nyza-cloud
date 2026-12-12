@@ -26,6 +26,7 @@ final class FolderRoutes
             $g->post('/{id}/pin', [self::class, 'pin']);
             $g->post('/{id}/lock',   [self::class, 'lock']);
             $g->post('/{id}/unlock', [self::class, 'unlock']);
+            $g->post('/{id}/open',   [self::class, 'openEncrypted']);
             $g->post('/{id}/restore', [self::class, 'restore']);
             $g->delete('/{id}',   [self::class, 'delete']);
         })->add(new AuthMiddleware());
@@ -57,7 +58,8 @@ final class FolderRoutes
     public static function decorate(array $f): array
     {
         $f['locked'] = !empty($f['lock_hash']);
-        unset($f['lock_hash']);
+        $f['encrypted'] = !empty($f['encrypted']);
+        unset($f['lock_hash'], $f['enc_salt'], $f['enc_check']); // never send the crypto material to the browser
         return $f;
     }
 
@@ -131,12 +133,23 @@ final class FolderRoutes
         $tone = in_array($b['tone'] ?? 'violet', self::TONES, true) ? $b['tone'] : 'violet';
         $parent = isset($b['parent_id']) ? (int)$b['parent_id'] : null;
         $autoRename = !empty($b['auto_rename']) ? 1 : 0;
+        if ($parent && self::isEncrypted($parent)) return Json::err($res, 'In verschlüsselten Ordnern gibt es keine Unterordner', 422, 'encrypted');
+        $encPw = (string)($b['encrypt_password'] ?? '');
+        if ($encPw !== '' && $parent) return Json::err($res, 'Verschlüsselte Ordner gibt es nur auf der obersten Ebene', 422, 'encrypted');
+        if ($encPw !== '') {
+            if (!\Nyza\Crypt::available()) return Json::err($res, 'Verschlüsselung ist auf diesem Server nicht verfügbar (PHP sodium fehlt)', 501);
+            if (strlen($encPw) < 8) return Json::err($res, 'Das Passwort braucht mindestens 8 Zeichen', 422);
+        }
 
         $stmt = Database::pdo()->prepare(
             'INSERT INTO folders (user_id, parent_id, name, kind, tone, auto_rename) VALUES (?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$uid, $parent, $name, $kind, $tone, $autoRename]);
+        $stmt->execute([$uid, $parent, $name, $kind, $tone, $encPw !== '' ? 0 : $autoRename]);
         $id = (int)Database::pdo()->lastInsertId();
+        if ($encPw !== '') {
+            [$salt, $check] = \Nyza\Crypt::setup($encPw);
+            Database::pdo()->prepare('UPDATE folders SET encrypted = 1, enc_salt = ?, enc_check = ? WHERE id = ?')->execute([$salt, $check, $id]);
+        }
         return Json::ok($res, ['folder' => self::decorate(self::fetchOne($uid, $id) ?: [])], 201);
     }
 
@@ -153,6 +166,11 @@ final class FolderRoutes
             $folder = self::fetchAny($id);
         }
         if (!$folder) return Json::err($res, 'Not found', 404);
+
+        // Encrypted folder: needs an unlock token (X-Folder-Key, from POST /open).
+        if (!empty($folder['encrypted']) && !\Nyza\Crypt::key($id)) {
+            return Json::err($res, 'Verschlüsselter Ordner — bitte entsperren', 423, 'encrypted');
+        }
 
         // Locked Vault: require the folder password before listing contents.
         if (!empty($folder['lock_hash'])) {
@@ -180,7 +198,7 @@ final class FolderRoutes
         return Json::ok($res, [
             'folder' => array_merge(self::decorate($folder), $stats[$id] ?? ['item_count' => 0, 'total_size' => 0]),
             'path' => self::ancestorPath($id),
-            'files' => $files->fetchAll(),
+            'files' => FileRoutes::reveal($files->fetchAll()),
             'subfolders' => array_map(function ($f) use ($stats) {
                 return array_merge(self::decorate($f), $stats[(int)$f['id']] ?? ['item_count' => 0, 'total_size' => 0]);
             }, $sub->fetchAll()),
@@ -225,6 +243,10 @@ final class FolderRoutes
         // Moving: parent_id may be set (int) or explicitly null (→ root).
         $movingParent = array_key_exists('parent_id', $b);
         $newParent = $movingParent ? ($b['parent_id'] !== null ? (int)$b['parent_id'] : null) : null;
+        // Encrypted folders stay on the top level (inside a shared folder they'd leak into shares) and take no subfolders.
+        if ($movingParent && $newParent !== null && (self::isEncrypted((int)$args['id']) || self::isEncrypted($newParent))) {
+            return Json::err($res, 'Verschlüsselte Ordner bleiben auf der obersten Ebene', 422, 'encrypted');
+        }
         if ($movingParent && $newParent !== null) {
             if ($newParent === $id) return Json::err($res, 'Ordner kann nicht in sich selbst verschoben werden', 422);
             // target must belong to the user and not be a descendant of $id
@@ -266,6 +288,36 @@ final class FolderRoutes
     }
 
     /** Remove the lock (requires the current password). */
+    /** True if the folder is encrypted or the file lies in one — such things are never shared. */
+    public static function encGuard(?int $folderId, ?int $fileId = null): bool
+    {
+        if ($folderId && self::isEncrypted($folderId)) return true;
+        if ($fileId) {
+            try { $s = Database::pdo()->prepare('SELECT enc_meta IS NOT NULL FROM files WHERE id = ?'); $s->execute([$fileId]); return (bool)$s->fetchColumn(); }
+            catch (\Throwable $e) { return false; }
+        }
+        return false;
+    }
+
+    public static function isEncrypted(int $folderId): bool
+    {
+        try { $s = Database::pdo()->prepare('SELECT encrypted FROM folders WHERE id = ?'); $s->execute([$folderId]); return (int)$s->fetchColumn() === 1; }
+        catch (\Throwable $e) { return false; } // column missing until migration 073
+    }
+
+    /** Check the password of an encrypted folder and hand out a 12 h unlock token. */
+    public static function openEncrypted(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $id = (int)$args['id'];
+        $f = self::fetchOne($uid, $id);
+        if (!$f || empty($f['encrypted'])) return Json::err($res, 'Not found', 404);
+        if (!\Nyza\RateLimiter::allowReq($req, 'enc_open', 10, 300, (string)$id)) return Json::err($res, 'Zu viele Versuche — bitte später', 429, 'rate_limited');
+        $key = \Nyza\Crypt::unlock((string)(((array)$req->getParsedBody())['password'] ?? ''), (string)$f['enc_salt'], (string)$f['enc_check']);
+        if (!$key) return Json::err($res, 'Falsches Passwort', 403, 'bad_password');
+        return Json::ok($res, ['token' => \Nyza\Crypt::token($id, $key)]);
+    }
+
     public static function unlock(Request $req, Response $res, array $args): Response
     {
         $uid = (int)$req->getAttribute('uid');

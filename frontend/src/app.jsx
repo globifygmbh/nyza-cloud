@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import QRCode from 'qrcode';
-import { API, BASE, getToken, setToken, getCompany, setCompany, reconcileCompany } from './api.js';
+import { API, BASE, getToken, setToken, getCompany, setCompany, reconcileCompany, ekParam } from './api.js';
 import { ContentPlanApp } from './contentplan.jsx';
 import { ListsApp } from './lists.jsx';
 import {
@@ -61,8 +61,8 @@ function useIsMobile() {
 // Authenticated media URL — <img>/<video>/<iframe> can't send an Authorization
 // header, so the JWT rides along as ?token= (backend Auth::fromRequest accepts
 // it as a fallback).
-const fileSrc = (id) => API.fileRawUrl(id) + '?token=' + (getToken() || '');
-const fileDownload = (id) => API.fileRawUrl(id) + '?token=' + (getToken() || '');
+const fileSrc = (id) => API.fileRawUrl(id) + '?token=' + (getToken() || '') + ekParam();
+const fileDownload = (id) => API.fileRawUrl(id) + '?token=' + (getToken() || '') + ekParam();
 
 // Textual files the in-app viewer can show (and, for owners, edit).
 const TEXT_EXT = ['txt','md','markdown','csv','tsv','log','json','xml','yml','yaml','ini','conf','cfg','env','js','jsx','ts','tsx','css','scss','less','html','htm','sql','py','rb','go','rs','java','c','cpp','h','hpp','sh','bash'];
@@ -2124,6 +2124,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
           )}
           {!!folder.pinned && !selecting && <div style={chip} title="Angepinnt">{Ic.pin(12)}</div>}
           {!!folder.locked && <div style={chip} title="Gesperrt">{Ic.lock(12)}</div>}
+          {!!folder.encrypted && <div style={chip} title="Verschlüsselt">{Ic.shield(12)}</div>}
           <span style={{ flex: 1 }}/>
           {folder.kind === 'gallery' && <span style={{ fontSize: 10.5, fontWeight: 600, padding: '3px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.2)' }}>Galerie</span>}
           {onContext ? (
@@ -3708,8 +3709,11 @@ function VersionHistoryModal({ file, onClose, onChanged }) {
   );
 }
 
-function NewFolderModal({ title = 'Neuer Ordner', onCreate, onCancel, onClose }) {
+function NewFolderModal({ title = 'Neuer Ordner', onCreate, onCancel, onClose, allowEncrypt = false }) {
   const [name, setName] = useState('');
+  const [encrypt, setEncrypt] = useState(false);
+  const [encPw, setEncPw] = useState('');
+  const [encPw2, setEncPw2] = useState('');
   const [kind, setKind] = useState('normal');
   const [tone, setTone] = useState('violet');
   const [templateId, setTemplateId] = useState('');
@@ -3717,7 +3721,14 @@ function NewFolderModal({ title = 'Neuer Ordner', onCreate, onCancel, onClose })
   const inputRef = useRef(null);
   useEffect(() => { setTimeout(() => inputRef.current?.focus(), 60); }, []);
   const handleCancel = onCancel || onClose;
-  const submit = () => { if (name.trim()) onCreate(name.trim(), kind, tone, templateId || null); };
+  const submit = () => {
+    if (!name.trim()) return;
+    if (encrypt) {
+      if (encPw.length < 8) { toast('Das Passwort braucht mindestens 8 Zeichen', 'error'); return; }
+      if (encPw !== encPw2) { toast('Die Passwörter stimmen nicht überein', 'error'); return; }
+    }
+    onCreate(name.trim(), kind, tone, encrypt ? null : (templateId || null), encrypt ? encPw : null);
+  };
   return (
     <div className="nyza-modal-backdrop" onClick={onCancel}>
       <Glass style={{ width: '100%', maxWidth: 480, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
@@ -3764,7 +3775,25 @@ function NewFolderModal({ title = 'Neuer Ordner', onCreate, onCancel, onClose })
               ))}
             </div>
           </div>
-          {templates.length > 0 && (
+          {allowEncrypt && (
+            <div style={{ marginBottom: 18, padding: '12px 14px', borderRadius: 'var(--r-md)', border: '1px solid ' + (encrypt ? 'var(--accent)' : 'var(--border)'), background: encrypt ? 'color-mix(in oklab, var(--accent) 8%, var(--surface))' : 'var(--surface-hi)' }}>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
+                <input type="checkbox" checked={encrypt} onChange={(e) => setEncrypt(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)', marginTop: 1 }}/>
+                <span>
+                  <span style={{ fontSize: 13.5, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>{Ic.shield(14)} Verschlüsselt mit eigenem Passwort</span>
+                  <span style={{ display: 'block', fontSize: 11.5, color: 'var(--fg-3)', marginTop: 3, lineHeight: 1.45 }}>Inhalte und Dateinamen liegen am Server und im Backup nur verschlüsselt. Nicht teilbar, nicht im Finder, keine Unterordner.</span>
+                </span>
+              </label>
+              {encrypt && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                  <input type="password" autoComplete="new-password" value={encPw} onChange={(e) => setEncPw(e.target.value)} placeholder="Ordner-Passwort (min. 8 Zeichen)" aria-label="Ordner-Passwort" style={{ height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' }}/>
+                  <input type="password" autoComplete="new-password" value={encPw2} onChange={(e) => setEncPw2(e.target.value)} placeholder="Passwort wiederholen" aria-label="Passwort wiederholen" style={{ height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' }}/>
+                  <div style={{ fontSize: 12, color: 'var(--danger)', lineHeight: 1.45 }}>Passwort vergessen = Dateien weg. Niemand kann es zurücksetzen, auch kein Admin und kein Backup.</div>
+                </div>
+              )}
+            </div>
+          )}
+          {templates.length > 0 && !encrypt && (
             <div style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-3)', marginBottom: 8 }}>Vorlage (optional)</div>
               <select value={templateId} onChange={(e) => setTemplateId(e.target.value)} style={{
@@ -4259,7 +4288,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
             onUnlockFolder={(f) => setLockTarget({ folder: f, mode: 'remove' })}
             onMoveFiles={(ids) => openMove({ kind: 'files', ids })}
             onDeleteFolder={async (f) => { if (!await confirmDialog({ title: 'Ordner in den Papierkorb?', message: `„${f.name}" und alle enthaltenen Dateien werden in den Papierkorb verschoben. Du kannst sie dort wiederherstellen.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFolder(f.id); toast('Ordner in den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
-            onNewFolder={async (name, kind, tone, templateId) => { try { const d = await API.newFolder({ name, kind, tone }); if (templateId) { const tpls = JSON.parse(localStorage.getItem('nyza.folderTemplates') || '[]'); const tpl = tpls.find((t) => t.id === templateId); if (tpl) { for (const sub of (tpl.folders || [])) { await API.newFolder({ name: sub, kind: 'normal', tone, parent_id: d.folder.id }).catch(() => {}); } } } toast('Ordner erstellt', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
+            onNewFolder={async (name, kind, tone, templateId, encPw) => { try { const d = await API.newFolder({ name, kind, tone, ...(encPw ? { encrypt_password: encPw } : {}) }); if (templateId) { const tpls = JSON.parse(localStorage.getItem('nyza.folderTemplates') || '[]'); const tpl = tpls.find((t) => t.id === templateId); if (tpl) { for (const sub of (tpl.folders || [])) { await API.newFolder({ name: sub, kind: 'normal', tone, parent_id: d.folder.id }).catch(() => {}); } } } toast('Ordner erstellt', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
             onUpload={(fid, fs) => handleUpload(fid, fs)}
             onNewText={() => newText(null)}
             onUploadLink={() => { setUploadLinkFolder(null); setShowUploadLinkModal(true); }}
@@ -4473,13 +4502,13 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
           onClose={() => setShowFab(false)}/>
       )}
       {showNewFolderMobile && (
-        <NewFolderModal
+        <NewFolderModal allowEncrypt={nav.name !== 'folder'}
           onClose={() => setShowNewFolderMobile(false)}
           onCancel={() => setShowNewFolderMobile(false)}
-          onCreate={async (name, kind, tone, templateId) => {
+          onCreate={async (name, kind, tone, templateId, encPw) => {
             const fid = nav.name === 'folder' ? nav.id : null;
             try {
-              const d = await API.newFolder({ name, kind, tone, parent_id: fid });
+              const d = await API.newFolder({ name, kind, tone, parent_id: fid, ...(encPw ? { encrypt_password: encPw } : {}) });
               if (templateId) {
                 const templates = JSON.parse(localStorage.getItem('nyza.folderTemplates') || '[]');
                 const tmpl = templates.find((t) => t.id === templateId);
@@ -4733,7 +4762,7 @@ function FilesView({
         ) : (
           <>
             <SectionHeader title="Ordner" count={fFolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingFolder(true)}>Neuer Ordner</Btn>}/>
-            {creatingFolder && <NewFolderModal onCreate={(n, k, t, tid) => { onNewFolder(n, k, t, tid); setCreatingFolder(false); }} onCancel={() => setCreatingFolder(false)}/>}
+            {creatingFolder && <NewFolderModal allowEncrypt onCreate={(n, k, t, tid, pw) => { onNewFolder(n, k, t, tid, pw); setCreatingFolder(false); }} onCancel={() => setCreatingFolder(false)}/>}
             {foldersLoading ? (
               <SkeletonGrid count={4}/>
             ) : fFolders.length > 0 ? (
@@ -4942,7 +4971,7 @@ function FolderView({
   const [tagFilter, setTagFilter] = useState(null);   // tagId | null
   const [labelFilter, setLabelFilter] = useState(null); // 'red'|'yellow'|'green' | null
   const [tagTarget, setTagTarget] = useState(null);   // file being tagged
-  const [locked, setLocked] = useState(false);
+  const [locked, setLocked] = useState(false); // false | 'pass' (Zugriffssperre) | 'encrypted'
   const [pin, setPin] = useState('');
 
   // Only the newest request may update the view: on a slow connection an
@@ -4953,7 +4982,7 @@ function FolderView({
     setLoading(true);
     API.folder(folderId)
       .then((d) => { if (seq !== loadSeq.current) return; setData(d); setLocked(false); setLoading(false); })
-      .catch((e) => { if (seq !== loadSeq.current) return; if (e.status === 423 || e.code === 'locked') { setLocked(true); setData(null); }
+      .catch((e) => { if (seq !== loadSeq.current) return; if (e.status === 423 || e.code === 'locked') { setLocked(e.code === 'encrypted' ? 'encrypted' : 'pass'); setData(null); }
         // Deleted, no longer shared, or someone else's: go home instead of
         // leaving the user stuck on an error.
         else if (e.status === 404 && onGone) { toast('Dieser Ordner existiert nicht mehr oder ist nicht mehr für dich freigegeben', 'error'); onGone(); return; }
@@ -4962,11 +4991,17 @@ function FolderView({
   }, [folderId]);
   useEffect(() => { load(); setSelected(new Set()); setSelectedFolders(new Set()); }, [load, refreshTick]);
 
-  const submitPin = () => {
+  const submitPin = async () => {
     if (!pin) return;
+    if (locked === 'encrypted') { // the server checks the password and returns a 12 h unlock token
+      try { const d = await API.openEncFolder(folderId, pin); sessionStorage.setItem('nyza.fkey.' + folderId, d.token); setPin(''); load(); }
+      catch (e) { toast(e.message, 'error'); }
+      return;
+    }
     try { sessionStorage.setItem('nyza.flock.' + folderId, pin); } catch {}
     setPin(''); load();
   };
+  const lockEncrypted = () => { try { sessionStorage.removeItem('nyza.fkey.' + folderId); } catch {} setData(null); setLocked('encrypted'); };
 
   if (locked) {
     return (
@@ -4975,8 +5010,8 @@ function FolderView({
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <Glass style={{ width: '100%', maxWidth: 380, borderRadius: 'var(--r-xl)', padding: 32, textAlign: 'center' }}>
             <div style={{ width: 56, height: 56, borderRadius: 'var(--r-lg)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 18px', boxShadow: '0 12px 32px -8px var(--accent-glow)' }}>{Ic.lock(24)}</div>
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 600, margin: 0 }}>Gesperrter Ordner</h2>
-            <p style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: 8 }}>Bitte Ordner-Passwort eingeben.</p>
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 600, margin: 0 }}>{locked === 'encrypted' ? 'Verschlüsselter Ordner' : 'Gesperrter Ordner'}</h2>
+            <p style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: 8 }}>{locked === 'encrypted' ? 'Die Dateien sind verschlüsselt. Mit dem Ordner-Passwort werden sie für 12 Stunden in diesem Tab lesbar.' : 'Bitte Ordner-Passwort eingeben.'}</p>
             <form onSubmit={(e) => { e.preventDefault(); submitPin(); }} style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} aria-label="Passwort" placeholder="Passwort"
                 style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', textAlign: 'center' }}/>
@@ -5048,7 +5083,7 @@ function FolderView({
     if (e.target.closest('[data-fid]')) return;
     e.preventDefault();
     openContextMenu(e.clientX, e.clientY, [
-      { label: 'Neuer Unterordner', icon: Ic.folder(15), onClick: () => setCreatingSubfolder(true) },
+      !folder.encrypted && { label: 'Neuer Unterordner', icon: Ic.folder(15), onClick: () => setCreatingSubfolder(true) },
       { label: 'Notiz erstellen', icon: Ic.fileGen(15), onClick: () => onNewText(folder.id) },
       { label: 'Hochladen', icon: Ic.upload(15), onClick: () => onUpload(folder.id) },
       { separator: true },
@@ -5064,9 +5099,13 @@ function FolderView({
         selectMode={selectMode} onSelectMode={(v) => { setSelectMode(v); if (!v) { setSelected(new Set()); setSelectedFolders(new Set()); } }}
         right={
           <div style={{ display: 'flex', gap: 8 }}>
-            <Btn variant="glass" size="sm" icon={Ic.fileGen(14)} onClick={() => onNewText(folder.id)}>Notiz</Btn>
-            <Btn variant="glass" size="sm" icon={Ic.link(14)} onClick={() => onUploadLink(folder)}>Upload-Link</Btn>
-            <Btn variant="glass" size="sm" icon={Ic.share(14)} onClick={() => onShareFolder(folder)}>Teilen</Btn>
+            {folder.encrypted ? (
+              <Btn variant="glass" size="sm" icon={Ic.lock(14)} onClick={lockEncrypted} title="Verschlüsselt — jetzt wieder sperren">Sperren</Btn>
+            ) : (<>
+              <Btn variant="glass" size="sm" icon={Ic.fileGen(14)} onClick={() => onNewText(folder.id)}>Notiz</Btn>
+              <Btn variant="glass" size="sm" icon={Ic.link(14)} onClick={() => onUploadLink(folder)}>Upload-Link</Btn>
+              <Btn variant="glass" size="sm" icon={Ic.share(14)} onClick={() => onShareFolder(folder)}>Teilen</Btn>
+            </>)}
             <Btn variant="primary" size="sm" icon={Ic.upload(14)} onClick={() => onUpload(folder.id)}>Hochladen</Btn>
           </div>
         }
@@ -5084,7 +5123,7 @@ function FolderView({
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 600, letterSpacing: -0.8, margin: 0 }}>{folder.name}</h1>
         </div>
 
-        <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>
+        {!folder.encrypted && <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>}
         {creatingSubfolder && <NewFolderModal title="Neuer Unterordner" onCreate={async (n, k, t) => { try { await API.newFolder({ name: n, kind: k, tone: t, parent_id: folderId }); toast('Unterordner erstellt', 'success'); setCreatingSubfolder(false); load(); } catch (e) { toast(e.message, 'error'); } }} onCancel={() => setCreatingSubfolder(false)}/>}
         {subfolders.length > 0 && (
           <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 32 }}>

@@ -202,6 +202,9 @@ final class FileRoutes
 
         $movingFolder = array_key_exists('folder_id', $b);
         $target = $movingFolder && $b['folder_id'] !== null ? (int)$b['folder_id'] : null;
+        if (!empty($f['enc_meta']) || ($movingFolder && $target !== null && FolderRoutes::isEncrypted($target))) {
+            if ($movingFolder || array_key_exists('name', $b)) return Json::err($res, 'Dateien in verschlüsselten Ordnern können nicht verschoben oder umbenannt werden', 422, 'encrypted');
+        }
         if ($movingFolder && $target !== null && !self::folderOwned($uid, $target)) {
             return Json::err($res, 'Zielordner nicht gefunden', 404);
         }
@@ -237,6 +240,11 @@ final class FileRoutes
             return Json::err($res, 'Zielordner nicht gefunden', 404);
         }
         $place = implode(',', array_fill(0, count($ids), '?'));
+        $enc = Database::pdo()->prepare("SELECT COUNT(*) FROM files WHERE user_id = ? AND id IN ($place) AND enc_meta IS NOT NULL");
+        $enc->execute(array_merge([$uid], $ids));
+        if ((int)$enc->fetchColumn() > 0 || ($target !== null && FolderRoutes::isEncrypted($target))) {
+            return Json::err($res, 'Verschlüsselte Ordner: Verschieben hinein oder heraus ist nicht möglich', 422, 'encrypted');
+        }
         Database::pdo()->prepare("UPDATE files SET folder_id = ? WHERE user_id = ? AND id IN ($place)")
             ->execute(array_merge([$target, $uid], $ids));
         return Json::ok($res, ['ok' => true, 'moved' => count($ids)]);
@@ -257,6 +265,11 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchReadable($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        if (!empty($f['enc_meta'])) { // no cached (= unencrypted) thumbnails: send the decrypted original
+            $em = self::encMeta($f);
+            if (!$em) return Json::err($res, 'Ordner ist gesperrt', 423, 'encrypted');
+            \Nyza\Crypt::send($f, $em[0], $em[1], false);
+        }
         return self::serveThumb($res, $f);
     }
 
@@ -272,6 +285,7 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchOne($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        if (!empty($f['enc_meta'])) return self::encBlocked($res);
         if (!in_array($f['kind'] ?? '', ['video', 'pdf'], true)) return Json::err($res, 'Nur für Videos und PDFs', 422);
 
         $up = $req->getUploadedFiles()['poster'] ?? null;
@@ -318,6 +332,7 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchReadable($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        if (!empty($f['enc_meta'])) return self::encBlocked($res);
         $abs = Storage::abs($f['storage_path']);
         $out = [];
         if (is_file($abs)) {
@@ -677,6 +692,7 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchOne($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        if (!empty($f['enc_meta'])) return self::encBlocked($res);
 
         $b = (array) $req->getParsedBody();
         if (!array_key_exists('content', $b)) return Json::err($res, 'content required', 422);
@@ -787,6 +803,7 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchReadable($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        if (!empty($f['enc_meta'])) return self::encBlocked($res);
         // Versions belong to the file's OWNER; scope by the file's user_id so a
         // shared viewer sees the (read-only) history too.
         $ownerId = (int)$f['user_id'];
@@ -867,6 +884,7 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchOne($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        if (!empty($f['enc_meta'])) return self::encBlocked($res);
         if (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) !== 'zip') {
             return Json::err($res, 'Keine ZIP-Datei', 422);
         }
@@ -1061,7 +1079,7 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchReadable($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
-        return Json::ok($res, ['file' => $f]);
+        return Json::ok($res, ['file' => self::reveal([$f])[0]]);
     }
 
     public static function raw(Request $req, Response $res, array $args): Response
@@ -1069,6 +1087,11 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $f = self::fetchReadable($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        if (!empty($f['enc_meta'])) {
+            $em = self::encMeta($f);
+            if (!$em) return Json::err($res, 'Ordner ist gesperrt', 423, 'encrypted');
+            \Nyza\Crypt::send($f, $em[0], $em[1], isset($req->getQueryParams()['dl']));
+        }
         // Mark as recently opened (best-effort) — only for the file's OWNER, so a
         // shared viewer never bumps someone else's recents. Scoped by user_id.
         try { Database::pdo()->prepare('UPDATE files SET opened_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')->execute([(int)$f['id'], $uid]); } catch (\Throwable $e) {}
@@ -1148,7 +1171,7 @@ final class FileRoutes
             $stmt = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND deleted_at IS NULL AND id IN ($place)");
             $stmt->execute(array_merge([$uid], $ids));
         }
-        $files = $stmt->fetchAll();
+        $files = array_values(array_filter($stmt->fetchAll(), fn($f) => empty($f['enc_meta'])));
         if (!$files) return Json::err($res, 'No files found', 404);
 
         // True streaming archive: constant memory, no temp file, instant start.
@@ -1173,6 +1196,9 @@ final class FileRoutes
     {
         $pdo = Database::pdo();
         $kind = Storage::kindFromMime($mime);
+        if ($folder !== null && FolderRoutes::isEncrypted($folder)) {
+            return self::insertEncrypted($uid, $folder, $name, $rel, $mime, $kind, $size);
+        }
         $hue = (crc32($name) % 360);
         // Pull the photo's real capture date from EXIF so galleries group by
         // when the shot was taken, not when it landed on the server.
@@ -1194,6 +1220,55 @@ final class FileRoutes
      * rename it to "YYYY-MM-DD_Vendor_amount.ext". Silently no-ops when the
      * folder isn't flagged, OCR is unavailable or nothing useful was read.
      */
+    /**
+     * Encrypted folder: seal the stored file in place; the real name/type go into enc_meta,
+     * files.name gets a neutral placeholder (other lists, search and activity only ever see that).
+     * Without an unlock token the upload is refused and the plaintext removed right away.
+     */
+    private static function insertEncrypted(int $uid, int $folder, string $name, string $rel, string $mime, string $kind, int $size): int
+    {
+        $abs = Storage::abs($rel);
+        $key = \Nyza\Crypt::key($folder);
+        if (!$key) { @unlink($abs); throw new \DomainException('Ordner ist gesperrt — bitte zuerst entsperren', 423); }
+        try { \Nyza\Crypt::encryptFile($abs, $key); }
+        catch (\Throwable $e) { @unlink($abs); throw $e; }
+        $meta = \Nyza\Crypt::seal(json_encode(['name' => $name, 'mime' => $mime, 'kind' => $kind], JSON_UNESCAPED_UNICODE), $key);
+        $pdo = Database::pdo();
+        $pdo->prepare(
+            'INSERT INTO files (user_id, folder_id, name, storage_path, mime_type, size, kind, hue, enc_meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$uid, $folder, 'Verschlüsselt ' . bin2hex(random_bytes(3)), $rel, 'application/octet-stream', $size, 'doc', 270, $meta]);
+        $id = (int)$pdo->lastInsertId();
+        $pdo->prepare('UPDATE users SET storage_used = storage_used + ? WHERE id = ?')->execute([$size, $uid]);
+        return $id;
+    }
+
+    /** Swap in the real name/type of encrypted files whose folder is unlocked in this request. */
+    public static function reveal(array $rows): array
+    {
+        foreach ($rows as &$r) {
+            if (empty($r['enc_meta'])) continue;
+            $key = $r['folder_id'] ? \Nyza\Crypt::key((int)$r['folder_id']) : null;
+            $m = $key ? json_decode((string)\Nyza\Crypt::open($r['enc_meta'], $key), true) : null;
+            if (is_array($m)) { $r['name'] = $m['name']; $r['mime_type'] = $m['mime']; $r['kind'] = $m['kind']; }
+            $r['encrypted'] = true;
+            unset($r['enc_meta']);
+        }
+        return $rows;
+    }
+
+    /** Encrypted file + its folder key, or null (caller answers 423). */
+    private static function encMeta(array $f): ?array
+    {
+        $key = $f['folder_id'] ? \Nyza\Crypt::key((int)$f['folder_id']) : null;
+        $m = $key ? json_decode((string)\Nyza\Crypt::open($f['enc_meta'], $key), true) : null;
+        return is_array($m) ? [$m, $key] : null;
+    }
+
+    private static function encBlocked(Response $res): Response
+    {
+        return Json::err($res, 'Bei Dateien in verschlüsselten Ordnern nicht möglich', 422, 'encrypted');
+    }
+
     private static function maybeAutoRename(int $uid, int $id, ?int $folder, string $name, string $mime, string $rel): void
     {
         if ($folder === null) return;

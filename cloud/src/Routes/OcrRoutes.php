@@ -60,7 +60,7 @@ final class OcrRoutes
         $b = (array)$req->getParsedBody();
         $fileId = (int)($b['file_id'] ?? 0);
         if ($fileId <= 0) return Json::err($res, 'Keine Datei', 422);
-        $s = Database::pdo()->prepare('SELECT storage_path, mime_type, size FROM files WHERE id = ? AND user_id = ? AND deleted_at IS NULL');
+        $s = Database::pdo()->prepare('SELECT storage_path, mime_type, size FROM files WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND enc_meta IS NULL');
         $s->execute([$fileId, $uid]);
         $f = $s->fetch();
         if (!$f) return Json::err($res, 'Datei nicht gefunden', 404);

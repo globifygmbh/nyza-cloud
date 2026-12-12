@@ -103,6 +103,7 @@ final class InternalShareRoutes
         $target = isset($b['target_user_id']) ? (int)$b['target_user_id'] : 0;
         $folderId = array_key_exists('folder_id', $b) && $b['folder_id'] !== null && $b['folder_id'] !== '' ? (int)$b['folder_id'] : null;
         $fileId   = array_key_exists('file_id', $b)   && $b['file_id']   !== null && $b['file_id']   !== '' ? (int)$b['file_id']   : null;
+        if (FolderRoutes::encGuard($folderId, $fileId)) return Json::err($res, 'Verschlüsselte Ordner können nicht geteilt werden', 422, 'encrypted');
         $canEdit = !empty($b['can_edit']) ? 1 : 0;
 
         if ($target <= 0) return Json::err($res, 'target_user_id required', 422);

@@ -41,6 +41,19 @@ export function reconcileCompany(companies, active) {
   return next;
 }
 
+// Unlock tokens of encrypted folders (this tab only): "<folderId>:<token>,…".
+export function folderKeys() {
+  try {
+    const out = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith('nyza.fkey.')) out.push(k.slice(10) + ':' + sessionStorage.getItem(k));
+    }
+    return out.join(',');
+  } catch { return ''; }
+}
+export const ekParam = () => { const k = folderKeys(); return k ? '&ek=' + encodeURIComponent(k) : ''; };
+
 async function request(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (!(opts.body instanceof FormData) && opts.body && !headers['Content-Type']) {
@@ -51,6 +64,8 @@ async function request(path, opts = {}) {
   if (token && !opts.skipAuth) headers['Authorization'] = 'Bearer ' + token;
   const company = getCompany();
   if (company && !opts.skipAuth) headers['X-Company-Id'] = company;
+  const fk = !opts.skipAuth && folderKeys();
+  if (fk) headers['X-Folder-Key'] = fk;
 
   const res = await fetch(url(path), { ...opts, headers });
   const ct = res.headers.get('Content-Type') || '';
@@ -100,6 +115,7 @@ function upload(path, file, extraFields = {}, onProgress, signal) {
     xhr.open('POST', url(path));
     const token = getToken();
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    const fk = folderKeys(); if (fk) xhr.setRequestHeader('X-Folder-Key', fk);
     if (signal) {
       if (signal.aborted) { xhr.abort(); return reject(Object.assign(new Error('Abgebrochen'), { code: 'aborted' })); }
       signal.addEventListener('abort', () => xhr.abort(), { once: true });
@@ -130,6 +146,7 @@ function rawPut(path, blob, onProgress, signal) {
     xhr.open('POST', url(path));
     const token = getToken();
     if (token) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+    const fk = folderKeys(); if (fk) xhr.setRequestHeader('X-Folder-Key', fk);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     if (signal) {
       if (signal.aborted) { xhr.abort(); return reject(Object.assign(new Error('Abgebrochen'), { code: 'aborted' })); }
@@ -225,7 +242,8 @@ export const API = {
   deleteFile:  (id) => request('/api/files/' + id, { method: 'DELETE' }),
   fileRawUrl:  (id) => url('/api/files/' + id + '/raw'),
   zipUrl:      (ids) => url('/api/zip/files') + '?ids=' + ids.join(',') + '&token=' + (getToken() || ''),
-  thumbUrl:    (id) => url('/api/files/' + id + '/thumb') + '?token=' + (getToken() || ''),
+  thumbUrl:    (id) => url('/api/files/' + id + '/thumb') + '?token=' + (getToken() || '') + ekParam(),
+  openEncFolder: (id, password) => request('/api/folders/' + id + '/open', { method: 'POST', body: { password } }),
   setPoster:   (id, blob) => { const fd = new FormData(); fd.append('poster', blob, 'poster.jpg'); return request('/api/files/' + id + '/poster', { method: 'POST', body: fd }); },
   unzipFile:   (id) => request('/api/files/' + id + '/unzip', { method: 'POST', body: {} }),
   createText:  (body) => request('/api/files/text', { method: 'POST', body }),

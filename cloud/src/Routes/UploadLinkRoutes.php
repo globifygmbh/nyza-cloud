@@ -60,6 +60,7 @@ final class UploadLinkRoutes
         $folderId = (int)($b['folder_id'] ?? 0);
         $title = trim((string)($b['title'] ?? ''));
         if (!$folderId || $title === '') return Json::err($res, 'folder_id and title required', 422);
+        if (FolderRoutes::encGuard($folderId)) return Json::err($res, 'Upload-Links in verschlüsselte Ordner sind nicht möglich', 422, 'encrypted');
 
         // verify folder belongs to user
         $check = Database::pdo()->prepare('SELECT 1 FROM folders WHERE id = ? AND user_id = ?');

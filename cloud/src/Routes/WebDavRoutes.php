@@ -124,10 +124,10 @@ final class WebDavRoutes
     {
         $pdo = Database::pdo();
         if ($parent === null) {
-            $stmt = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id IS NULL AND name = ? AND deleted_at IS NULL LIMIT 1');
+            $stmt = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id IS NULL AND name = ? AND deleted_at IS NULL AND encrypted = 0 LIMIT 1');
             $stmt->execute([$uid, $name]);
         } else {
-            $stmt = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id = ? AND name = ? AND deleted_at IS NULL LIMIT 1');
+            $stmt = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id = ? AND name = ? AND deleted_at IS NULL AND encrypted = 0 LIMIT 1');
             $stmt->execute([$uid, $parent, $name]);
         }
         return $stmt->fetch() ?: null;
@@ -241,10 +241,10 @@ final class WebDavRoutes
     {
         $pdo = Database::pdo();
         if ($parent === null) {
-            $s = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY name');
+            $s = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id IS NULL AND deleted_at IS NULL AND encrypted = 0 ORDER BY name');
             $s->execute([$uid]);
         } else {
-            $s = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id = ? AND deleted_at IS NULL ORDER BY name');
+            $s = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND parent_id = ? AND deleted_at IS NULL AND encrypted = 0 ORDER BY name');
             $s->execute([$uid, $parent]);
         }
         return $s->fetchAll();

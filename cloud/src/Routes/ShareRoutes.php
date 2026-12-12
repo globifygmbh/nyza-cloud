@@ -328,6 +328,7 @@ final class ShareRoutes
         $folder = isset($b['folder_id']) ? (int)$b['folder_id'] : null;
         $file = isset($b['file_id']) ? (int)$b['file_id'] : null;
         if (!$folder && !$file) return Json::err($res, 'folder_id or file_id required', 422);
+        if (FolderRoutes::encGuard($folder, $file)) return Json::err($res, 'Verschlüsselte Ordner können nicht geteilt werden', 422, 'encrypted');
 
         $token = Auth::randomToken(24);
         $passwordHash = !empty($b['password']) ? password_hash((string)$b['password'], PASSWORD_BCRYPT) : null;

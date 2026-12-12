@@ -130,7 +130,7 @@ final class PortalRoutes
         $check = $pdo->prepare('SELECT 1 FROM folders WHERE id = ? AND user_id = ?');
         foreach ($ids as $fid) {
             $fid = (int)$fid;
-            if ($fid <= 0) continue;
+            if ($fid <= 0 || FolderRoutes::isEncrypted($fid)) continue; // customers never upload into encrypted folders
             $check->execute([$fid, $uid]);
             if ($check->fetch()) $ins->execute([$portalId, $fid]);
         }
@@ -154,6 +154,7 @@ final class PortalRoutes
         $sigId = !empty($b['signature_id']) ? (int)$b['signature_id'] : null;
         $upId = !empty($b['upload_link_id']) ? (int)$b['upload_link_id'] : null;
         if (!$folderId && !$fileId && !$sigId && !$upId) return Json::err($res, 'Kein Element', 422);
+        if (FolderRoutes::encGuard($folderId, $fileId)) return Json::err($res, 'Verschlüsselte Ordner können nicht geteilt werden', 422, 'encrypted');
         // verify ownership of the referenced item
         if ($folderId) { $c = Database::pdo()->prepare('SELECT 1 FROM folders WHERE id = ? AND user_id = ?'); $c->execute([$folderId, $uid]); if (!$c->fetch()) return Json::err($res, 'Ordner nicht gefunden', 404); }
         if ($fileId) { $c = Database::pdo()->prepare('SELECT 1 FROM files WHERE id = ? AND user_id = ? AND deleted_at IS NULL'); $c->execute([$fileId, $uid]); if (!$c->fetch()) return Json::err($res, 'Datei nicht gefunden', 404); }
