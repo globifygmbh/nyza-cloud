@@ -1060,7 +1060,7 @@ function MigrateSection() {
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Adresse des alten Servers, z. B. https://cloud.nyza-studio.at" aria-label="Adresse des alten Servers" style={fld}/>
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://alte-adresse.at" aria-label="Adresse des alten Servers" style={fld}/>
             <input value={inCode} onChange={(e) => setInCode(e.target.value)} placeholder="Umzugs-Code vom alten Server" aria-label="Umzugs-Code" style={{ ...fld, fontFamily: 'var(--font-mono)' }}/>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <Btn variant="primary" size="sm" disabled={!url.trim() || !inCode.trim()} icon={Ic.download(13)} onClick={start}>Umzug starten</Btn>
@@ -1713,7 +1713,7 @@ function FolderPanel({ stats, allFolders, activeFolderId, active, onNavigate, on
     return (
       <div key={f.id}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 2, height: 32, borderRadius: 'var(--r-sm)', background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent', color: on ? 'var(--fg)' : 'var(--fg-2)' }} className="nyza-tree-row">
-          <button onClick={() => kids.length && toggle(f.id)} aria-label={isOpen ? 'Zuklappen' : 'Aufklappen'} tabIndex={kids.length ? 0 : -1} style={{ width: 20, height: 20, flexShrink: 0, border: 'none', background: 'none', padding: 0, cursor: kids.length ? 'pointer' : 'default', color: 'var(--fg-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', visibility: kids.length ? 'visible' : 'hidden' }}>
+          <button onClick={() => kids.length && toggle(f.id)} aria-label={'Unterordner von ' + f.name} aria-expanded={kids.length ? isOpen : undefined} aria-hidden={kids.length ? undefined : true} tabIndex={kids.length ? 0 : -1} style={{ width: 20, height: 20, flexShrink: 0, border: 'none', background: 'none', padding: 0, cursor: kids.length ? 'pointer' : 'default', color: 'var(--fg-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', visibility: kids.length ? 'visible' : 'hidden' }}>
             {isOpen ? Ic.chevronD(12) : Ic.chevronR(12)}
           </button>
           <button onClick={() => onNavigate({ name: 'folder', id: f.id })} style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: on ? 600 : 450, color: 'inherit', textAlign: 'left', padding: '0 6px 0 0' }}>
@@ -1872,9 +1872,12 @@ function FabSheet({ onCreateFolder, onUploadFiles, onUploadFolder, onClose }) {
 
 // ───── Top bar ─────────────────────────────────────────────────────────────
 function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, sort, onSort, selectMode, onSelectMode, right }) {
+  // When the path is squeezed, keep its end (the folder you're in) in view, not the start.
+  const crumbsRef = useRef(null);
+  useEffect(() => { const el = crumbsRef.current; if (!el) return; el.scrollLeft = el.scrollWidth; el.classList.toggle('nyza-crumbs-cut', el.scrollLeft > 0); });
   return (
     <div className="nyza-topbar" style={{
-      height: 64, padding: '0 28px', display: 'flex', alignItems: 'center', gap: 14,
+      height: 64, padding: '0 28px', display: 'flex', alignItems: 'center', gap: 10,
       borderBottom: '1px solid var(--border)', flexShrink: 0,
       background: 'var(--surface-2)', backdropFilter: 'blur(20px)',
     }}>
@@ -1885,7 +1888,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
       <div className="nyza-brand-m" style={{ display: 'none', alignItems: 'center', minWidth: 0 }}>
         <BrandMark size={15}/>
       </div>
-      <div className={'nyza-crumbs' + (crumbs.length <= 1 ? ' nyza-crumbs-single' : '')} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, minWidth: 0, overflowX: 'auto' }}>
+      <div ref={crumbsRef} className={'nyza-crumbs' + (crumbs.length <= 1 ? ' nyza-crumbs-single' : '')} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, minWidth: 0, overflowX: 'auto' }}>
         {crumbs.map((c, i) => {
           const isLast = i === crumbs.length - 1;
           const label = typeof c === 'string' ? c : c.label;
@@ -1893,12 +1896,9 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
           return (
             <React.Fragment key={i}>
               {i > 0 && <span style={{ color: 'var(--fg-4)' }}>{Ic.chevronR(12)}</span>}
-              <span onClick={onClick} style={{
-                color: isLast ? 'var(--fg)' : 'var(--fg-3)',
-                fontWeight: isLast ? 540 : 440,
-                cursor: onClick ? 'pointer' : 'default',
-                whiteSpace: 'nowrap',
-              }}>{label}</span>
+              {onClick
+                ? <button type="button" onClick={onClick} style={{ color: 'var(--fg-3)', fontWeight: 440, whiteSpace: 'nowrap', background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer' }}>{label}</button>
+                : <span aria-current={isLast ? 'page' : undefined} style={{ color: isLast ? 'var(--fg)' : 'var(--fg-3)', fontWeight: isLast ? 540 : 440, whiteSpace: 'nowrap' }}>{label}</span>}
             </React.Fragment>
           );
         })}
@@ -1908,7 +1908,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
         <div className="nyza-search" style={{
           display: 'flex', alignItems: 'center', gap: 10, height: 38, padding: '0 14px',
           borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)',
-          width: 280, color: 'var(--fg-3)',
+          flex: '0 1 280px', minWidth: 150, color: 'var(--fg-3)',
         }}>
           <span>{Ic.search(15)}</span>
           <input value={search || ''} onChange={(e) => onSearch(e.target.value)} aria-label="Suchen" placeholder="Suchen…" style={{
@@ -1923,9 +1923,9 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
           style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.checkSquare(16)}</IconBtn>
       )}
       {view !== undefined && (
-        <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
-          <IconBtn active={view === 'grid'} onClick={() => onView('grid')} size={32} title="Raster">{Ic.grid(15)}</IconBtn>
-          <IconBtn active={view === 'list'} onClick={() => onView('list')} size={32} title="Liste">{Ic.list(15)}</IconBtn>
+        <div className="nyza-viewtoggle" style={{ display: 'flex', gap: 2, padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+          <IconBtn active={view === 'grid'} onClick={() => onView('grid')} size={32} title="Raster" aria-pressed={view === 'grid'} style={{ borderRadius: 999 }}>{Ic.grid(15)}</IconBtn>
+          <IconBtn active={view === 'list'} onClick={() => onView('list')} size={32} title="Liste" aria-pressed={view === 'list'} style={{ borderRadius: 999 }}>{Ic.list(15)}</IconBtn>
         </div>
       )}
       {right}
@@ -1954,7 +1954,7 @@ function SortControl({ sort, onSort }) {
         borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)',
         color: 'var(--fg-2)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit',
       }}>
-        {Ic.list(14)}
+        <span className="nyza-sort-ic">{Ic.sort(14)}</span>
         <span>{cur.label}</span>
         <span style={{ color: 'var(--fg-3)' }}>{sort.dir === 'asc' ? '↑' : '↓'}</span>
       </button>
@@ -2160,7 +2160,7 @@ function KebabMenu({ items }) {
   }, [open]);
   return (
     <div ref={ref} style={{ position: 'relative' }} onClick={(e) => e.stopPropagation()}>
-      <span onClick={() => setOpen((o) => !o)} title="Mehr" style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex' }}>{Ic.more(16)}</span>
+      <button type="button" onClick={() => setOpen((o) => !o)} title="Mehr" aria-label="Mehr" aria-expanded={open} style={{ color: 'inherit', cursor: 'pointer', display: 'inline-flex', background: 'none', border: 0, padding: 2 }}>{Ic.more(16)}</button>
       {open && (
         <div style={{
           position: 'absolute', top: '100%', right: 0, marginTop: 6, zIndex: 40, minWidth: 180,
@@ -2235,7 +2235,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
           <span style={{ flex: 1 }}/>
           {folder.kind === 'gallery' && <span style={{ fontSize: 10.5, fontWeight: 600, padding: '3px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.2)' }}>Galerie</span>}
           {onContext ? (
-            <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext(folder, { clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
+            <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label={'Mehr zu ' + folder.name} title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext(folder, { clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
               style={{ color: 'rgba(255,255,255,0.9)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0, padding: 2 }}>{Ic.more(16)}</span>
           ) : (onShare || onDelete || onRename || onMove) && (
             <span style={{ color: 'rgba(255,255,255,0.9)' }}><KebabMenu items={[
@@ -2343,7 +2343,7 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ flex: 1, fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.name}</div>
           {onContext && (
-            <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="file-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext({ clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
+            <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label={'Mehr zu ' + file.name} className="file-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext({ clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
               style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.more(16)}</span>
           )}
         </div>
@@ -2427,7 +2427,7 @@ function FileGrid({ files, selected, onOpen, onToggleSelect, onDragSelect, onTog
 
   return (
     <div ref={wrapRef} onPointerDown={onPointerDown} style={{ position: 'relative' }}>
-      <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
+      <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)' }}>
         {files.map((f, idx) => (
           <div data-fid={f.id} key={f.id}
             draggable={!!onDragFiles}
@@ -2522,7 +2522,7 @@ function SimpleFileView({ title, fetcher, refreshTick, onOpenFile, onToggleStar,
 
 function SkeletonGrid({ count = 10 }) {
   return (
-    <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
+    <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)' }}>
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} style={{ borderRadius: 'var(--r-md)', overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--border)' }}>
           <div className="nyza-skeleton" style={{ aspectRatio: '4/3' }}/>
@@ -4819,7 +4819,7 @@ function FilesView({
         {/* Upload lives in the sidebar (desktop) and the + button (phone); the numbers are one quiet line, so files start right away. */}
         <div className="nyza-hero-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 22 }}>
           <div style={{ flex: '1 1 260px', fontSize: 12.5, color: 'var(--fg-3)', minWidth: 0 }}>
-            {stats ? <>{stats.files || 0} Dateien in {stats.folders || 0} Ordnern · {humanSize(stats.storage_used || 0)} belegt{stats.week_uploads ? ' · +' + stats.week_uploads + ' diese Woche' : ''}{(stats.shares || stats.upload_links) ? ' · ' + ((stats.shares || 0) + (stats.upload_links || 0)) + ' aktive Links' : ''}</> : null}
+            {stats ? <>{stats.files || 0} Dateien · {stats.folders || 0} Ordner · {humanSize(stats.storage_used || 0)} belegt{stats.week_uploads ? ' · +' + stats.week_uploads + ' diese Woche' : ''}{(stats.shares || stats.upload_links) ? ' · ' + ((stats.shares || 0) + (stats.upload_links || 0)) + ' aktive Links' : ''}</> : null}
           </div>
           <Btn variant="glass" size="md" icon={Ic.fileGen(15)} onClick={onNewText}>Notiz</Btn>
           <Btn variant="glass" size="md" icon={Ic.link(15)} onClick={onUploadLink}>Upload-Link</Btn>
@@ -4855,7 +4855,7 @@ function FilesView({
             ) : (
               <>
                 {results.folders.length > 0 && (
-                  <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 28 }}>
+                  <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)', marginBottom: 28 }}>
                     {sortFolders(results.folders, sort).map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)}
                       selecting={selecting} selected={selectedFolders.has(f.id)} onToggleSelect={toggleFolderSelect}/>)}
                   </div>
@@ -4873,7 +4873,7 @@ function FilesView({
             {foldersLoading ? (
               <SkeletonGrid count={4}/>
             ) : fFolders.length > 0 ? (
-              <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 36 }}>
+              <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)', marginBottom: 36 }}>
                 {fFolders.map((f) => <FolderCard key={f.id} folder={f}
                   onClick={() => onOpenFolder(f)} onShare={() => onShareFolder(f)}
                   onRename={() => onRenameFolder(f)} onMove={() => onMoveFolder(f)}
@@ -4889,7 +4889,7 @@ function FilesView({
             {sharedFolders.length > 0 && (
               <>
                 <SectionHeader title="Mit mir geteilt" count={sharedFolders.length}/>
-                <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 36 }}>
+                <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)', marginBottom: 36 }}>
                   {sharedFolders.map((f) => <FolderCard key={'s' + f.id} folder={f} sharedBy={f.owner_name || '—'}
                     onClick={() => onOpenFolder(f)}/>)}
                 </div>
@@ -5205,13 +5205,13 @@ function FolderView({
         view={view} onView={setView} search={search} onSearch={setSearch} sort={sort} onSort={setSort}
         selectMode={selectMode} onSelectMode={(v) => { setSelectMode(v); if (!v) { setSelected(new Set()); setSelectedFolders(new Set()); } }}
         right={
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
             {folder.encrypted ? (
               <Btn variant="glass" size="sm" icon={Ic.lock(14)} onClick={lockEncrypted} title="Verschlüsselt — jetzt wieder sperren">Sperren</Btn>
             ) : (<>
-              <Btn variant="glass" size="sm" icon={Ic.fileGen(14)} onClick={() => onNewText(folder.id)}>Notiz</Btn>
-              <Btn variant="glass" size="sm" icon={Ic.link(14)} onClick={() => onUploadLink(folder)}>Upload-Link</Btn>
-              <Btn variant="glass" size="sm" icon={Ic.share(14)} onClick={() => onShareFolder(folder)}>Teilen</Btn>
+              <Btn variant="glass" size="sm" icon={Ic.fileGen(14)} onClick={() => onNewText(folder.id)} aria-label="Notiz" title="Notiz"><span className="nyza-tb-label">Notiz</span></Btn>
+              <Btn variant="glass" size="sm" icon={Ic.link(14)} onClick={() => onUploadLink(folder)} aria-label="Upload-Link" title="Upload-Link"><span className="nyza-tb-label">Upload-Link</span></Btn>
+              <Btn variant="glass" size="sm" icon={Ic.share(14)} onClick={() => onShareFolder(folder)} aria-label="Teilen" title="Teilen"><span className="nyza-tb-label">Teilen</span></Btn>
             </>)}
             <Btn variant="primary" size="sm" icon={Ic.upload(14)} onClick={() => onUpload(folder.id)}>Hochladen</Btn>
           </div>
@@ -5233,7 +5233,7 @@ function FolderView({
         {!folder.encrypted && <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>}
         {creatingSubfolder && <NewFolderModal title="Neuer Unterordner" onCreate={async (n, k, t) => { try { await API.newFolder({ name: n, kind: k, tone: t, parent_id: folderId }); toast('Unterordner erstellt', 'success'); setCreatingSubfolder(false); load(); } catch (e) { toast(e.message, 'error'); } }} onCancel={() => setCreatingSubfolder(false)}/>}
         {subfolders.length > 0 && (
-          <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 32 }}>
+          <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)', marginBottom: 32 }}>
             {subfolders.map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)} onDropFiles={onDropFiles} onContext={folderCtx}
               selecting={selectMode || selected.size > 0 || selectedFolders.size > 0} selected={selectedFolders.has(f.id)} onToggleSelect={toggleFolderSelect}/>)}
           </div>

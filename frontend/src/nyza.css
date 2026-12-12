@@ -230,6 +230,16 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
    otherwise the dropdown hides behind the page's action buttons. */
 .nyza-topbar { position: relative; z-index: 50; }
 
+/* One column grid for folders AND files, so both rows line up and end flush right. */
+:root { --tile-cols: repeat(auto-fill, minmax(160px, 1fr)); --tile-gap: 14px; }
+/* Folder toolbar: icon-only below 1440px so the primary "Hochladen" is never cut off */
+@media (max-width: 1440px) { .nyza-tb-label { display: none; } }
+.nyza-sort-ic { display: inline-flex; }
+/* Breadcrumbs scroll sideways when squeezed, without a visible scrollbar */
+.nyza-crumbs { scrollbar-width: none; flex-shrink: 1; }
+.nyza-crumbs::-webkit-scrollbar { display: none; }
+.nyza-crumbs-cut { -webkit-mask-image: linear-gradient(to right, transparent, #000 18px); mask-image: linear-gradient(to right, transparent, #000 18px); }
+
 @media (max-width: 760px) {
   /* TopBar wraps instead of overflowing; respect the status-bar / notch in PWA */
   .nyza-topbar {
@@ -239,7 +249,10 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
     padding-top: calc(10px + env(safe-area-inset-top)) !important;
     row-gap: 8px;
   }
-  .nyza-search { width: 100% !important; order: 10; }
+  .nyza-search { width: 100% !important; flex: 1 1 100% !important; order: 10; }
+  /* One header row on phones: tighter gaps, sort shows only its label + arrow */
+  .nyza-topbar { column-gap: 8px !important; }
+  .nyza-sort-ic { display: none; }
 
   /* Content gets breathing room + clears the bottom nav + home indicator */
   .nyza-mobile-content { overflow-x: hidden; }
@@ -261,11 +274,9 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   .nyza-hero-actions > * { flex: 1 1 auto; }
 
   /* Folders: exactly 2 per row, shorter cards */
-  .nyza-folder-grid { grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
+  :root { --tile-cols: 1fr 1fr; --tile-gap: 10px; }
   .nyza-folder { height: 118px !important; }
 
-  /* File tiles a touch smaller */
-  .file-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; }
 
   /* Selection bar: above the bottom nav, full width, wraps instead of clipping */
   .nyza-selectionbar {
