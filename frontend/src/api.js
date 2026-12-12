@@ -287,7 +287,9 @@ export const API = {
   // Owner chunked/resumable upload (large files)
   chunkInit:     (body) => request('/api/files/chunk/init', { method: 'POST', body }),
   chunkStatus:   (sid) => request('/api/files/chunk/' + sid),
-  chunkAppend:   (sid, blob, onProgress, signal) => rawPut('/api/files/chunk/' + sid, blob, onProgress, signal),
+  chunkAppend:   (sid, blob, onProgress, signal, offset) => rawPut('/api/files/chunk/' + sid + (offset != null ? '?offset=' + offset : ''), blob, onProgress, signal),
+  chunkList:     (folderId) => request('/api/files/chunk?folder_id=' + (folderId ?? '')),
+  chunkDelete:   (sid) => request('/api/files/chunk/' + sid, { method: 'DELETE' }),
   chunkFinalize: (sid, mode) => request('/api/files/chunk/' + sid + '/finalize', { method: 'POST', body: { mode } }),
 
   // Trash (soft delete)

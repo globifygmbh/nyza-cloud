@@ -7,7 +7,7 @@ import { API } from './api.js';
 
 const CHUNK_THRESHOLD = 8 * 1024 * 1024;   // 8 MB
 const CHUNK_SIZE = 8 * 1024 * 1024;        // 8 MB
-const MAX_RETRIES = 3;
+const RETRY_DELAYS = [1, 2, 4, 8, 15, 30, 30, 30]; // seconds, ~2 min in all: rides out a dead spot on the train
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -49,17 +49,32 @@ async function withWakeLock(fn) {
   finally { document.removeEventListener('visibilitychange', onVis); try { lock && !lock.released && lock.release(); } catch {} }
 }
 
+// Waits the delay, but goes on right away when the browser reports the connection is back.
+const waitOnline = (sec) => new Promise((r) => {
+  const done = () => { clearTimeout(t); window.removeEventListener('online', done); r(); };
+  const t = setTimeout(done, sec * 1000);
+  window.addEventListener('online', done);
+});
+
 async function appendWithRetry(appendFn, sid, blob, onChunkProgress) {
-  let attempt = 0;
-  for (;;) {
+  for (let attempt = 0; ; attempt++) {
     try {
       return await appendFn(sid, blob, onChunkProgress);
     } catch (err) {
-      attempt++;
-      if (attempt > MAX_RETRIES) throw err;
-      await sleep(500 * attempt); // backoff, then resume this chunk
+      if (err.code === 'aborted' || err.status === 409 || (err.status >= 400 && err.status < 500) || attempt >= RETRY_DELAYS.length) throw err;
+      await waitOnline(RETRY_DELAYS[attempt]);
     }
   }
+}
+
+// Same file dropped again → same fingerprint → the server continues the old upload.
+async function fingerprint(file) {
+  let head = '';
+  try {
+    const buf = await file.slice(0, 1024 * 1024).arrayBuffer();
+    head = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf))).slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {} // no crypto.subtle (plain http): name + size + date still tell files apart
+  return [file.size, file.lastModified || 0, head].join('-');
 }
 
 // Generic chunked driver. `ops` provides init/append/finalize bound to the
@@ -69,18 +84,25 @@ async function chunked(file, ops, onProgress, signal) {
   const total = file.size;
   const initRes = await ops.init({
     file_name: file.name, total_size: total, chunk_size: CHUNK_SIZE,
+    ...(ops.resumable ? { fingerprint: await fingerprint(file) } : {}),
   });
   const sid = initRes.session_id;
-  let sent = 0;
-  for (let offset = 0; offset < total; offset += CHUNK_SIZE) {
+  let offset = Math.min(Number(initRes.received) || 0, total); // > 0 when an earlier upload of this file is continued
+  onProgress && onProgress(offset / total);
+  while (offset < total) {
     if (signal && signal.aborted) throw Object.assign(new Error('Abgebrochen'), { code: 'aborted' });
     const blob = file.slice(offset, Math.min(offset + CHUNK_SIZE, total));
-    const base = sent;
-    await appendWithRetry((s, b, cb) => ops.append(s, b, cb, signal), sid, blob, (cp) => {
-      onProgress && onProgress(Math.min(1, (base + cp * blob.size) / total));
-    });
-    sent += blob.size;
-    onProgress && onProgress(Math.min(1, sent / total));
+    const base = offset;
+    try {
+      const r = await appendWithRetry((s, b, cb) => ops.append(s, b, cb, signal, base), sid, blob, (cp) => {
+        onProgress && onProgress(Math.min(1, (base + cp * blob.size) / total));
+      });
+      offset = r && r.received != null ? Number(r.received) : base + blob.size; // the server's count is the truth
+    } catch (err) {
+      if (err.status !== 409 || !ops.status) throw err;
+      offset = Number((await ops.status(sid)).received) || 0; // out of step (e.g. two tabs): continue from what the server has
+    }
+    onProgress && onProgress(Math.min(1, offset / total));
   }
   return ops.finalize(sid);
 }
@@ -88,8 +110,10 @@ async function chunked(file, ops, onProgress, signal) {
 export async function uploadOwner(file, folderId, onProgress, signal, mode) {
   if (file.size > CHUNK_THRESHOLD) {
     return chunked(file, {
+      resumable: true,
       init: (b) => API.chunkInit({ ...b, folder_id: folderId }),
-      append: (sid, blob, cb, sig) => API.chunkAppend(sid, blob, cb, sig),
+      append: (sid, blob, cb, sig, offset) => API.chunkAppend(sid, blob, cb, sig, offset),
+      status: (sid) => API.chunkStatus(sid),
       finalize: (sid) => API.chunkFinalize(sid, mode),
     }, onProgress, signal);
   }

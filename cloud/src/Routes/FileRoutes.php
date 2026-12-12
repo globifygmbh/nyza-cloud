@@ -26,7 +26,9 @@ final class FileRoutes
             $g->post('/move',                 [self::class, 'moveBulk']);
             $g->post('/copy',                 [self::class, 'copyBulk']);
             // Resumable chunked upload for large owner files.
+            $g->get('/chunk',                 [self::class, 'chunkList']);
             $g->post('/chunk/init',           [self::class, 'chunkInit']);
+            $g->delete('/chunk/{sid}',        [self::class, 'chunkDelete']);
             $g->post('/chunk/{sid}',          [self::class, 'chunkAppend']);
             $g->get('/chunk/{sid}',           [self::class, 'chunkStatus']);
             $g->post('/chunk/{sid}/finalize', [self::class, 'chunkFinalize']);
@@ -1036,13 +1038,28 @@ final class FileRoutes
         if (Storage::isDangerous($name)) return Json::err($res, 'Dieser Dateityp ist nicht erlaubt', 415, 'blocked_type');
         if (!self::quotaOk($uid, $size)) return Json::err($res, 'Storage quota exceeded', 413, 'quota_exceeded');
 
+        self::cleanupUploads();
+        // The same file dropped again (after a dead connection, a reload, a closed tab): carry on where it stopped.
+        $fp = mb_substr(trim((string)($b['fingerprint'] ?? '')), 0, 120);
+        if ($fp !== '') {
+            $q = Database::pdo()->prepare("SELECT * FROM upload_sessions WHERE user_id = ? AND upload_link_id IS NULL AND portal_id IS NULL AND status = 'open' "
+                . 'AND folder_id <=> ? AND file_name = ? AND total_size = ? AND fingerprint = ? ORDER BY updated_at DESC LIMIT 1');
+            $q->execute([$uid, $folder, $name, $size, $fp]);
+            $old = $q->fetch();
+            if ($old && is_file($old['temp_path'])) {
+                clearstatcache(true, $old['temp_path']);
+                $have = min((int)filesize($old['temp_path']), $size);
+                Database::pdo()->prepare('UPDATE upload_sessions SET received = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$have, $old['id']]);
+                return Json::ok($res, ['session_id' => $old['id'], 'received' => $have, 'chunk_size' => (int)$old['chunk_size'], 'resumed' => true]);
+            }
+        }
         $sid = bin2hex(random_bytes(12));
         $tempPath = Storage::temp() . '/' . $sid . '.part';
         touch($tempPath);
         Database::pdo()->prepare(
-            'INSERT INTO upload_sessions (id, upload_link_id, user_id, folder_id, file_name, total_size, chunk_size, temp_path) '
-            . 'VALUES (?, NULL, ?, ?, ?, ?, ?, ?)'
-        )->execute([$sid, $uid, $folder, $name, $size, $chunkSize, $tempPath]);
+            'INSERT INTO upload_sessions (id, upload_link_id, user_id, folder_id, file_name, total_size, chunk_size, temp_path, fingerprint) '
+            . 'VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$sid, $uid, $folder, $name, $size, $chunkSize, $tempPath, $fp !== '' ? $fp : null]);
         return Json::ok($res, ['session_id' => $sid, 'received' => 0, 'chunk_size' => $chunkSize], 201);
     }
 
@@ -1060,11 +1077,57 @@ final class FileRoutes
         }
         if ($body === '') return Json::err($res, 'Empty chunk', 400);
 
-        $fp = fopen($s['temp_path'], 'ab'); fwrite($fp, $body); fclose($fp);
-        $received = (int)$s['received'] + strlen($body);
+        // ?offset = where this chunk starts. A retry after a lost response must not append the same bytes twice.
+        clearstatcache(true, $s['temp_path']);
+        $have = is_file($s['temp_path']) ? (int)filesize($s['temp_path']) : 0;
+        $off = $req->getQueryParams()['offset'] ?? null;
+        if ($off !== null) {
+            $off = (int)$off;
+            if ($off > $have) return Json::err($res, 'Offset ' . $off . ' > ' . $have, 409, 'offset_mismatch');
+            $body = (string)substr($body, $have - $off); // the part the server doesn't have yet (all of it when $off === $have)
+        }
+        if ($body !== '') { $fh = fopen($s['temp_path'], 'ab'); fwrite($fh, $body); fclose($fh); }
+        clearstatcache(true, $s['temp_path']);
+        $received = (int)filesize($s['temp_path']);
         Database::pdo()->prepare('UPDATE upload_sessions SET received = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
             ->execute([$received, $s['id']]);
         return Json::ok($res, ['received' => $received, 'total' => (int)$s['total_size']]);
+    }
+
+    /** Unfinished uploads in a folder that are not running right now (idle for 90 s), so they can be resumed or deleted. */
+    public static function chunkList(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $qp = $req->getQueryParams();
+        $folder = isset($qp['folder_id']) && $qp['folder_id'] !== '' ? (int)$qp['folder_id'] : null;
+        $s = Database::pdo()->prepare("SELECT id, file_name, received, total_size, updated_at FROM upload_sessions WHERE user_id = ? AND upload_link_id IS NULL AND portal_id IS NULL "
+            . "AND status = 'open' AND folder_id <=> ? AND received < total_size AND updated_at < NOW() - INTERVAL 90 SECOND ORDER BY updated_at DESC");
+        $s->execute([$uid, $folder]);
+        return Json::ok($res, ['uploads' => array_map(static fn($r) => ['id' => $r['id'], 'file_name' => $r['file_name'], 'received' => (int)$r['received'], 'total' => (int)$r['total_size'], 'updated_at' => $r['updated_at']], $s->fetchAll())]);
+    }
+
+    public static function chunkDelete(Request $req, Response $res, array $args): Response
+    {
+        $s = self::session($args['sid'], (int)$req->getAttribute('uid'));
+        if (!$s) return Json::err($res, 'Not found', 404);
+        if ($s['status'] === 'open') @unlink($s['temp_path']);
+        Database::pdo()->prepare('DELETE FROM upload_sessions WHERE id = ?')->execute([$s['id']]);
+        return Json::ok($res, ['ok' => true]);
+    }
+
+    /** Uploads (owner, upload links, portals) without progress for 24 h are removed with their partial file; old finished rows go too. */
+    public static function cleanupUploads(): int
+    {
+        $pdo = Database::pdo();
+        $s = $pdo->query("SELECT id, temp_path FROM upload_sessions WHERE status = 'open' AND updated_at < NOW() - INTERVAL 24 HOUR LIMIT 200");
+        $n = 0;
+        foreach ($s->fetchAll() as $r) {
+            @unlink($r['temp_path']);
+            $pdo->prepare('DELETE FROM upload_sessions WHERE id = ?')->execute([$r['id']]);
+            $n++;
+        }
+        $pdo->exec("DELETE FROM upload_sessions WHERE status <> 'open' AND updated_at < NOW() - INTERVAL 7 DAY");
+        return $n;
     }
 
     public static function chunkStatus(Request $req, Response $res, array $args): Response

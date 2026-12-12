@@ -277,6 +277,9 @@ final class PushRoutes
         $abo = 0;
         try { $abo = \Nyza\Routes\SubscriptionRoutes::cronRun(); } catch (\Throwable $e) {}
 
+        // Unfinished uploads older than 24 h (and their partial files).
+        try { \Nyza\Routes\FileRoutes::cleanupUploads(); } catch (\Throwable $e) {}
+
         // Backfill capture times from EXIF (gallery sort) — bounded per run.
         try { \Nyza\Routes\FileRoutes::backfillTakenAt(null, 300); } catch (\Throwable $e) {}
 

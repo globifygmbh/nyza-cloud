@@ -4536,6 +4536,23 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   const uploadIdRef = useRef(0);
   const syncUploadsUI = () => setUploads(uploadsRef.current.slice());
   const patchUpload = (id, patch) => { uploadsRef.current = uploadsRef.current.map((x) => x.id === id ? { ...x, ...patch } : x); syncUploadsUI(); };
+  // While files are uploading, closing or reloading the tab asks first (dropping the file again later resumes it anyway).
+  const uploadingNow = uploads.some((u) => u.status === 'queued' || u.status === 'uploading');
+  useEffect(() => {
+    if (!uploadingNow) return;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [uploadingNow]);
+  // A file dropped next to a drop zone would make the browser open it and leave the cloud.
+  useEffect(() => {
+    const isFiles = (e) => [...((e.dataTransfer && e.dataTransfer.types) || [])].includes('Files');
+    const over = (e) => { if (isFiles(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } };
+    const drop = (e) => { if (isFiles(e) && !e.defaultPrevented) e.preventDefault(); };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
+  }, []);
   const fileKind = (f) => f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : f.type.startsWith('audio/') ? 'audio' : f.type === 'application/pdf' ? 'pdf' : 'doc';
 
   const loadStats = useCallback(() => { API.stats().then(setStats).catch(() => {}); }, []);
@@ -5160,6 +5177,32 @@ function useLasso(anchorRef, current, onChange) {
   });
 }
 
+/** Uploads that stopped half-way in this folder: drop the file again to continue, or delete the part. Gone by themselves after 24 h. */
+function PartialUploads({ folderId, tick }) {
+  const [list, setList] = useState([]);
+  const load = () => API.chunkList(folderId).then((d) => setList(d.uploads || [])).catch(() => {});
+  useEffect(() => { load(); }, [folderId, tick]);
+  if (!list.length) return null;
+  const del = async (u) => { try { await API.chunkDelete(u.id); load(); } catch (e) { toast(e.message, 'error'); } };
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <SectionHeader title="Unvollständige Uploads" count={list.length}/>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {list.map((u) => (
+          <div key={u.id} className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px dashed var(--border-hi)' }}>
+            <span style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{Ic.upload(16)}</span>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 540, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.file_name}</div>
+              <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>{Math.floor(u.received / u.total * 100)} % · {humanSize(u.received)} von {humanSize(u.total)} · Datei nochmal hineinziehen, um weiterzumachen</div>
+            </div>
+            <IconBtn size={32} title="Unfertigen Upload löschen" onClick={() => del(u)}>{Ic.trash(15)}</IconBtn>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Keyboard shortcuts stay quiet while typing or while a dialog / the viewer is open. */
 const keysBlocked = (e) => e.defaultPrevented || !!(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) || !!document.querySelector('[aria-modal="true"], .nyza-modal-backdrop');
 /**
@@ -5462,6 +5505,7 @@ function FilesView({
               </>
             )}
 
+            <PartialUploads folderId={null} tick={refreshTick}/>
             {rootFiles.length > 0 && (
               <>
                 <SectionHeader title="Dateien" count={rootFiles.length}/>
@@ -5847,6 +5891,7 @@ function FolderView({
           </div>
         )}
 
+        <PartialUploads folderId={folderId} tick={refreshTick}/>
         {folder.kind === 'gallery' ? (
           <GalleryOwnerView files={files} token={null} onOpen={(f) => onOpenFile(f, files)} onLabel={onLabelFile} onContext={(f, e) => fileCtx(f, e)}
             selected={selected} selectMode={selectMode} onToggleSelect={toggleSelect} onDragSelect={setSelected}/>
