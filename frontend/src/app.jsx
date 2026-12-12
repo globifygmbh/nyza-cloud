@@ -9453,16 +9453,19 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
               );
               if (isMobile) {
                 return (
-                  <div key={d.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => openDoc(d.id)} style={{ padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                  <div key={d.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => openDoc(d.id)} style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                    {/* compact: status sits in the second line instead of its own row */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.contact_name || d.client_snapshot?.name || 'Ohne Kunde'}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{d.number || 'Entwurf'} · {fmtDateShort(d.doc_date)}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, minWidth: 0, overflow: 'hidden' }}>
+                          <span style={{ fontSize: 11.5, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>{d.number ? d.number + ' · ' : ''}{fmtDateShort(d.doc_date)}</span>
+                          {badges}
+                        </div>
                       </div>
                       <div style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{fmtEUR(d.gross)}</div>
                       {kebab}
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>{badges}</div>
                     {docTags.idsFor(d.id).length > 0 && <div style={{ marginTop: 6 }}><TagChips ids={docTags.idsFor(d.id)} tags={docTags.tags} small/></div>}
                   </div>
                 );
