@@ -226,7 +226,7 @@ final class FormRoutes
                 $title = (string)($f['title'] ?? 'Formular');
                 $text = "Neue Einsendung: $title\n\n" . implode("\n", array_map(fn($r) => $r[0] . ': ' . $r[1], $rows));
                 \Nyza\Mailer::send($to, 'Neue Einsendung: ' . $title, $text, $replyTo, null,
-                    \Nyza\Mailer::html(['title' => 'Neue Einsendung: ' . $title, 'rows' => $rows, 'note' => $replyTo ? 'Antworten geht direkt an ' . $replyTo . '.' : null]));
+                    \Nyza\Mailer::html(['brand' => \Nyza\Brand::mailBrand((int)$f['user_id']), 'title' => 'Neue Einsendung: ' . $title, 'rows' => $rows, 'note' => $replyTo ? 'Antworten geht direkt an ' . $replyTo . '.' : null]));
             }
         } catch (\Throwable $e) {}
 

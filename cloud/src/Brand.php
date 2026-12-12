@@ -145,6 +145,13 @@ final class Brand
         return self::forWorkspace(WorkspaceContext::of($uid));
     }
 
+    /** For Mailer::html(['brand' => …]): the group's own brand, or null to keep the installation's. */
+    public static function mailBrand(int $uid): ?array
+    {
+        $b = self::forUser($uid);
+        return $b['custom'] ? $b : null;
+    }
+
     /** Short name for the PWA/home-screen icon; falls back to the first word. */
     public static function shortName(): string
     {

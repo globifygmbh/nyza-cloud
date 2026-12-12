@@ -75,7 +75,7 @@ final class Notify
             $list = array_slice(array_keys($files), 0, 15);
             $intro = "Dein Link zu „{$title}“ wurde {$what}."
                 . ($list ? "\n\n" . implode("\n", array_map(fn($n) => '• ' . $n, $list)) . (count($files) > 15 ? "\n… und " . (count($files) - 15) . ' weitere' : '') : '');
-            $html = Mailer::html(['title' => "„{$title}“ wurde {$what}", 'intro' => $intro, 'rows' => $rows2,
+            $html = Mailer::html(['brand' => Brand::mailBrand((int)$o['id']), 'title' => "„{$title}“ wurde {$what}", 'intro' => $intro, 'rows' => $rows2,
                 'cta_label' => 'Verlauf ansehen', 'cta_url' => self::appLink('/'), 'footer' => 'Diese Mitteilung kannst du pro Link im Teilen-Dialog abschalten.']);
             if (Mailer::send($o['email'], "„{$title}“ wurde {$what}", $intro, null, null, $html)) $sent++;
         }
@@ -104,7 +104,7 @@ final class Notify
             $n = count($files);
             $subject = "{$n} " . ($n === 1 ? 'neue Datei' : 'neue Dateien') . " in „{$l['title']}“";
             $intro = implode("\n", array_map(fn($x) => '• ' . $x['name'], array_slice($files, 0, 20))) . ($n > 20 ? "\n… und " . ($n - 20) . ' weitere' : '');
-            $html = Mailer::html(['title' => $subject, 'intro' => $intro,
+            $html = Mailer::html(['brand' => Brand::mailBrand((int)$o['id']), 'title' => $subject, 'intro' => $intro,
                 'rows' => array_values(array_filter([['Dateien', (string)$n], ['Größe', Storage::humanSize($size)], $who ? ['Von', implode(', ', $who)] : null])),
                 'cta_label' => 'In der Cloud ansehen', 'cta_url' => self::appLink('/')]);
             if (Mailer::send($o['email'], $subject, $intro, null, null, $html)) $sent++;
@@ -131,7 +131,7 @@ final class Notify
             $who = $r['name'] ?: 'Ein Kunde';
             $subject = "{$who} hat {$n} " . ($n === 1 ? 'Bild' : 'Bilder') . " in „{$title}“ ausgewählt";
             $intro = "{$who} hat in „{$title}“ {$n} " . ($n === 1 ? 'Bild' : 'Bilder') . " mit Herz markiert (noch nicht abgeschickt). Die Liste findest du unter Links → Auswahlen.";
-            $html = Mailer::html(['title' => $subject, 'intro' => $intro, 'cta_label' => 'Auswahl ansehen', 'cta_url' => self::appLink('/')]);
+            $html = Mailer::html(['brand' => Brand::mailBrand((int)$o['id']), 'title' => $subject, 'intro' => $intro, 'cta_label' => 'Auswahl ansehen', 'cta_url' => self::appLink('/')]);
             if (Mailer::send($o['email'], $subject, $intro, null, null, $html)) $sent++;
         }
         return $sent;
@@ -165,7 +165,7 @@ final class Notify
             }
             $subject = $n === 1 ? 'Neues Feedback zu ' . $list[0]['fname'] : "{$n} neue Kommentare";
             $intro = implode("\n", $lines);
-            $html = Mailer::html(['title' => $subject, 'intro' => $intro, 'cta_label' => 'In der Cloud ansehen', 'cta_url' => self::appLink('/')]);
+            $html = Mailer::html(['brand' => Brand::mailBrand((int)$o['id']), 'title' => $subject, 'intro' => $intro, 'cta_label' => 'In der Cloud ansehen', 'cta_url' => self::appLink('/')]);
             if (Mailer::send($o['email'], $subject, $intro, null, null, $html)) $sent++;
         }
         return $sent;
@@ -247,7 +247,7 @@ final class Notify
         $place = self::place($ip);
         $dev = self::device($ua);
         $when = date('d.m.Y, H:i');
-        $html = Mailer::html([
+        $html = Mailer::html(['brand' => Brand::mailBrand((int)$o['id']), 
             'title' => 'Neue Anmeldung bei deinem Konto',
             'intro' => "Gerade hat sich jemand mit einem neuen Gerät bei {$o['email']} angemeldet.",
             'rows' => array_values(array_filter([['Gerät', $dev], ['Zeit', $when], ['IP', $ip], $place ? ['Ort (ungefähr)', $place] : null])),

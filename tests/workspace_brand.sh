@@ -56,5 +56,6 @@ check "member sees their group's logo in the app" yes "$(curl -s -H "Authorizati
 curl -s -H "Authorization: Bearer $O" -H 'Content-Type: application/json' -X PATCH -d '{"brand_name":"Nyza Studio"}' $B/api/branding/ws/1 >/dev/null
 FID=$(curl -s -H "Authorization: Bearer $O" -H 'Content-Type: application/json' -X POST -d '{"name":"Kunde","kind":"normal","tone":"blue"}' $B/api/folders | php -r 'echo json_decode(stream_get_contents(STDIN),true)["folder"]["id"];')
 TOKEN=$(curl -s -H "Authorization: Bearer $O" -H 'Content-Type: application/json' -X POST -d '{"folder_id":'$FID'}' $B/api/shares | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["share"]["token"] ?? $d["token"] ?? "";')
+check "mails for a group member carry the group's logo (light + dark)" "2" "$(php -d display_errors=0 -r 'require "vendor/autoload.php"; putenv("DB_NAME='$DB'"); Nyza\Config::load("config.php"); Nyza\Mailer::kvSet("app_url", "https://cloud.example.at"); $h = Nyza\Mailer::html(["brand" => Nyza\Brand::mailBrand(3), "title" => "Test"]); echo substr_count($h, "https://cloud.example.at/api/branding/ws/2/logo");' 2>/dev/null)"
 check "share page carries the group's name" "Nyza Studio" "$(curl -s $B/api/s/$TOKEN | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["brand"]["name"] ?? "";')"
 exit $fail

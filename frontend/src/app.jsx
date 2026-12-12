@@ -961,6 +961,13 @@ function MailSection() {
               <input value={fromName} onChange={(e) => setFromName(e.target.value)} placeholder="z. B. Nyza Studio" aria-label="Absender-Name" style={fld}/>
             </label>
           </div>
+          {/* The address is taken from this browser on "Speichern"; mails need it for links and logos. */}
+          {(() => { const here = location.origin + (BASE || ''); const same = (m.app_url || '') === here; return (
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', lineHeight: 1.5 }}>
+              Cloud-Adresse für Links und Logos in Mails: <b style={{ color: same ? 'var(--fg-2)' : 'var(--danger)' }}>{m.app_url || 'noch nicht gespeichert'}</b>
+              {same ? ' · wird beim Speichern automatisch übernommen.' : <> · Einmal auf „Speichern“ drücken, dann wird <b style={{ color: 'var(--fg-2)' }}>{here}</b> übernommen.</>}
+            </div>
+          ); })()}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
             {m.has_key && <Btn variant="ghost" size="sm" disabled={busy} onClick={async () => { try { setM(await API.saveMailSettings({ clear_key: true })); } catch (e) { toast(e.message, 'error'); } }}>Key entfernen</Btn>}
             <Btn variant="glass" size="sm" disabled={busy || !m.active} icon={Ic.mail(13)} onClick={test}>Testmail an mich</Btn>
