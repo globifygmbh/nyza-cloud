@@ -53,6 +53,8 @@ final class FileRoutes
         })->add(new AuthMiddleware());
 
         $app->post('/api/files/zip',  [self::class, 'zip'])->add(new AuthMiddleware());
+        // GET variant (?ids=1,2&token=…) so the browser streams big ZIPs straight to disk.
+        $app->get('/api/zip/files',   [self::class, 'zip'])->add(new AuthMiddleware());
         $app->get('/api/trash',       [self::class, 'trashList'])->add(new AuthMiddleware());
         $app->post('/api/trash/empty',[self::class, 'trashEmpty'])->add(new AuthMiddleware());
     }
@@ -1128,6 +1130,8 @@ final class FileRoutes
     {
         $uid = (int)$req->getAttribute('uid');
         $b = (array) $req->getParsedBody();
+        $q = $req->getQueryParams();
+        if (!$b && isset($q['ids'])) $b = ['file_ids' => explode(',', (string)$q['ids'])];
         $ids = array_filter(array_map('intval', (array)($b['file_ids'] ?? [])));
         $folderId = isset($b['folder_id']) ? (int)$b['folder_id'] : null;
         if (!$ids && !$folderId) return Json::err($res, 'No files specified', 422);

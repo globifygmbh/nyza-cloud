@@ -33,6 +33,14 @@ final class RateLimiter
         return 'unknown';
     }
 
+    /** True while $key is over $max hits in the current window — reads only, records nothing. */
+    public static function exceeded(string $key, int $max, int $windowSeconds): bool
+    {
+        $raw = @file_get_contents(self::dir() . '/' . hash('sha256', $key) . '.json');
+        $data = $raw ? json_decode($raw, true) : null;
+        return is_array($data) && ($data['start'] ?? 0) + $windowSeconds >= time() && ($data['count'] ?? 0) >= $max;
+    }
+
     /**
      * Returns true if the action is allowed (and records a hit), false if the
      * caller has exceeded $max hits within $windowSeconds.

@@ -716,7 +716,9 @@ export function AuthScreen({ onAuth }) {
 }
 
 // ───── Security modal: 2FA (TOTP) + login history ───────────────────────────
-export function SecurityModal({ user, onClose, onChanged, onChangePassword }) {
+// ───── Account sections (Sicherheit, Laufwerk, Updates) ─────────────────────
+// Used both in the account window (sidebar menu) and in the Einstellungen app.
+function SecuritySection({ user, onChanged, onChangePassword }) {
   const [enabled, setEnabled] = useState(!!user.twofa);
   const [setup, setSetup] = useState(null); // { secret, uri, qr }
   const [code, setCode] = useState('');
@@ -750,132 +752,103 @@ export function SecurityModal({ user, onClose, onChanged, onChangePassword }) {
     try { await API.twoFactorDisable(disablePw, code); setEnabled(false); setCode(''); setDisablePw(''); toast('2FA deaktiviert', 'success'); onChanged && onChanged(); }
     catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
+  const inp = { height: 40, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', color: 'var(--fg)', fontFamily: 'inherit' };
 
   return (
-    <div className="nyza-modal-backdrop" onClick={onClose}>
-      <Glass style={{ width: '100%', maxWidth: 520, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.lock(18)}</div>
-          <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>Sicherheit</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+    <>
+      <SectionHead title="Sicherheit" desc="Passwort, Zwei-Faktor-Anmeldung und wer sich wann angemeldet hat."/>
+      <SettingsCard title="Zwei-Faktor-Authentifizierung" desc="Zusätzlich zum Passwort ein Code aus einer Authenticator-App (Google Authenticator, Authy, 1Password …)."
+        right={<StatusPill on={enabled} onLabel="Aktiv" offLabel="Aus"/>}>
+        {!enabled && !setup && (
+          <Btn variant="primary" size="md" disabled={busy} icon={busy ? Ic.loader(15) : Ic.shield(15)} onClick={startSetup}>2FA einrichten</Btn>
+        )}
+        {!enabled && setup && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: 0 }}>1. QR-Code in der App scannen. 2. Den 6-stelligen Code eingeben.</p>
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <img src={setup.qr} alt="QR" style={{ width: 160, height: 160, borderRadius: 'var(--r-sm)', background: '#fff', padding: 6 }}/>
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 4 }}>Oder manuell eintippen:</div>
+                <code style={{ fontSize: 12, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '6px 8px', borderRadius: 6, display: 'block' }}>{setup.secret}</code>
+              </div>
+            </div>
+            <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="000000"
+              style={{ ...inp, height: 48, textAlign: 'center', letterSpacing: 6, fontSize: 20, fontFamily: 'var(--font-mono)' }}/>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <Btn variant="ghost" onClick={() => { setSetup(null); setCode(''); }}>Abbrechen</Btn>
+              <Btn variant="primary" disabled={busy || code.length !== 6} onClick={enable} icon={busy ? Ic.loader(15) : null}>Aktivieren</Btn>
+            </div>
+          </div>
+        )}
+        {enabled && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <p style={{ fontSize: 12.5, color: 'var(--fg-3)', margin: 0 }}>Zum Deaktivieren Passwort und aktuellen Code eingeben.</p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input type="password" value={disablePw} onChange={(e) => setDisablePw(e.target.value)} placeholder="Aktuelles Passwort" style={{ ...inp, flex: '2 1 180px' }}/>
+              <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="Code" style={{ ...inp, flex: '1 1 100px', fontFamily: 'var(--font-mono)' }}/>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <Btn variant="glass" size="sm" disabled={busy} icon={Ic.rotate(13)} onClick={regenCodes}>Recovery-Codes neu</Btn>
+              <Btn variant="danger" size="sm" disabled={busy || code.length !== 6 || !disablePw} onClick={disable}>2FA deaktivieren</Btn>
+            </div>
+          </div>
+        )}
+        {recoveryCodes && (
+          <div style={{ marginTop: 14, padding: '14px 16px', borderRadius: 'var(--r-md)', background: 'color-mix(in oklab, var(--accent) 8%, transparent)', border: '1px solid color-mix(in oklab, var(--accent) 30%, transparent)' }}>
+            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Recovery-Codes — jetzt sicher speichern!</div>
+            <p style={{ fontSize: 12, color: 'var(--fg-3)', margin: '0 0 10px' }}>Falls du deinen Authenticator verlierst, kommst du mit einem dieser Codes rein. Jeder Code funktioniert einmal und wird nur jetzt angezeigt.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, marginBottom: 10 }}>
+              {recoveryCodes.map((c) => <code key={c} style={{ fontFamily: 'var(--font-mono)', fontSize: 13, textAlign: 'center', padding: '6px 4px', borderRadius: 6, background: 'var(--surface-hi)' }}>{c}</code>)}
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(recoveryCodes.join('\n')); toast('Codes kopiert', 'success'); }}>Kopieren</Btn>
+              <Btn variant="primary" size="sm" onClick={() => setRecoveryCodes(null)}>Gespeichert</Btn>
+            </div>
+          </div>
+        )}
+      </SettingsCard>
+
+      <SettingsCard title="Passwort" desc="Mindestens 10 Zeichen." right={<Btn variant="glass" size="sm" icon={Ic.lock(13)} onClick={onChangePassword}>Ändern</Btn>}/>
+
+      <SettingsCard title="Login-Verlauf" desc="Die letzten Anmeldeversuche an deinem Konto.">
+        {logins === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>
+          : logins.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine Einträge.</div>
+          : <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 260, overflowY: 'auto' }}>
+              {logins.map((l, i) => (
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5, padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)' }}>
+                  <span style={{ width: 7, height: 7, borderRadius: 4, background: l.ok ? 'var(--success)' : 'var(--danger)', flexShrink: 0 }}/>
+                  <span style={{ flex: 1, minWidth: 0, color: 'var(--fg-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.ip || '—'} · {(l.user_agent || '').slice(0, 60)}</span>
+                  <span style={{ color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>{timeAgo(l.created_at)}</span>
+                </div>
+              ))}
+            </div>}
+      </SettingsCard>
+    </>
+  );
+}
+
+function DriveSection() {
+  const url = location.origin + (BASE || '') + '/webdav/';
+  return (
+    <>
+      <SectionHead title="Als Laufwerk verbinden" desc="Deine Cloud direkt im Finder oder Windows-Explorer, wie eine Festplatte."/>
+      <SettingsCard title="WebDAV-Adresse" desc="Mac: Finder → „Gehe zu“ → „Mit Server verbinden“ (⌘K). Windows: „Netzlaufwerk verbinden“. Anmelden mit deiner E-Mail und deinem Passwort.">
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <code style={{ flex: '1 1 240px', fontSize: 12.5, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '10px 12px', borderRadius: 'var(--r-sm)', border: '1px solid var(--border)' }}>{url}</code>
+          <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(url); toast('Adresse kopiert', 'success'); }}>Kopieren</Btn>
         </div>
-        <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 18, overflowY: 'auto' }}>
-          {/* 2FA */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-              <span style={{ fontSize: 14, fontWeight: 600, flex: 1 }}>Zwei-Faktor-Authentifizierung</span>
-              <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 999, background: enabled ? 'color-mix(in oklab, var(--success) 20%, transparent)' : 'var(--surface-hi)', color: enabled ? 'var(--success)' : 'var(--fg-3)' }}>{enabled ? 'AKTIV' : 'AUS'}</span>
-            </div>
+      </SettingsCard>
+    </>
+  );
+}
 
-            {!enabled && !setup && (
-              <>
-                <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: '0 0 12px' }}>Schütze dein Konto zusätzlich mit einer Authenticator-App (Google Authenticator, Authy, 1Password …).</p>
-                <Btn variant="primary" size="md" disabled={busy} icon={busy ? Ic.loader(15) : Ic.lock(15)} onClick={startSetup}>2FA aktivieren</Btn>
-              </>
-            )}
-
-            {!enabled && setup && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: 0 }}>1. Scanne den QR-Code in deiner App. 2. Gib den 6-stelligen Code ein.</p>
-                <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <img src={setup.qr} alt="QR" style={{ width: 160, height: 160, borderRadius: 'var(--r-sm)', background: '#fff', padding: 6 }}/>
-                  <div style={{ flex: 1, minWidth: 180 }}>
-                    <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 4 }}>Oder manuell eintippen:</div>
-                    <code style={{ fontSize: 12, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '6px 8px', borderRadius: 6, display: 'block' }}>{setup.secret}</code>
-                  </div>
-                </div>
-                <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="000000"
-                  style={{ height: 48, textAlign: 'center', letterSpacing: 6, fontSize: 20, fontFamily: 'var(--font-mono)', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', color: 'var(--fg)' }}/>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                  <Btn variant="ghost" onClick={() => { setSetup(null); setCode(''); }}>Abbrechen</Btn>
-                  <Btn variant="primary" disabled={busy || code.length !== 6} onClick={enable} icon={busy ? Ic.loader(15) : null}>Aktivieren</Btn>
-                </div>
-              </div>
-            )}
-
-            {enabled && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: 0 }}>Zum Deaktivieren Passwort + aktuellen Code eingeben.</p>
-                <input type="password" value={disablePw} onChange={(e) => setDisablePw(e.target.value)} placeholder="Aktuelles Passwort"
-                  style={{ height: 40, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', color: 'var(--fg)' }}/>
-                <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="Code"
-                  style={{ height: 40, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', color: 'var(--fg)', fontFamily: 'var(--font-mono)' }}/>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <Btn variant="glass" size="sm" disabled={busy} icon={Ic.rotate(13)} onClick={regenCodes}>Recovery-Codes neu</Btn>
-                  <Btn variant="danger" disabled={busy || code.length !== 6 || !disablePw} onClick={disable}>2FA deaktivieren</Btn>
-                </div>
-              </div>
-            )}
-
-            {recoveryCodes && (
-              <div style={{ marginTop: 14, padding: '14px 16px', borderRadius: 'var(--r-md)', background: 'color-mix(in oklab, var(--accent) 8%, transparent)', border: '1px solid color-mix(in oklab, var(--accent) 30%, transparent)' }}>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Recovery-Codes — jetzt sicher speichern!</div>
-                <p style={{ fontSize: 12, color: 'var(--fg-3)', margin: '0 0 10px' }}>Falls du deinen Authenticator verlierst, kannst du dich mit einem dieser Codes einloggen. Jeder Code funktioniert einmal. Sie werden nur dieses eine Mal angezeigt.</p>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6, marginBottom: 10 }}>
-                  {recoveryCodes.map((c) => <code key={c} style={{ fontFamily: 'var(--font-mono)', fontSize: 13, textAlign: 'center', padding: '6px 4px', borderRadius: 6, background: 'var(--surface-hi)' }}>{c}</code>)}
-                </div>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                  <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(recoveryCodes.join('\n')); toast('Codes kopiert', 'success'); }}>Kopieren</Btn>
-                  <Btn variant="primary" size="sm" onClick={() => setRecoveryCodes(null)}>Gespeichert</Btn>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Password */}
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 14, fontWeight: 600 }}>Passwort</div>
-              <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>Login-Passwort ändern</div>
-            </div>
-            <Btn variant="glass" size="sm" icon={Ic.lock(13)} onClick={() => { onClose(); onChangePassword && onChangePassword(); }}>Ändern</Btn>
-          </div>
-
-          {/* Login history */}
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 10 }}>Login-Verlauf</div>
-            {logins === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>
-              : logins.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine Einträge.</div>
-              : <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-                  {logins.map((l, i) => (
-                    <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12, padding: '7px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)' }}>
-                      <span style={{ width: 7, height: 7, borderRadius: 4, background: l.ok ? 'var(--success)' : 'var(--danger)', flexShrink: 0 }}/>
-                      <span style={{ flex: 1, color: 'var(--fg-2)' }}>{l.ip || '—'} · {(l.user_agent || '').slice(0, 40)}</span>
-                      <span style={{ color: 'var(--fg-3)' }}>{timeAgo(l.created_at)}</span>
-                    </div>
-                  ))}
-                </div>}
-          </div>
-
-          {/* WebDAV (network drive) */}
-          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
-            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>Als Laufwerk verbinden (WebDAV)</div>
-            <p style={{ fontSize: 12.5, color: 'var(--fg-3)', margin: '0 0 10px' }}>
-              Im Finder „Mit Server verbinden" (⌘K) bzw. in Windows „Netzlaufwerk verbinden" — mit dieser Adresse, deiner E-Mail und deinem Passwort.
-            </p>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <code style={{ flex: 1, fontSize: 12, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '8px 10px', borderRadius: 6 }}>{location.origin + (BASE || '') + '/webdav/'}</code>
-              <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(location.origin + (BASE || '') + '/webdav/'); toast('Adresse kopiert', 'success'); }}>Kopieren</Btn>
-            </div>
-          </div>
-
-          {/* Updates — overwrites the whole install, so only the Hauptadmin
-              gets this (server-side enforced too, this is just not showing
-              a button that would 403 anyway). */}
-          {user?.is_primary && (
-            <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>Updates</div>
-                <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>Neueste Version aus GitHub installieren</div>
-              </div>
-              <a href={(BASE || '') + '/?update=1&token=' + (getToken() || '')} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
-                <Btn variant="glass" size="sm" icon={Ic.rotate(13)}>Nach Updates suchen</Btn>
-              </a>
-            </div>
-          )}
-        </div>
-      </Glass>
-    </div>
+function UpdatesSection() {
+  return (
+    <>
+      <SectionHead title="Updates" desc="Neueste Version aus GitHub installieren. Nur für den Hauptadmin."/>
+      <SettingsCard title="Nach Updates suchen" desc="Öffnet den Updater in einem neuen Tab. Danach die Seite neu laden."
+        right={<a href={(BASE || '') + '/?update=1&token=' + (getToken() || '')} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}><Btn variant="primary" size="sm" icon={Ic.rotate(13)}>Updater öffnen</Btn></a>}/>
+    </>
   );
 }
 
@@ -933,8 +906,6 @@ export function ChangePasswordModal({ onClose }) {
 }
 
 // ───── Profile & branding modal ─────────────────────────────────────────────
-const GB = 1024 * 1024 * 1024;
-
 function FolderTemplateSettings() {
   const [templates, setTemplates] = useState(() => JSON.parse(localStorage.getItem('nyza.folderTemplates') || '[]'));
   const [editId, setEditId] = useState(null);
@@ -993,121 +964,343 @@ function FolderTemplateSettings() {
   );
 }
 
-export function ProfileModal({ user, onClose, onSaved }) {
+// ───── Settings building blocks ────────────────────────────────────────────
+// One long settings page: every section stacked, a left nav that scrolls to a
+// section and highlights the one in view (pills on phones).
+function SettingsLayout({ groups, initial, children }) {
+  const isMobile = useIsMobile();
+  const items = groups.flatMap((g) => g.items);
+  const scrollRef = useRef(null);
+  const [active, setActive] = useState(initial || items[0]?.key);
+  const lock = useRef(null); // { top, until } while a nav click's smooth scroll is running
+  const jump = useCallback((key, smooth = true) => {
+    const box = scrollRef.current;
+    const el = box && box.querySelector('[data-set="' + key + '"]');
+    if (!el) return;
+    const top = Math.min(el.offsetTop - 12, box.scrollHeight - box.clientHeight);
+    setActive(key); lock.current = { top, until: Date.now() + 1500 };
+    box.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  }, []);
+  // Deep link (e.g. "Sicherheit" from the profile menu): wait a beat for async sections to render.
+  useEffect(() => { if (!initial) return; const t = setTimeout(() => jump(initial, false), 60); return () => clearTimeout(t); }, [initial, jump]);
+  const onScroll = () => {
+    const box = scrollRef.current; if (!box) return;
+    const l = lock.current;
+    if (l) { // keep the clicked item highlighted until its scroll has arrived
+      if (Math.abs(box.scrollTop - l.top) > 2 && Date.now() < l.until) return;
+      lock.current = null;
+      if (Math.abs(box.scrollTop - l.top) <= 2) return;
+    }
+    let cur = items[0]?.key;
+    box.querySelectorAll('[data-set]').forEach((el) => { if (el.offsetTop - box.scrollTop <= 90) cur = el.getAttribute('data-set'); });
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) cur = items[items.length - 1]?.key;
+    setActive(cur);
+  };
+  const navBtn = (it) => {
+    const on = it.key === active;
+    return isMobile ? (
+      <button key={it.key} onClick={() => jump(it.key)} style={{
+        display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, height: 34, padding: '0 12px', borderRadius: 999,
+        border: '1px solid ' + (on ? 'transparent' : 'var(--border)'), background: on ? 'var(--accent-grad)' : 'var(--surface-hi)',
+        color: on ? '#fff' : 'var(--fg-2)', fontFamily: 'inherit', fontSize: 13, fontWeight: on ? 600 : 500, cursor: 'pointer',
+      }}>{it.icon(14)}{it.label}</button>
+    ) : (
+      <button key={it.key} onClick={() => jump(it.key)} style={{
+        display: 'flex', alignItems: 'center', gap: 10, width: '100%', height: 34, padding: '0 10px', marginBottom: 1,
+        borderRadius: 'var(--r-sm)', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, textAlign: 'left',
+        background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent',
+        color: on ? 'var(--fg)' : 'var(--fg-2)', fontWeight: on ? 600 : 450, transition: 'background .15s, color .15s',
+      }}>
+        <span style={{ color: on ? 'var(--accent)' : 'var(--fg-3)', display: 'inline-flex' }}>{it.icon(16)}</span>
+        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
+      </button>
+    );
+  };
+  const nav = isMobile ? (
+    <div style={{ display: 'flex', gap: 6, overflowX: 'auto', padding: '10px 14px', borderBottom: '1px solid var(--border)', flexShrink: 0, scrollbarWidth: 'none' }}>{items.map(navBtn)}</div>
+  ) : (
+    <nav style={{ width: 236, flexShrink: 0, borderRight: '1px solid var(--border)', padding: '20px 12px', overflowY: 'auto' }}>
+      {groups.map((g) => (
+        <div key={g.label} style={{ marginBottom: 18 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 650, letterSpacing: 1, textTransform: 'uppercase', color: 'var(--fg-4)', padding: '0 10px 6px' }}>{g.label}</div>
+          {g.items.map(navBtn)}
+        </div>
+      ))}
+    </nav>
+  );
+  return (
+    <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', flex: 1, minHeight: 0 }}>
+      {nav}
+      <div ref={scrollRef} onScroll={onScroll} data-scroll style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: isMobile ? '20px 16px 0' : '30px 44px 0', position: 'relative' }}>
+        {/* Spacer, not padding: padding would also shift where sticky save bars stick. Lets the last section scroll to the top. */}
+        <div style={{ maxWidth: 780 }}>{children}<div style={{ height: '60vh' }}/></div>
+      </div>
+    </div>
+  );
+}
+
+// One block on the settings page; `k` is the nav key it belongs to.
+function SettingsBlock({ k, children }) {
+  return <section data-set={k} style={{ paddingBottom: 34, marginBottom: 34, borderBottom: '1px solid var(--border)' }}>{children}</section>;
+}
+
+function SectionHead({ title, desc, right }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, marginBottom: 20 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, letterSpacing: -0.5, margin: 0 }}>{title}</h2>
+        {desc && <p style={{ fontSize: 13.5, color: 'var(--fg-3)', margin: '6px 0 0', lineHeight: 1.5 }}>{desc}</p>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+function SettingsCard({ title, desc, right, children }) {
+  return (
+    <div style={{ borderRadius: 'var(--r-lg)', background: 'var(--surface)', border: '1px solid var(--border)', padding: '18px 20px', marginBottom: 14 }}>
+      {(title || right) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: children ? 14 : 0 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {title && <div style={{ fontSize: 14, fontWeight: 600 }}>{title}</div>}
+            {desc && <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 3, lineHeight: 1.45 }}>{desc}</div>}
+          </div>
+          {right}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function StatusPill({ on, onLabel = 'An', offLabel = 'Aus' }) {
+  return <span style={{ fontSize: 11, fontWeight: 700, padding: '4px 10px', borderRadius: 999, letterSpacing: 0.3, background: on ? 'color-mix(in oklab, var(--success) 18%, transparent)' : 'var(--surface-hi)', color: on ? 'var(--success)' : 'var(--fg-3)', flexShrink: 0 }}>{on ? onLabel : offLabel}</span>;
+}
+
+function Avatar({ user, size = 32 }) {
+  return (
+    <div style={{
+      width: size, height: size, borderRadius: '50%', flexShrink: 0,
+      background: 'linear-gradient(135deg, oklch(0.72 0.16 60), oklch(0.55 0.2 25))',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 600, fontSize: Math.round(size * 0.38),
+    }}>{(user?.name || '?').slice(0, 2).toUpperCase()}</div>
+  );
+}
+
+// ───── Account sections (Profil, Darstellung, Speicher, Vorlagen) ──────────
+const GB = 1024 * 1024 * 1024;
+
+function ProfileSection({ user, onSaved }) {
   const [name, setName] = useState(user.name || '');
   const [email, setEmail] = useState(user.email || '');
-  const [accent, setAccent] = useState(user.accent || 'violet');
-  const [quotaGb, setQuotaGb] = useState(Math.round((user.storage_quota || 200 * GB) / GB));
-  const [usedGb, setUsedGb] = useState((user.storage_used || 0) / GB);
   const [logoFile, setLogoFile] = useState(null);
   const [logoPreview, setLogoPreview] = useState(user.has_logo ? API.logoUrl(user.id, user.logo_v || Date.now()) : null);
   const [removeLogo, setRemoveLogo] = useState(false);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
-
-  // Pull fresh values on open (login payload may lack quota/email until /me).
-  useEffect(() => {
-    API.me().then((d) => {
-      const u = d.user;
-      setName(u.name || ''); setEmail(u.email || ''); setAccent(u.accent || 'violet');
-      setQuotaGb(Math.round((u.storage_quota || 200 * GB) / GB));
-      setUsedGb((u.storage_used || 0) / GB);
-    }).catch(() => {});
-  }, []);
-
-  // live-preview accent while picking
-  useEffect(() => { applyAccent(accent); }, [accent]);
-  useEffect(() => () => { if (!busy) applyAccent(user.accent || 'violet'); }, []); // restore on unmount if not saved
-
-  const pickLogo = (f) => { setLogoFile(f); setRemoveLogo(false); setLogoPreview(URL.createObjectURL(f)); };
+  const dirty = name !== (user.name || '') || email !== (user.email || '') || !!logoFile || removeLogo;
 
   const save = async () => {
     setBusy(true);
     try {
-      await API.updateProfile({ name: name.trim(), email: email.trim(), accent, storage_quota: Math.max(1, Number(quotaGb) || 1) * GB });
+      await API.updateProfile({ name: name.trim(), email: email.trim() });
       if (logoFile) await API.uploadLogo(logoFile);
       else if (removeLogo) await API.deleteLogo();
       const me = await API.me();
-      applyAccent(me.user.accent || 'violet');
+      setLogoFile(null); setRemoveLogo(false);
       toast('Profil gespeichert', 'success');
       onSaved && onSaved(me.user);
-      onClose();
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
 
   return (
-    <div className="nyza-modal-backdrop" onClick={onClose}>
-      <Glass style={{ width: '100%', maxWidth: 520, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '88vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.users(18)}</div>
-          <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>Profil & Branding</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+    <>
+      <SectionHead title="Profil" desc="Wie du in der Cloud und auf deinen Share-Seiten auftrittst."/>
+      <SettingsCard>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18 }}>
+          <Avatar user={{ name }} size={52}/>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{name || 'Ohne Namen'}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>{user.role === 'admin' ? (user.is_primary ? 'Hauptadmin' : 'Admin') : 'Mitglied'}</div>
+          </div>
         </div>
-        <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16, overflowY: 'auto' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <FieldInput label="Anzeigename" value={name} onChange={setName}/>
-          <FieldInput label="E-Mail" type="email" value={email} onChange={setEmail}/>
-
-          <div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
-              <label style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Speicher-Kontingent</label>
-              <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>· aktuell {humanSize(usedGb * GB)} belegt</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <input type="number" min={1} value={quotaGb} onChange={(e) => setQuotaGb(e.target.value)}
-                style={{ width: 120, height: 42, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
-              <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>GB</span>
-              <span style={{ fontSize: 11.5, color: 'var(--fg-4)', marginLeft: 6 }}>begrenzt nur die Anzeige — echter Platz = Server-Festplatte</span>
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)', marginBottom: 8 }}>Akzentfarbe</div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {Object.keys(ACCENTS).map((k) => (
-                <button key={k} onClick={() => setAccent(k)} title={k} style={{
-                  width: 34, height: 34, borderRadius: '50%', cursor: 'pointer',
-                  background: `linear-gradient(135deg, ${ACCENTS[k].from}, ${ACCENTS[k].to})`,
-                  border: '2px solid ' + (accent === k ? 'var(--fg)' : 'transparent'),
-                  boxShadow: accent === k ? '0 0 0 2px var(--bg)' : 'none',
-                }}/>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)', marginBottom: 10 }}>Ansicht</div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-              <input type="checkbox" defaultChecked={localStorage.getItem('nyza.showRecent') !== '0'}
-                onChange={(e) => { localStorage.setItem('nyza.showRecent', e.target.checked ? '1' : '0'); window.dispatchEvent(new Event('nyza.prefchange')); }}
-                style={{ width: 16, height: 16, accentColor: 'var(--accent)', cursor: 'pointer' }}/>
-              <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>„Zuletzt geöffnet" auf der Startseite anzeigen</span>
-            </label>
-          </div>
-
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)', marginBottom: 8 }}>Logo (für Share- & Upload-Seiten)</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <div style={{ width: 64, height: 64, borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-                {logoPreview && !removeLogo ? <img src={logoPreview} alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }}/> : <span style={{ color: 'var(--fg-4)' }}>{Ic.fileImg(24)}</span>}
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Btn variant="glass" size="sm" icon={Ic.upload(13)} onClick={() => fileRef.current?.click()}>Logo wählen</Btn>
-                {(logoPreview && !removeLogo) && <Btn variant="ghost" size="sm" icon={Ic.trash(13)} onClick={() => { setRemoveLogo(true); setLogoFile(null); setLogoPreview(null); }}>Entfernen</Btn>}
-              </div>
-              <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) pickLogo(f); e.target.value = ''; }}/>
-            </div>
-          </div>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)', marginBottom: 10 }}>Ordnervorlagen</div>
-            <FolderTemplateSettings/>
-          </div>
+          <FieldInput label="E-Mail (Login)" type="email" value={email} onChange={setEmail}/>
         </div>
-        <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
-          <Btn variant="primary" disabled={busy} onClick={save} icon={busy ? Ic.loader(15) : null}>Speichern</Btn>
+      </SettingsCard>
+      <SettingsCard title="Logo" desc="Erscheint auf deinen Share-, Upload- und Portal-Seiten.">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+          <div style={{ width: 120, height: 64, borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', padding: 8, boxSizing: 'border-box' }}>
+            {logoPreview && !removeLogo ? <img src={logoPreview} alt="Logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}/> : <span style={{ color: 'var(--fg-4)' }}>{Ic.fileImg(24)}</span>}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Btn variant="glass" size="sm" icon={Ic.upload(13)} onClick={() => fileRef.current?.click()}>{logoPreview && !removeLogo ? 'Ersetzen' : 'Logo wählen'}</Btn>
+            {(logoPreview && !removeLogo) && <Btn variant="ghost" size="sm" icon={Ic.trash(13)} onClick={() => { setRemoveLogo(true); setLogoFile(null); setLogoPreview(null); }}>Entfernen</Btn>}
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) { setLogoFile(f); setRemoveLogo(false); setLogoPreview(URL.createObjectURL(f)); } e.target.value = ''; }}/>
         </div>
-      </Glass>
+      </SettingsCard>
+      <SaveBar dirty={dirty} busy={busy} onSave={save}/>
+    </>
+  );
+}
+
+// Sticky save row at the bottom of a section; only lights up when something changed.
+function SaveBar({ dirty, busy, onSave, label = 'Speichern' }) {
+  return (
+    <div style={{ position: 'sticky', bottom: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, padding: '14px 0 2px', background: 'linear-gradient(transparent, var(--bg) 45%)' }}>
+      {dirty && !busy && <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>Ungespeicherte Änderungen</span>}
+      <Btn variant="primary" disabled={busy || dirty === false} onClick={onSave} icon={busy ? Ic.loader(15) : Ic.check(15)}>{label}</Btn>
     </div>
+  );
+}
+
+function AppearanceSection({ user, theme, onTheme, onSaved }) {
+  const [accent, setAccent] = useState(user.accent || 'violet');
+  const [showRecent, setShowRecent] = useState(() => { try { return localStorage.getItem('nyza.showRecent') !== '0'; } catch { return true; } });
+  const pickAccent = (k) => {
+    setAccent(k); applyAccent(k);
+    API.updateProfile({ accent: k }).then((d) => onSaved && d?.user && onSaved({ ...user, ...d.user })).catch((e) => toast(e.message, 'error'));
+  };
+  const themeCard = (key, label, bg, fg) => {
+    const on = theme === key;
+    return (
+      <button key={key} onClick={() => { if (!on) onTheme(); }} style={{ flex: '1 1 160px', padding: 10, borderRadius: 'var(--r-md)', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', background: 'var(--surface-hi)', border: '2px solid ' + (on ? 'var(--accent)' : 'var(--border)') }}>
+        <div style={{ height: 70, borderRadius: 'var(--r-sm)', background: bg, padding: 10, display: 'flex', gap: 6, boxSizing: 'border-box' }}>
+          <div style={{ width: 28, borderRadius: 4, background: fg, opacity: 0.15 }}/>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div style={{ height: 8, width: '60%', borderRadius: 3, background: fg, opacity: 0.5 }}/>
+            <div style={{ height: 6, width: '85%', borderRadius: 3, background: fg, opacity: 0.2 }}/>
+            <div style={{ height: 6, width: '40%', borderRadius: 3, background: 'var(--accent)' }}/>
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 13, fontWeight: 600, color: 'var(--fg)' }}>
+          {key === 'dark' ? Ic.moon(14) : Ic.sun(14)}{label}
+          {on && <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>{Ic.check(14)}</span>}
+        </div>
+      </button>
+    );
+  };
+  return (
+    <>
+      <SectionHead title="Darstellung" desc="Design und Akzentfarbe gelten sofort, auch für deine Share-Seiten."/>
+      <SettingsCard title="Design">
+        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          {themeCard('dark', 'Dunkel', '#111118', '#fff')}
+          {themeCard('light', 'Hell', '#f4f4f7', '#111')}
+        </div>
+      </SettingsCard>
+      <SettingsCard title="Akzentfarbe">
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          {Object.keys(ACCENTS).map((k) => (
+            <button key={k} onClick={() => pickAccent(k)} title={k} style={{
+              width: 38, height: 38, borderRadius: '50%', cursor: 'pointer',
+              background: `linear-gradient(135deg, ${ACCENTS[k].from}, ${ACCENTS[k].to})`,
+              border: '2px solid ' + (accent === k ? 'var(--fg)' : 'transparent'),
+              boxShadow: accent === k ? '0 0 0 2px var(--bg)' : 'none',
+            }}/>
+          ))}
+        </div>
+      </SettingsCard>
+      <SettingsCard title="„Zuletzt geöffnet“ auf der Startseite" desc="Zeigt deine zuletzt angesehenen Dateien oben auf „Meine Dateien“."
+        right={<Toggle on={showRecent} onClick={() => { const v = !showRecent; setShowRecent(v); try { localStorage.setItem('nyza.showRecent', v ? '1' : '0'); } catch {} window.dispatchEvent(new Event('nyza.prefchange')); }}/>}/>
+    </>
+  );
+}
+
+function StorageSection({ user, onSaved }) {
+  const [quotaGb, setQuotaGb] = useState(Math.round((user.storage_quota || 200 * GB) / GB));
+  const [used, setUsed] = useState(user.storage_used || 0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { API.me().then((d) => { setUsed(d.user.storage_used || 0); setQuotaGb(Math.round((d.user.storage_quota || 200 * GB) / GB)); }).catch(() => {}); }, []);
+  const pct = Math.min(100, Math.round((used / Math.max(1, quotaGb * GB)) * 100));
+  const save = async () => {
+    setBusy(true);
+    try { const d = await API.updateProfile({ storage_quota: Math.max(1, Number(quotaGb) || 1) * GB }); toast('Gespeichert', 'success'); onSaved && d?.user && onSaved({ ...user, ...d.user }); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <SectionHead title="Speicher" desc="Wie viel Platz du belegst."/>
+      <SettingsCard>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+          <span style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 600 }}>{humanSize(used)}</span>
+          <span style={{ fontSize: 13, color: 'var(--fg-3)' }}>von {quotaGb} GB · {pct} %</span>
+        </div>
+        <div style={{ height: 8, borderRadius: 4, background: 'var(--surface-hi)', overflow: 'hidden', border: '1px solid var(--border)' }}>
+          <div style={{ width: pct + '%', height: '100%', background: 'var(--accent-grad)' }}/>
+        </div>
+      </SettingsCard>
+      <SettingsCard title="Kontingent" desc="Begrenzt nur die Anzeige. Der echte Platz ist die Festplatte des Servers.">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input type="number" min={1} value={quotaGb} onChange={(e) => setQuotaGb(e.target.value)}
+            style={{ width: 120, height: 40, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' }}/>
+          <span style={{ fontSize: 14, color: 'var(--fg-2)' }}>GB</span>
+          <span style={{ flex: 1 }}/>
+          <Btn variant="primary" size="sm" disabled={busy} icon={busy ? Ic.loader(13) : Ic.check(13)} onClick={save}>Speichern</Btn>
+        </div>
+      </SettingsCard>
+    </>
+  );
+}
+
+function TemplatesSection() {
+  return (
+    <>
+      <SectionHead title="Ordnervorlagen" desc="Beim Anlegen eines Ordners gleich die passenden Unterordner mit erstellen, z. B. „Planung, Assets, Deliverables“."/>
+      <SettingsCard><FolderTemplateSettings/></SettingsCard>
+    </>
+  );
+}
+
+// Popover above the sidebar's user row: who you are + the account shortcuts.
+function AccountMenu({ user, theme, onTheme, onAccount, onOpenSettings, onLogout, onClose }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  const item = (icon, label, onClick, opts = {}) => (
+    <button onClick={() => { onClick(); if (!opts.keepOpen) onClose(); }} className="nyza-menu-item" style={{
+      display: 'flex', alignItems: 'center', gap: 11, width: '100%', height: 36, padding: '0 10px', borderRadius: 'var(--r-sm)',
+      border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, textAlign: 'left',
+      color: opts.danger ? 'var(--danger)' : 'var(--fg)',
+    }}>
+      <span style={{ color: opts.danger ? 'var(--danger)' : 'var(--fg-3)', display: 'inline-flex' }}>{icon}</span>
+      <span style={{ flex: 1 }}>{label}</span>
+      {opts.right}
+    </button>
+  );
+  const sep = <div style={{ height: 1, background: 'var(--border)', margin: '6px 4px' }}/>;
+  return (
+    <>
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 80 }}/>
+      <div role="menu" style={{
+        position: 'absolute', left: 0, width: 268, bottom: 'calc(100% + 8px)', zIndex: 81, padding: 6, borderRadius: 'var(--r-lg)',
+        background: 'linear-gradient(var(--surface-hi), var(--surface-hi)) var(--bg)', border: '1px solid var(--border-hi)', boxShadow: '0 18px 50px -12px rgba(0,0,0,0.55)',
+        backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)', animation: 'nyzaMenuIn .14s ease-out',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px 10px' }}>
+          <Avatar user={user} size={36}/>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.name}</div>
+            <div style={{ fontSize: 11.5, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user?.email}</div>
+          </div>
+        </div>
+        {sep}
+        {item(Ic.user(16), 'Profil', () => onAccount('profile'))}
+        {item(Ic.shield(16), 'Sicherheit & 2FA', () => onAccount('security'))}
+        {item(Ic.bell(16), 'Benachrichtigungen', () => onAccount('notifications'))}
+        {item(Ic.drive(16), 'Als Laufwerk verbinden', () => onAccount('drive'))}
+        {sep}
+        {item(theme === 'dark' ? Ic.moon(16) : Ic.sun(16), 'Dunkles Design', onTheme, { keepOpen: true, right: <Toggle on={theme === 'dark'} onClick={(e) => { e?.stopPropagation?.(); onTheme(); }}/> })}
+        {item(Ic.palette(16), 'Darstellung', () => onAccount('appearance'))}
+        {item(Ic.cog(16), 'Alle Einstellungen', onOpenSettings)}
+        {sep}
+        {item(Ic.logout(16), 'Abmelden', onLogout, { danger: true })}
+      </div>
+    </>
   );
 }
 
@@ -1130,7 +1323,8 @@ function FieldInput({ label, value, onChange, type = 'text', placeholder }) {
 }
 
 // ───── Sidebar ─────────────────────────────────────────────────────────────
-function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, onUpload, onSearch, onSecurity, onProfile }) {
+function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, onUpload, onSearch, onAccount }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const items = [
     { id: 'files',    label: 'Meine Dateien', icon: Ic.home,   count: stats?.files },
     { id: 'favorites',label: 'Favoriten',     icon: Ic.star },
@@ -1198,23 +1392,21 @@ function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, on
             <div style={{ width: pct + '%', height: '100%', background: 'var(--accent-grad)' }}/>
           </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 8px 0' }}>
-          <div style={{
-            width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
-            background: 'linear-gradient(135deg, oklch(0.72 0.16 60), oklch(0.55 0.2 25))',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 600, fontSize: 12,
-          }}>{(user?.name || '?').slice(0, 2).toUpperCase()}</div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 12.5, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.name || ''}</div>
-            <div style={{ fontSize: 10.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email || ''}</div>
-          </div>
-        </div>
-        {/* Own row: next to the name the four buttons squeezed it down to one letter. */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 4px 0' }}>
-          <IconBtn size={28} title="Theme" onClick={onTheme}>{theme === 'dark' ? Ic.sun(14) : Ic.moon(14)}</IconBtn>
-          <IconBtn size={28} title="Profil & Branding" onClick={onProfile}>{Ic.cog(14)}</IconBtn>
-          <IconBtn size={28} title="Sicherheit & 2FA" onClick={onSecurity}>{Ic.lock(14)}</IconBtn>
-          <IconBtn size={28} title="Abmelden" onClick={onLogout}>{Ic.logout(14)}</IconBtn>
+        <div style={{ position: 'relative', marginTop: 8 }}>
+          <button onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen} className="nyza-user-btn" style={{
+            display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px', borderRadius: 'var(--r-md)', cursor: 'pointer',
+            border: '1px solid ' + (menuOpen ? 'var(--border-hi)' : 'transparent'), background: menuOpen ? 'var(--surface-hi)' : 'transparent',
+            fontFamily: 'inherit', color: 'var(--fg)', textAlign: 'left',
+          }}>
+            <Avatar user={user} size={32}/>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 560, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.name || ''}</div>
+              <div style={{ fontSize: 10.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email || ''}</div>
+            </div>
+            <span style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{menuOpen ? Ic.chevronD(14) : Ic.chevronU(14)}</span>
+          </button>
+          {menuOpen && <AccountMenu user={user} theme={theme} onTheme={onTheme} onAccount={onAccount}
+            onOpenSettings={() => onAccount(null)} onLogout={onLogout} onClose={() => setMenuOpen(false)}/>}
         </div>
       </div>
     </Glass>
@@ -1258,7 +1450,7 @@ function MobileNav({ active, onNavigate, onUpload, onMore }) {
   );
 }
 
-function MoreSheet({ user, theme, onTheme, onNavigate, onSecurity, onProfile, onLogout, onClose }) {
+function MoreSheet({ user, theme, onTheme, onNavigate, onAccount, onLogout, onClose }) {
   const item = (icon, label, onClick, danger) => (
     <button onClick={() => { onClick(); onClose(); }} style={{
       display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: '14px 16px',
@@ -1280,9 +1472,10 @@ function MoreSheet({ user, theme, onTheme, onNavigate, onSecurity, onProfile, on
         {item(Ic.star(18), 'Favoriten', () => onNavigate({ name: 'favorites' }))}
         {item(Ic.clock(18), 'Aktivität', () => onNavigate({ name: 'activity' }))}
         {item(Ic.trash(18), 'Papierkorb', () => onNavigate({ name: 'trash' }))}
-        {item(Ic.cog(18), 'Profil & Branding', onProfile)}
+        {item(Ic.user(18), 'Profil', () => onAccount('profile'))}
+        {item(Ic.shield(18), 'Sicherheit & 2FA', () => onAccount('security'))}
         {item(theme === 'dark' ? Ic.sun(18) : Ic.moon(18), theme === 'dark' ? 'Helles Design' : 'Dunkles Design', onTheme)}
-        {item(Ic.lock(18), 'Sicherheit & 2FA', onSecurity)}
+        {item(Ic.cog(18), 'Alle Einstellungen', () => onAccount(null))}
         {item(Ic.logout(18), 'Abmelden', onLogout, true)}
       </Glass>
     </div>
@@ -3497,8 +3690,8 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   const [showUploadLinkModal, setShowUploadLinkModal] = useState(false);
   const [uploadLinkFolder, setUploadLinkFolder] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [showProfile, setShowProfile] = useState(false);
-  const [showSecurity, setShowSecurity] = useState(false);
+  // Profile menu / Einstellungen app → the one settings page, optionally at a section.
+  const openSettings = (section) => { setNav({ name: 'app-settings', section: section || undefined, t: Date.now() }); setSearch(''); };
   const [renameFolderTarget, setRenameFolderTarget] = useState(null);
   const [renameFileTarget, setRenameFileTarget] = useState(null);
   const [lockTarget, setLockTarget] = useState(null); // { folder, mode }
@@ -3708,8 +3901,8 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       else await API.moveFiles(moveTarget.ids, destFolderId);
       toast('Verschoben', 'success');
       setMoveTarget(null);
-      refreshAll();
     } catch (e) { toast(e.message, 'error'); }
+    finally { refreshAll(); } // a half-done batch move must still show what did move
   };
 
   const newText = async (folderId = null) => {
@@ -3756,8 +3949,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
           onNavigate={(n) => { setNav(n); setSearch(''); }}
           onUpload={() => triggerUpload(null)}
           onSearch={() => setSearchOpen(true)}
-          onSecurity={() => setShowSecurity(true)}
-          onProfile={() => setShowProfile(true)}
+          onAccount={openSettings}
           onLogout={() => { setToken(null); location.reload(); }}/>
       )}
 
@@ -3865,11 +4057,11 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
           <RoadmapApp onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-settings' && (
-          <SettingsApp user={user} onBack={() => setNav({ name: 'apps' })}
-            onProfile={() => setShowProfile(true)} onSecurity={() => setShowSecurity(true)}/>
+          <SettingsApp key={nav.t || 0} user={user} initialSection={nav.section} onBack={() => setNav({ name: 'apps' })}
+            theme={theme} onTheme={onTheme} onUserChange={onUserChange} onChangePassword={() => setShowPasswordModal(true)}/>
         )}
         {nav.name === 'app-accounting' && (
-          <BuchhaltungApp onBack={() => setNav({ name: 'apps' })} onOpenSettings={() => setNav({ name: 'app-settings' })}/>
+          <BuchhaltungApp onBack={() => setNav({ name: 'apps' })} onOpenSettings={() => openSettings('company')}/>
         )}
         {nav.name === 'app-calendar' && (
           <KalenderApp onBack={() => setNav({ name: 'apps' })}/>
@@ -3928,10 +4120,6 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
         <UploadProgress items={uploads} onCancel={cancelUpload} onClose={() => { setShowUploadProgress(false); clearUploads(); }}/>
       )}
       {showPasswordModal && <ChangePasswordModal onClose={() => setShowPasswordModal(false)}/>}
-      {showProfile && <ProfileModal user={user} onClose={() => setShowProfile(false)} onSaved={(u) => onUserChange && onUserChange(u)}/>}
-      {showSecurity && <SecurityModal user={user} onClose={() => setShowSecurity(false)}
-        onChanged={async () => { try { const d = await API.me(); onUserChange && onUserChange(d.user); } catch {} }}
-        onChangePassword={() => setShowPasswordModal(true)}/>}
       {renameFolderTarget && (
         <RenameFolderModal folder={renameFolderTarget} onClose={() => setRenameFolderTarget(null)} onSaved={refreshAll}/>
       )}
@@ -3984,8 +4172,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       {showMore && (
         <MoreSheet user={user} theme={theme} onTheme={onTheme}
           onNavigate={(n) => { setNav(n); setSearch(''); }}
-          onSecurity={() => setShowSecurity(true)}
-          onProfile={() => setShowProfile(true)}
+          onAccount={openSettings}
           onLogout={() => { setToken(null); location.reload(); }}
           onClose={() => setShowMore(false)}/>
       )}
@@ -4690,7 +4877,6 @@ function FolderView({
 // (paste into Lightroom's Text filter) or grab the picked files as a ZIP.
 function SharePicksPanel({ shareId, onChange }) {
   const [list, setList] = useState(null);
-  const [busy, setBusy] = useState(null);
   const load = useCallback(() => { API.shareSelections(shareId).then((d) => setList(d.selections || [])).catch((e) => { toast(e.message, 'error'); setList([]); }); }, [shareId]);
   useEffect(() => { load(); }, [load]);
   const copyNames = (sl) => {
@@ -4718,7 +4904,7 @@ function SharePicksPanel({ shareId, onChange }) {
                     </div>
                   </div>
                   <Btn variant="glass" size="sm" icon={Ic.copy(13)} disabled={!sl.files.length} onClick={() => copyNames(sl)}>Dateinamen</Btn>
-                  <Btn variant="glass" size="sm" icon={busy === sl.id ? Ic.loader(13) : Ic.download(13)} disabled={!sl.files.length || busy === sl.id} onClick={() => downloadZip(sl.files.map((f) => f.id), (b) => setBusy(b ? sl.id : null))}>ZIP</Btn>
+                  <Btn variant="glass" size="sm" icon={Ic.download(13)} disabled={!sl.files.length} onClick={() => { location.href = API.zipUrl(sl.files.map((f) => f.id)); }}>ZIP</Btn>
                   <IconBtn size={30} title="Löschen" onClick={() => del(sl)}>{Ic.trash(13)}</IconBtn>
                 </div>
                 {sl.note && <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--fg-2)', whiteSpace: 'pre-wrap', padding: '8px 10px', borderRadius: 'var(--r-xs)', background: 'var(--surface-hi)' }}>{sl.note}</div>}
@@ -4949,23 +5135,23 @@ function AppsView({ user, onOpenApp }) {
 
   const gatedIds = new Set(['accounting', 'contacts']);
   const live = [
-    { id: 'tasks',    label: 'Tasks',    desc: 'Aufgaben & To-dos', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.18 282), oklch(0.64 0.17 248))' },
-    { id: 'contacts', label: 'Kontakte', desc: 'Kunden & Adressen',  icon: Ic.users(26),      grad: 'linear-gradient(135deg, oklch(0.7 0.16 240), oklch(0.66 0.16 210))' },
-    { id: 'times',    label: 'Zeiten',   desc: 'Zeiterfassung',      icon: Ic.clock(26),      grad: 'linear-gradient(135deg, oklch(0.74 0.16 200), oklch(0.66 0.16 230))' },
-    { id: 'roadmap',  label: 'Roadmap',  desc: 'Planung & Meilensteine', icon: Ic.bolt(26),   grad: 'linear-gradient(135deg, oklch(0.74 0.18 30), oklch(0.66 0.2 360))' },
-    { id: 'settings', label: 'Einstellungen', desc: 'Konfiguration',     icon: Ic.cog(26),    grad: 'linear-gradient(135deg, oklch(0.6 0.02 260), oklch(0.5 0.02 260))' },
-    { id: 'accounting', label: 'Buchhaltung', desc: 'Rechnungen & Angebote', icon: Ic.archive(26), grad: 'linear-gradient(135deg, oklch(0.74 0.17 155), oklch(0.68 0.15 175))' },
-    { id: 'calendar',   label: 'Kalender',     desc: 'Termine & Events',       icon: Ic.clock(26),   grad: 'linear-gradient(135deg, oklch(0.72 0.2 350), oklch(0.66 0.2 320))' },
-    { id: 'signatures', label: 'Signaturen',   desc: 'E-Signatur per Link',     icon: Ic.check(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.17 300), oklch(0.64 0.16 265))' },
-    { id: 'forms',      label: 'Formulare',    desc: 'Intake-Formulare',        icon: Ic.list(26),    grad: 'linear-gradient(135deg, oklch(0.72 0.16 210), oklch(0.66 0.17 185))' },
-    { id: 'vault',      label: 'Zugänge',      desc: 'Passwörter & Logins',     icon: Ic.lock(26),    grad: 'linear-gradient(135deg, oklch(0.66 0.13 280), oklch(0.56 0.1 250))' },
-    { id: 'mail',       label: 'Mail',         desc: 'Postfächer & Belege',     icon: Ic.inbox(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.16 30), oklch(0.62 0.19 12))' },
-    { id: 'portal',     label: 'Kundenportal', desc: 'Kunden-Zugänge',          icon: Ic.users(26),   grad: 'linear-gradient(135deg, oklch(0.68 0.15 165), oklch(0.6 0.13 200))' },
-    { id: 'pdf',        label: 'PDF',          desc: 'Format ändern',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
-    { id: 'snippets',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
-    { id: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
-    { id: 'contentplan', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
-    { id: 'lists',      label: 'Listen',       desc: 'Gemeinsame Checklisten', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.15 130), oklch(0.64 0.16 160))' },
+    { id: 'tasks', cat: 'work',    label: 'Tasks',    desc: 'Aufgaben & To-dos', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.18 282), oklch(0.64 0.17 248))' },
+    { id: 'contacts', cat: 'clients', label: 'Kontakte', desc: 'Kunden & Adressen',  icon: Ic.users(26),      grad: 'linear-gradient(135deg, oklch(0.7 0.16 240), oklch(0.66 0.16 210))' },
+    { id: 'times', cat: 'work',    label: 'Zeiten',   desc: 'Zeiterfassung',      icon: Ic.clock(26),      grad: 'linear-gradient(135deg, oklch(0.74 0.16 200), oklch(0.66 0.16 230))' },
+    { id: 'roadmap', cat: 'work',  label: 'Roadmap',  desc: 'Planung & Meilensteine', icon: Ic.bolt(26),   grad: 'linear-gradient(135deg, oklch(0.74 0.18 30), oklch(0.66 0.2 360))' },
+    { id: 'settings', cat: 'tools', label: 'Einstellungen', desc: 'Konfiguration',     icon: Ic.cog(26),    grad: 'linear-gradient(135deg, oklch(0.6 0.02 260), oklch(0.5 0.02 260))' },
+    { id: 'accounting', cat: 'clients', label: 'Buchhaltung', desc: 'Rechnungen & Angebote', icon: Ic.archive(26), grad: 'linear-gradient(135deg, oklch(0.74 0.17 155), oklch(0.68 0.15 175))' },
+    { id: 'calendar', cat: 'work',   label: 'Kalender',     desc: 'Termine & Events',       icon: Ic.clock(26),   grad: 'linear-gradient(135deg, oklch(0.72 0.2 350), oklch(0.66 0.2 320))' },
+    { id: 'signatures', cat: 'clients', label: 'Signaturen',   desc: 'E-Signatur per Link',     icon: Ic.check(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.17 300), oklch(0.64 0.16 265))' },
+    { id: 'forms', cat: 'clients',      label: 'Formulare',    desc: 'Intake-Formulare',        icon: Ic.list(26),    grad: 'linear-gradient(135deg, oklch(0.72 0.16 210), oklch(0.66 0.17 185))' },
+    { id: 'vault', cat: 'tools',      label: 'Zugänge',      desc: 'Passwörter & Logins',     icon: Ic.lock(26),    grad: 'linear-gradient(135deg, oklch(0.66 0.13 280), oklch(0.56 0.1 250))' },
+    { id: 'mail', cat: 'content',       label: 'Mail',         desc: 'Postfächer & Belege',     icon: Ic.inbox(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.16 30), oklch(0.62 0.19 12))' },
+    { id: 'portal', cat: 'clients',     label: 'Kundenportal', desc: 'Kunden-Zugänge',          icon: Ic.users(26),   grad: 'linear-gradient(135deg, oklch(0.68 0.15 165), oklch(0.6 0.13 200))' },
+    { id: 'pdf', cat: 'tools',        label: 'PDF',          desc: 'Format ändern',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
+    { id: 'snippets', cat: 'content',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
+    { id: 'content', cat: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
+    { id: 'contentplan', cat: 'content', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
+    { id: 'lists', cat: 'work',      label: 'Listen',       desc: 'Gemeinsame Checklisten', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.15 130), oklch(0.64 0.16 160))' },
   ].filter((a) => !gatedIds.has(a.id) || isAdmin || hasCompany);
   const soon = [];
   // Pinned first, in the order the user arranged them; everything else keeps
@@ -5014,31 +5200,40 @@ function AppsView({ user, onOpenApp }) {
       </div>
     </button>
   );
+  const [q, setQ] = useState('');
+  const CATS = [['work', 'Arbeit & Planung'], ['clients', 'Kunden & Verkauf'], ['content', 'Content & Kommunikation'], ['tools', 'Werkzeuge']];
+  const needle = q.trim().toLowerCase();
+  const found = needle ? live.filter((a) => (a.label + ' ' + a.desc).toLowerCase().includes(needle)) : [];
+  const grid = (apps, pinnedRow) => (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 22, marginBottom: 34 }}>
+      {apps.map((a, i) => <Tile key={a.id} a={a} isPinned={!!pinnedRow} rank={i}/>)}
+    </div>
+  );
   return (
     <>
       <TopBar crumbs={['Apps']}/>
-      <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '28px 32px 80px' }}>
-        {pinnedApps.length > 0 && <>
-          <SectionHeader title="Angepinnte Apps"/>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 22, marginBottom: 34 }}>
-            {pinnedApps.map((a, i) => <Tile key={a.id} a={a} isPinned rank={i}/>)}
-          </div>
-        </>}
-        <SectionHeader title={pinnedApps.length > 0 ? 'Alle Apps' : 'Apps'}/>
-        {pinsLoaded && pinnedApps.length === 0 && (
-          <div style={{ fontSize: 11.5, color: 'var(--fg-4)', marginTop: -8, marginBottom: 14 }}>
-            Tipp: Rechtsklick auf eine App → „Anpinnen", dann steht sie ganz oben.
-          </div>
-        )}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 22, marginBottom: 40 }}>
-          {restApps.map((a) => <Tile key={a.id} a={a} isPinned={false}/>)}
+      <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 420, height: 42, padding: '0 14px', marginBottom: 26, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-3)' }}>
+          {Ic.search(16)}
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="App suchen …" onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) onOpenApp(found[0].id); }}
+            style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', color: 'var(--fg)', fontFamily: 'inherit', fontSize: 14 }}/>
+          {q && <IconBtn size={26} onClick={() => setQ('')}>{Ic.close(12)}</IconBtn>}
         </div>
-        {soon.length > 0 && <>
-          <SectionHeader title="In Entwicklung"/>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: 22 }}>
-            {soon.map((a) => <Tile key={a.id} a={a} disabled/>)}
-          </div>
-        </>}
+        {needle ? (found.length ? grid(found) : <div style={{ color: 'var(--fg-3)', fontSize: 13.5 }}>Keine App gefunden.</div>) : (<>
+          {pinnedApps.length > 0 && <>
+            <SectionHeader title="Angepinnt"/>
+            {grid(pinnedApps, true)}
+          </>}
+          {pinsLoaded && pinnedApps.length === 0 && (
+            <div style={{ fontSize: 12, color: 'var(--fg-4)', marginTop: -10, marginBottom: 20 }}>
+              Tipp: Rechtsklick auf eine App → „Anpinnen“, dann steht sie ganz oben.
+            </div>
+          )}
+          {CATS.map(([k, title]) => {
+            const apps = restApps.filter((a) => a.cat === k);
+            return apps.length ? <React.Fragment key={k}><SectionHeader title={title} count={apps.length}/>{grid(apps)}</React.Fragment> : null;
+          })}
+        </>)}
       </div>
     </>
   );
@@ -7672,6 +7867,32 @@ function WorkspacesAdminSection({ onChanged }) {
   );
 }
 
+// Green dot = active in the last 10 minutes; otherwise when they were last
+// active (any request) and when they last logged in.
+function LastSeen({ u }) {
+  const ts = (v) => (v ? new Date(String(v).replace(' ', 'T') + 'Z').getTime() : 0); // DB time is UTC, like timeAgo()
+  const seen = ts(u.last_seen_at), login = ts(u.last_login_at);
+  const last = Math.max(seen, login);
+  const lastRaw = seen >= login ? u.last_seen_at : u.last_login_at;
+  const online = seen && Date.now() - seen < 10 * 60 * 1000;
+  const stale = !last || Date.now() - last > 30 * 24 * 3600 * 1000;
+  return (
+    <div title={(u.last_seen_at ? 'Zuletzt aktiv: ' + new Date(seen).toLocaleString('de-DE') : 'Noch nie aktiv erfasst') + (u.last_login_at ? '\nLetzter Login: ' + new Date(login).toLocaleString('de-DE') : '')}
+      style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: stale ? 'var(--fg-4)' : 'var(--fg-3)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+      <span style={{ width: 7, height: 7, borderRadius: 4, background: online ? 'var(--success)' : stale ? 'var(--fg-4)' : 'var(--border-hi)' }}/>
+      {online ? 'online' : last ? 'aktiv ' + timeAgo(lastRaw) : 'nie eingeloggt'}
+    </div>
+  );
+}
+function groupUsers(users, workspaces) {
+  if (workspaces.length < 2) return users.map((u) => ({ u }));
+  const name = (id) => (workspaces.find((w) => w.id === id) || {}).name || 'Ohne Gruppe';
+  const sorted = [...users].sort((a, b) => name(a.workspace_id).localeCompare(name(b.workspace_id)) || a.id - b.id);
+  const out = []; let cur = null;
+  sorted.forEach((u) => { const n = name(u.workspace_id); if (n !== cur) { out.push({ head: n }); cur = n; } out.push({ u }); });
+  return out;
+}
+
 function UserAdminSection({ currentUser }) {
   const [users, setUsers] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -7684,7 +7905,6 @@ function UserAdminSection({ currentUser }) {
     if (!currentUser?.is_primary) return;
     API.workspaces().then((d) => setWorkspaces(d.workspaces || [])).catch(() => {});
   }, [currentUser?.is_primary]);
-  const wsName = (id) => (workspaces.find((w) => w.id === id) || {}).name;
   const save = async (data) => {
     try { if (data.id) await API.adminUpdateUser(data.id, data); else await API.adminCreateUser(data); setEditing(null); load(); toast('Gespeichert', 'success'); }
     catch (e) { toast(e.message, 'error'); }
@@ -7700,13 +7920,16 @@ function UserAdminSection({ currentUser }) {
       </div>
       {users === null ? <div style={{ color: 'var(--fg-3)', padding: 12 }}>{Ic.loader(20)}</div> : (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
-          {users.map((u) => (
+          {groupUsers(users, workspaces).map(({ head, u }) => head ? (
+            <div key={'h' + head} style={{ fontSize: 11, fontWeight: 650, letterSpacing: 0.8, textTransform: 'uppercase', color: 'var(--fg-4)', margin: '10px 4px 0' }}>{head}</div>
+          ) : (
             <div key={u.id} className="nyza-listrow" onClick={() => setEditing(u)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer', opacity: u.active ? 1 : 0.55 }}>
               <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{(u.name || u.email || '?').slice(0, 1).toUpperCase()}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name || u.email}{u.id === currentUser?.id ? ' (du)' : ''}</div>
-                <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>{u.email}{wsName(u.workspace_id) ? ' · ' + wsName(u.workspace_id) : ''}</div>
+                <div style={{ fontSize: 11.5, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.email}</div>
               </div>
+              <LastSeen u={u}/>
               {u.is_primary && <span title="Kann nicht gelöscht oder herabgestuft werden" style={{ fontSize: 9.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: 'color-mix(in oklab, #eab308 20%, transparent)', color: '#eab308' }}>HAUPTADMIN</span>}
               {u.role === 'admin' && <span style={{ fontSize: 9.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: 'color-mix(in oklab, var(--accent) 18%, transparent)', color: 'var(--accent)' }}>ADMIN</span>}
               {!u.active && <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--fg-4)' }}>GESPERRT</span>}
@@ -7898,7 +8121,7 @@ function BrandingSection() {
   );
 }
 
-function SettingsApp({ user, onBack, onProfile, onSecurity }) {
+function SettingsApp({ user, onBack, initialSection, theme, onTheme, onUserChange, onChangePassword }) {
   const [c, setC] = useState(null);
   const [busy, setBusy] = useState(false);
   const isAdmin = user?.role === 'admin';
@@ -7981,53 +8204,66 @@ function SettingsApp({ user, onBack, onProfile, onSecurity }) {
     </div>
   );
 
+  const saved = (u) => onUserChange && onUserChange(u);
+  const refetchMe = async () => { try { const d = await API.me(); saved(d.user); } catch {} };
+  const hasCompany = companies.length > 0;
+  // Who sees what: everyone their own account; Firmenprofil if they belong to a
+  // company; Verwaltung for admins; installation-wide bits for the Hauptadmin only.
+  const groups = [
+    { label: 'Konto', items: [
+      { key: 'profile', label: 'Profil', icon: Ic.user },
+      { key: 'appearance', label: 'Darstellung', icon: Ic.palette },
+      { key: 'security', label: 'Sicherheit', icon: Ic.shield },
+      { key: 'notifications', label: 'Benachrichtigungen', icon: Ic.bell },
+    ] },
+    { label: 'Dateien', items: [
+      { key: 'storage', label: 'Speicher', icon: Ic.archive },
+      { key: 'drive', label: 'Als Laufwerk', icon: Ic.drive },
+      { key: 'templates', label: 'Ordnervorlagen', icon: Ic.folder },
+    ] },
+    ...(hasCompany ? [{ label: 'Firma & Rechnungen', items: [
+      { key: 'company', label: 'Unternehmen', icon: Ic.building },
+      { key: 'invoice_logo', label: 'Rechnungs-Logo', icon: Ic.fileImg },
+      { key: 'address', label: 'Adresse & Kontakt', icon: Ic.mail },
+      { key: 'bank', label: 'Bankverbindung', icon: Ic.card },
+      { key: 'docs', label: 'Rechnungen & Angebote', icon: Ic.doc },
+      { key: 'agb', label: 'AGB', icon: Ic.doc },
+      { key: 'dunning', label: 'Mahnwesen', icon: Ic.bell },
+    ] }] : []),
+    ...(isAdmin ? [{ label: 'Verwaltung', items: [
+      { key: 'users', label: 'Benutzer', icon: Ic.users },
+      { key: 'companies', label: 'Firmen', icon: Ic.building },
+      ...(user?.is_primary ? [
+        { key: 'workspaces', label: 'Kontogruppen', icon: Ic.grid },
+        { key: 'branding', label: 'Marke & Vorschau', icon: Ic.sparkle },
+      ] : []),
+      { key: 'cron', label: 'Cron-Jobs', icon: Ic.clock },
+      ...(user?.is_primary ? [{ key: 'updates', label: 'Updates', icon: Ic.rotate }] : []),
+    ] }] : []),
+  ];
+  const adminBlock = (k, title, desc, body) => <SettingsBlock k={k}><SectionHead title={title} desc={desc}/>{body}</SettingsBlock>;
+
   return (
     <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Einstellungen']}/>
-      <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <div style={{ maxWidth: 760 }}>
-          {/* Konto */}
-          <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 12 }}>Konto</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12, marginBottom: 28 }}>
-            {[{ label: 'Profil & Branding', desc: 'Name, Logo, Akzentfarbe, Speicher, Vorlagen', icon: Ic.cog(18), onClick: onProfile },
-              { label: 'Sicherheit & 2FA', desc: 'Passwort & Zwei-Faktor', icon: Ic.lock(18), onClick: onSecurity }].map((it) => (
-              <button key={it.label} onClick={it.onClick} style={{ textAlign: 'left', display: 'flex', gap: 12, alignItems: 'flex-start', padding: '14px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer', fontFamily: 'inherit' }}>
-                <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{it.icon}</div>
-                <div><div style={{ fontSize: 13.5, fontWeight: 540 }}>{it.label}</div><div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{it.desc}</div></div>
-              </button>
-            ))}
-          </div>
+      <TopBar crumbs={['Einstellungen']}/>
+      <SettingsLayout groups={groups} initial={initialSection}>
+        <SettingsBlock k="profile"><ProfileSection key={user.id} user={user} onSaved={saved}/></SettingsBlock>
+        <SettingsBlock k="appearance"><AppearanceSection user={user} theme={theme} onTheme={onTheme} onSaved={saved}/></SettingsBlock>
+        <SettingsBlock k="security"><SecuritySection user={user} onChanged={refetchMe} onChangePassword={onChangePassword}/></SettingsBlock>
+        {adminBlock('notifications', 'Benachrichtigungen', 'Push-Mitteilungen auf diesem Gerät und worüber du informiert wirst.', <NotificationsSection/>)}
+        <SettingsBlock k="storage"><StorageSection user={user} onSaved={saved}/></SettingsBlock>
+        <SettingsBlock k="drive"><DriveSection/></SettingsBlock>
+        <SettingsBlock k="templates"><TemplatesSection/></SettingsBlock>
 
-          <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 12 }}>Benachrichtigungen</div>
-          <div style={{ marginBottom: 28 }}><NotificationsSection/></div>
-
-          {isAdmin && (<>
-            {user?.is_primary && (<>
-              <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 12 }}>Marke &amp; Link-Vorschau · Hauptadmin</div>
-              <div style={{ marginBottom: 28 }}><BrandingSection/></div>
-              <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 12 }}>Kontogruppen · Hauptadmin</div>
-              <div style={{ marginBottom: 28 }}><WorkspacesAdminSection/></div>
-            </>)}
-            <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 12 }}>Benutzerverwaltung · Admin</div>
-            <div style={{ marginBottom: 28 }}><UserAdminSection currentUser={user}/></div>
-            <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 12 }}>Firmen (Mandanten) · Admin</div>
-            <div style={{ marginBottom: 28 }}><CompaniesAdminSection onChanged={() => API.companies().then((d) => setCompanies(d.companies || [])).catch(() => {})}/></div>
-            <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 12 }}>Cron-Jobs · Admin</div>
-            <div style={{ marginBottom: 28 }}><CronSection/></div>
-          </>)}
-
-          {/* Firma & Rechnungen */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase' }}>Buchhaltung · Firmenprofil</span>
-            {companies.length > 1 && (
-              <select value={profileCompany} onChange={(e) => setProfileCompany(e.target.value)} style={{ height: 28, padding: '0 8px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', fontSize: 12, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer' }}>
-                {companies.map((co) => <option key={co.id} value={String(co.id)}>{co.name}</option>)}
-              </select>
-            )}
-          </div>
-
-          {c === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div> : (
-            <>
+        {hasCompany && (
+          <section style={{ paddingBottom: 34, marginBottom: 34, borderBottom: '1px solid var(--border)' }}>
+            <SectionHead title="Firma & Rechnungen" desc="Firmenprofil für Angebote, Rechnungen und die öffentliche AGB-Seite."
+              right={companies.length > 1 ? (
+                <select value={profileCompany} onChange={(e) => setProfileCompany(e.target.value)} style={{ height: 34, padding: '0 10px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer' }}>
+                  {companies.map((co) => <option key={co.id} value={String(co.id)}>{co.name}</option>)}
+                </select>) : null}/>
+            {c === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div> : (<>
+              <div data-set="company" style={{ scrollMarginTop: 12 }}>
               {card('Unternehmen', <>
                 {row(
                   <label key="lf" style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 160 }}>
@@ -8060,6 +8296,8 @@ function SettingsApp({ user, onBack, onProfile, onSecurity }) {
                 {row(field('UID / USt-IdNr.', 'uid', { ph: 'ATU…' }), field('Steuernummer', 'tax_number', {}), field('Firmenbuchnr.', 'firmenbuch_nr', { ph: 'FN …' }))}
               </>)}
 
+              </div>
+              <div data-set="invoice_logo" style={{ scrollMarginTop: 12 }}>
               {card('Logo auf Rechnungen & Angeboten', <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
                   {/* White preview box = the PDF page, so a white logo shows up as the problem it is. */}
@@ -8082,17 +8320,23 @@ function SettingsApp({ user, onBack, onProfile, onSecurity }) {
                 </div>
               </>)}
 
+              </div>
+              <div data-set="address" style={{ scrollMarginTop: 12 }}>
               {card('Adresse & Kontakt', <>
                 {row(field('Straße', 'street', { ph: 'Straße 1' }))}
                 {row(field('PLZ', 'zip', { ph: '1010' }), field('Ort', 'city', { ph: 'Wien' }), field('Land', 'country', { ph: 'Österreich' }))}
                 {row(field('E-Mail', 'email', { type: 'email', ph: 'office@…' }), field('Telefon', 'phone', { ph: '+43 …' }), field('Website', 'website', { ph: 'www…' }))}
               </>)}
 
+              </div>
+              <div data-set="bank" style={{ scrollMarginTop: 12 }}>
               {card('Bankverbindung', <>
                 {row(field('Bank', 'bank_name', { ph: 'Bankname' }), field('Kontoinhaber', 'account_holder', {}))}
                 {row(field('IBAN', 'iban', { ph: 'AT…' }), field('BIC', 'bic', {}))}
               </>)}
 
+              </div>
+              <div data-set="docs" style={{ scrollMarginTop: 12 }}>
               {card('Rechnungen & Angebote', <>
                 {row(field('Zahlungsziel (Tage)', 'payment_term_days', { type: 'number', ph: '14' }), field('Unterschrift / Name', 'signature_name', { ph: 'z. B. Geschäftsführer' }))}
                 {row(field('Einleitung Angebot', 'offer_intro', { ph: 'Sehr geehrte…', area: true }), field('Einleitung Rechnung', 'invoice_intro', { ph: 'Sehr geehrte…', area: true }))}
@@ -8100,6 +8344,8 @@ function SettingsApp({ user, onBack, onProfile, onSecurity }) {
                 {row(field('Grußformel', 'closing', { ph: 'Mit freundlichen Grüßen', area: true }))}
               </>)}
 
+              </div>
+              <div data-set="agb" style={{ scrollMarginTop: 12 }}>
               {card('AGB', <>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Allgemeine Geschäftsbedingungen</span>
@@ -8123,17 +8369,27 @@ function SettingsApp({ user, onBack, onProfile, onSecurity }) {
                 })()}
               </>)}
 
+              </div>
+              <div data-set="dunning" style={{ scrollMarginTop: 12 }}>
               {card('Mahnwesen', <>
                 {row(field('Gebühr 1. Mahnung (€)', 'reminder_fee_1', { type: 'number', ph: '0' }), field('Gebühr 2. Mahnung (€)', 'reminder_fee_2', { type: 'number', ph: '10' }), field('Gebühr 3. Mahnung (€)', 'reminder_fee_3', { type: 'number', ph: '20' }))}
               </>)}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, position: 'sticky', bottom: 0, padding: '12px 0', background: 'linear-gradient(transparent, var(--bg) 40%)' }}>
-                <Btn variant="primary" disabled={busy} onClick={save} icon={busy ? Ic.loader(15) : Ic.check(15)}>Speichern</Btn>
               </div>
-            </>
-          )}
-        </div>
-      </div>
+              <SaveBar busy={busy} onSave={save} label="Firmenprofil speichern"/>
+            </>)}
+          </section>
+        )}
+
+        {isAdmin && (<>
+          {adminBlock('users', 'Benutzer', 'Konten anlegen, Rollen und Rechte vergeben.', <UserAdminSection currentUser={user}/>)}
+          {adminBlock('companies', 'Firmen', 'Mandanten für die Buchhaltung und wer darauf zugreifen darf.', <CompaniesAdminSection onChanged={() => API.companies().then((d) => setCompanies(d.companies || [])).catch(() => {})}/>)}
+          {user?.is_primary && adminBlock('workspaces', 'Kontogruppen', 'Teams voneinander trennen. Nur Hauptadmin.', <WorkspacesAdminSection/>)}
+          {user?.is_primary && adminBlock('branding', 'Marke & Link-Vorschau', 'Name der Installation, App-Icon und Vorschau beim Teilen von Links. Nur Hauptadmin.', <BrandingSection/>)}
+          {adminBlock('cron', 'Cron-Jobs', 'Hintergrund-Aufgaben wie Erinnerungen und Aufräumen.', <CronSection/>)}
+          {user?.is_primary && <SettingsBlock k="updates"><UpdatesSection/></SettingsBlock>}
+        </>)}
+      </SettingsLayout>
     </>
   );
 }

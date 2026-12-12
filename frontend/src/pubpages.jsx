@@ -259,10 +259,17 @@ export function PublicSharePage({ token }) {
     pickKey.current = k;
     API.shareSelection(token, k, password).then((d) => { setPicks(new Set(d.file_ids || [])); setPickInfo(d); }).catch(() => {});
   }, [picking, token, password]);
+  // Saves run one after another so a slow older request can't overwrite a newer list.
+  const saveChain = useRef(Promise.resolve());
+  const queueSave = (body) => {
+    const run = saveChain.current.then(() => API.putShareSelection(token, { key: pickKey.current, password, ...body }));
+    saveChain.current = run.catch(() => {});
+    return run;
+  };
   const savePicks = (next) => {
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      API.putShareSelection(token, { key: pickKey.current, file_ids: [...next], password }).catch((e) => toast(e.message, 'error'));
+      queueSave({ file_ids: [...next] }).then(setPickInfo).catch((e) => toast(e.message, 'error'));
     }, 400);
   };
   const togglePick = (f) => {
@@ -276,7 +283,7 @@ export function PublicSharePage({ token }) {
   };
   const submitPicks = async (form) => {
     clearTimeout(saveTimer.current);
-    const d = await API.putShareSelection(token, { key: pickKey.current, file_ids: [...picks], password, submit: true, ...form });
+    const d = await queueSave({ file_ids: [...picks], submit: true, ...form });
     setPickInfo(d); setSubmitOpen(false);
     toast('Danke! Deine Auswahl wurde abgeschickt', 'success');
   };

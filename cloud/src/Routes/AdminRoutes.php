@@ -81,6 +81,8 @@ final class AdminRoutes
             'is_primary' => !empty($u['is_primary']),
             'workspace_id' => isset($u['workspace_id']) && $u['workspace_id'] !== null ? (int)$u['workspace_id'] : null,
             'created_at' => $u['created_at'] ?? null,
+            'last_seen_at' => $u['last_seen_at'] ?? null,
+            'last_login_at' => $u['last_login_at'] ?? null,
         ];
         if (array_key_exists('storage_used', $u)) {
             $out['storage_used'] = (int)$u['storage_used'];
@@ -116,6 +118,8 @@ final class AdminRoutes
         if (!$me) return Json::err($res, 'Nur Admin', 403, 'forbidden');
         $cols = 'id, email, name, role, active, is_primary, workspace_id, created_at';
         if (self::hasStorageUsed()) $cols .= ', storage_used';
+        $cols .= ', (SELECT MAX(created_at) FROM login_events le WHERE le.user_id = users.id AND le.ok = 1) AS last_login_at';
+        try { Database::pdo()->query('SELECT last_seen_at FROM users LIMIT 0'); $cols .= ', last_seen_at'; } catch (\Throwable $e) {}
         if (WorkspaceContext::isPrimary((int)$me['id'])) {
             $rows = Database::pdo()->query("SELECT $cols FROM users ORDER BY id")->fetchAll();
         } else {

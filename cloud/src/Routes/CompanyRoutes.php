@@ -147,9 +147,9 @@ final class CompanyRoutes
 
         $dir = Storage::root() . '/branding';
         if (!is_dir($dir)) @mkdir($dir, 0775, true);
-        foreach (glob($dir . '/company-' . $id . '.*') ?: [] as $old) @unlink($old);
         $abs = $dir . '/company-' . $id . '.' . $ext;
-        $file->moveTo($abs);
+        $file->moveTo($abs); // first: if this fails, the old logo is still there
+        foreach (glob($dir . '/company-' . $id . '.*') ?: [] as $old) { if ($old !== $abs) @unlink($old); }
         return Json::ok($res, ['ok' => true, 'logo_v' => (string)@filemtime($abs)]);
     }
 

@@ -19,6 +19,9 @@ final class AuthMiddleware implements MiddlewareInterface
         if ($uid === null) {
             return Json::err(new SlimResponse(), 'Unauthorized', 401, 'unauthorized');
         }
+        try { // "zuletzt aktiv" for the admin list; throttled so it's one cheap no-op UPDATE most of the time
+            \Nyza\Database::pdo()->prepare('UPDATE users SET last_seen_at = NOW() WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < NOW() - INTERVAL 5 MINUTE)')->execute([$uid]);
+        } catch (\Throwable $e) {} // column missing until the migration ran
         $request = $request->withAttribute('uid', $uid);
         return $handler->handle($request);
     }

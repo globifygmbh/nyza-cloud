@@ -45,8 +45,10 @@ final class AgbRoutes
             $slug = $i === 1 ? $base : $base . '-' . $i;
             $check->execute([$slug]);
             if (!$check->fetchColumn()) {
-                $pdo->prepare('UPDATE companies SET agb_slug = ? WHERE id = ? AND agb_slug IS NULL')->execute([$slug, $companyId]);
-                break;
+                try {
+                    $pdo->prepare('UPDATE companies SET agb_slug = ? WHERE id = ? AND agb_slug IS NULL')->execute([$slug, $companyId]);
+                    break;
+                } catch (\PDOException $e) { continue; } // another company took it a moment ago → next suffix
             }
         }
         $s->execute([$companyId]);

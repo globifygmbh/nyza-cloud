@@ -218,6 +218,7 @@ export const API = {
     upload('/api/files', file, { folder_id: folderId, mode }, onProgress, signal),
   deleteFile:  (id) => request('/api/files/' + id, { method: 'DELETE' }),
   fileRawUrl:  (id) => url('/api/files/' + id + '/raw'),
+  zipUrl:      (ids) => url('/api/zip/files') + '?ids=' + ids.join(',') + '&token=' + (getToken() || ''),
   thumbUrl:    (id) => url('/api/files/' + id + '/thumb') + '?token=' + (getToken() || ''),
   setPoster:   (id, blob) => { const fd = new FormData(); fd.append('poster', blob, 'poster.jpg'); return request('/api/files/' + id + '/poster', { method: 'POST', body: fd }); },
   unzipFile:   (id) => request('/api/files/' + id + '/unzip', { method: 'POST', body: {} }),

@@ -199,7 +199,7 @@ final class ShareRoutes
         $pdo = Database::pdo();
 
         // Only files inside the shared tree count.
-        $ids = array_values(array_unique(array_filter(array_map('intval', (array)($b['file_ids'] ?? [])))));
+        $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', (array)($b['file_ids'] ?? []))))), 0, 5000);
         if ($ids) {
             $tree = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
             $ph = implode(',', array_fill(0, count($ids), '?'));
@@ -209,25 +209,34 @@ final class ShareRoutes
             $ok = array_map('intval', array_column($chk->fetchAll(), 'id'));
             $ids = array_values(array_filter($ids, fn($i) => in_array($i, $ok, true)));
         }
-        $max = !empty($share['selection_max']) ? (int)$share['selection_max'] : 0;
-        if ($max && count($ids) > $max) return Json::err($res, "Maximal $max Bilder auswählbar", 422, 'selection_max');
-
         $row = self::selectionRow((int)$share['id'], $key);
         $submit = !empty($b['submit']);
+        $max = !empty($share['selection_max']) ? (int)$share['selection_max'] : 0;
+        $before = $row ? count(json_decode($row['file_ids'], true) ?: []) : 0;
+        // Only block growing past the max — after the owner lowers it, removing must still work.
+        if ($max && count($ids) > $max && count($ids) > $before) return Json::err($res, "Maximal $max Bilder auswählbar", 422, 'selection_max');
+        if (!$row && !$ids && !$submit) return Json::ok($res, self::selectionOut(null)); // no empty rows per random key
+        if ($submit && !\Nyza\RateLimiter::allow('share_submit:' . $args['token'], 20, 3600)) {
+            return Json::err($res, 'Zu oft abgeschickt — bitte später erneut', 429, 'rate_limited');
+        }
         $name = array_key_exists('name', $b) ? (mb_substr(trim((string)$b['name']), 0, 120) ?: null) : ($row['name'] ?? null);
         $email = array_key_exists('email', $b) ? (filter_var(trim((string)$b['email']), FILTER_VALIDATE_EMAIL) ?: null) : ($row['email'] ?? null);
         $note = array_key_exists('note', $b) ? (mb_substr(trim((string)$b['note']), 0, 5000) ?: null) : ($row['note'] ?? null);
+        if ((getenv('DB_CHARSET') ?: 'utf8') !== 'utf8mb4') { // 3-byte utf8 columns reject emoji
+            $strip = fn($v) => $v === null ? null : (trim(preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $v)) ?: null);
+            $name = $strip($name); $note = $strip($note);
+        }
         if ($submit && !$name) return Json::err($res, 'Bitte gib deinen Namen an', 422);
         if ($submit && !$ids) return Json::err($res, 'Noch nichts ausgewählt', 422);
 
+        // Upsert (two quick saves can race to the first INSERT). Any change after
+        // submitting reopens it, so the owner never works from a list that moved.
         $json = json_encode($ids);
-        if ($row) {
-            $pdo->prepare('UPDATE share_selections SET file_ids = ?, name = ?, email = ?, note = ?' . ($submit ? ', submitted_at = NOW()' : '') . ' WHERE id = ?')
-                ->execute([$json, $name, $email, $note, (int)$row['id']]);
-        } else {
-            $pdo->prepare('INSERT INTO share_selections (share_id, visitor_key, name, email, note, file_ids, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ' . ($submit ? 'NOW()' : 'NULL') . ')')
-                ->execute([(int)$share['id'], $key, $name, $email, $note, $json]);
-        }
+        $changed = !$row || $row['file_ids'] !== $json;
+        $sub = $submit ? 'NOW()' : ($changed ? 'NULL' : 'submitted_at');
+        $pdo->prepare('INSERT INTO share_selections (share_id, visitor_key, name, email, note, file_ids, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ' . ($submit ? 'NOW()' : 'NULL') . ') '
+            . 'ON DUPLICATE KEY UPDATE file_ids = VALUES(file_ids), name = VALUES(name), email = VALUES(email), note = VALUES(note), submitted_at = ' . $sub)
+            ->execute([(int)$share['id'], $key, $name, $email, $note, $json]);
 
         if ($submit) {
             self::logEvent((int)$share['id'], 'selection', null, $name . ' · ' . count($ids) . ' Dateien', $req);
@@ -486,7 +495,15 @@ final class ShareRoutes
                 $body = (array) $req->getParsedBody();
                 $pw = $body['password'] ?? null;
             }
+            // Every public endpoint goes through here, so cap wrong guesses per link
+            // (not per IP: proxy headers can be spoofed). Checked before verifying,
+            // otherwise a right guess would still get through while "blocked".
+            $rl = 'share_pw:' . $share['token'];
+            if ($pw && \Nyza\RateLimiter::exceeded($rl, 30, 300)) {
+                return ['error' => 'rate_limited', 'status' => 429];
+            }
             if (!$pw || !password_verify((string)$pw, $share['password_hash'])) {
+                if ($pw) \Nyza\RateLimiter::allow($rl, 30, 300);
                 return ['error' => 'password_required', 'status' => 401];
             }
         }
