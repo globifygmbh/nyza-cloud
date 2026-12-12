@@ -581,6 +581,8 @@ export const API = {
   formSubmissions:(id) => request('/api/forms/' + id + '/submissions'),
   formFileUrl:    (fid, download) => url('/api/forms/files/' + fid) + '?token=' + (getToken() || '') + (download ? '&download=1' : ''),
   publicForm:     (token) => request('/api/form/' + token),
+  formSettings:   () => request('/api/form-settings'),
+  saveFormSettings: (body) => request('/api/form-settings', { method: 'PUT', body }),
   submitForm:     (token, formData) => request('/api/form/' + token, { method: 'POST', body: formData }),
   // ───── Vault (Zugänge) ─────
   vault:          () => request('/api/vault'),

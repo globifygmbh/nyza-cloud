@@ -1131,6 +1131,19 @@ export function PublicFormPage({ token }) {
   const [done, setDone] = useState(false);
   useEffect(() => { applyAccent('violet'); }, []);
   useEffect(() => { API.publicForm(token).then((d) => setForm(d.form)).catch(() => setForm(null)); }, [token]);
+  // Spam protection (Cloudflare Turnstile) when the owner saved keys: the widget hands over a token.
+  const tsRef = useRef(null);
+  const tsWidget = useRef(null);
+  const [tsToken, setTsToken] = useState('');
+  useEffect(() => {
+    if (!form || !form.turnstile) return;
+    const draw = () => { if (tsRef.current && window.turnstile && tsWidget.current == null) tsWidget.current = window.turnstile.render(tsRef.current, { sitekey: form.turnstile, callback: setTsToken, 'expired-callback': () => setTsToken(''), theme: 'auto' }); };
+    if (window.turnstile) { draw(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.async = true; s.onload = draw;
+    document.head.appendChild(s);
+  }, [form]);
 
   if (form === undefined) return <CenteredLoader/>;
   if (form === null) return <CenteredMessage title="Nicht verfügbar" desc="Dieses Formular existiert nicht oder ist deaktiviert."/>;
@@ -1151,9 +1164,13 @@ export function PublicFormPage({ token }) {
         else if (f.type === 'checkbox') fd.append('field_' + f.key, vals[f.key] ? 'Ja' : 'Nein');
         else fd.append('field_' + f.key, vals[f.key] ?? '');
       }
+      if (form.turnstile) fd.append('cf-turnstile-response', tsToken);
       await API.submitForm(token, fd);
       setDone(true);
-    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+    } catch (e) {
+      toast(e.message, 'error');
+      if (form.turnstile && window.turnstile && tsWidget.current != null) { window.turnstile.reset(tsWidget.current); setTsToken(''); }
+    } finally { setBusy(false); }
   };
 
   const fld = { height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' };
@@ -1187,7 +1204,8 @@ export function PublicFormPage({ token }) {
               </label>
             ))}
             {form.fields.length === 0 && <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Dieses Formular hat noch keine Felder.</div>}
-            <Btn variant="primary" size="lg" full disabled={busy} onClick={submit} icon={busy ? Ic.loader(16) : Ic.check(16)}>Absenden</Btn>
+            {form.turnstile && <div ref={tsRef} style={{ minHeight: 65 }}/>}
+            <Btn variant="primary" size="lg" full disabled={busy || (form.turnstile && !tsToken)} onClick={submit} icon={busy ? Ic.loader(16) : Ic.check(16)}>Absenden</Btn>
           </div>
         </Glass>
         <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--fg-4)', marginTop: 14 }}>Erstellt mit Nyza Cloud</div>

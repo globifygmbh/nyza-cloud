@@ -27,6 +27,8 @@ final class FormRoutes
 
     public static function mount(App $app): void
     {
+        $app->get('/api/form-settings', [self::class, 'settings'])->add(new AuthMiddleware());
+        $app->put('/api/form-settings', [self::class, 'saveSettings'])->add(new AuthMiddleware());
         $app->group('/api/forms', function (RouteCollectorProxy $g) {
             $g->get('',                 [self::class, 'list']);
             $g->post('',                [self::class, 'create']);
@@ -165,6 +167,7 @@ final class FormRoutes
             'title'       => $f['title'],
             'description' => $f['description'],
             'fields'      => json_decode((string)$f['fields'], true) ?: [],
+            'turnstile'   => self::turnstileKeys() ? \Nyza\Mailer::kv('turnstile_site') : null,
         ]]);
     }
 
@@ -175,6 +178,7 @@ final class FormRoutes
         $fields = json_decode((string)$f['fields'], true) ?: [];
         $body = (array)$req->getParsedBody();
         $uploads = $req->getUploadedFiles();
+        if (!self::turnstileOk($req, $body)) return Json::err($res, 'Spamschutz nicht bestanden, bitte nochmal versuchen', 422, 'turnstile');
 
         $data = [];
         foreach ($fields as $fld) {
@@ -211,6 +215,10 @@ final class FormRoutes
                 ->execute([$subId, $key, mb_substr($name, 0, 255), $rel, mb_substr($mime, 0, 100), (int)$file->getSize()]);
         }
 
+        // "Kontaktdaten anfragen": fields named contact_* create or update the contact.
+        $contactNote = null;
+        try { $contactNote = self::contactFromSubmission($f, $data); } catch (\Throwable $e) {}
+
         // Owner mail with the answers (forms are one-off submissions, so no bundling needed).
         try {
             $o = $pdo->prepare('SELECT email FROM users WHERE id = ?'); $o->execute([(int)$f['user_id']]);
@@ -226,11 +234,73 @@ final class FormRoutes
                 $title = (string)($f['title'] ?? 'Formular');
                 $text = "Neue Einsendung: $title\n\n" . implode("\n", array_map(fn($r) => $r[0] . ': ' . $r[1], $rows));
                 \Nyza\Mailer::send($to, 'Neue Einsendung: ' . $title, $text, $replyTo, null,
-                    \Nyza\Mailer::html(['brand' => \Nyza\Brand::mailBrand((int)$f['user_id']), 'title' => 'Neue Einsendung: ' . $title, 'rows' => $rows, 'note' => $replyTo ? 'Antworten geht direkt an ' . $replyTo . '.' : null]));
+                    \Nyza\Mailer::html(['brand' => \Nyza\Brand::mailBrand((int)$f['user_id']), 'title' => 'Neue Einsendung: ' . $title, 'rows' => $rows, 'note' => trim(($contactNote ? 'Kontakt ' . $contactNote . '. ' : '') . ($replyTo ? 'Antworten geht direkt an ' . $replyTo . '.' : '')) ?: null]));
             }
         } catch (\Throwable $e) {}
 
         return Json::ok($res, ['ok' => true], 201);
+    }
+
+    // ───── Spam protection (Cloudflare Turnstile) ──────────────────────────────
+    private static function turnstileKeys(): bool
+    {
+        return \Nyza\Mailer::kv('turnstile_site') !== null && \Nyza\Mailer::kv('turnstile_secret') !== null;
+    }
+
+    /** With keys saved, every submission needs a valid Turnstile token (checked at Cloudflare). */
+    private static function turnstileOk(Request $req, array $body): bool
+    {
+        if (!self::turnstileKeys()) return true;
+        $token = (string)($body['cf-turnstile-response'] ?? '');
+        if ($token === '') return false;
+        $ctx = stream_context_create(['http' => ['method' => 'POST', 'timeout' => 8, 'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
+            'content' => http_build_query(['secret' => \Nyza\Mailer::kv('turnstile_secret'), 'response' => $token, 'remoteip' => self::clientIp($req)])]]);
+        $r = @file_get_contents('https://challenges.cloudflare.com/turnstile/v0/siteverify', false, $ctx);
+        $d = $r ? json_decode($r, true) : null;
+        return !empty($d['success']);
+    }
+
+    public static function settings(Request $req, Response $res): Response
+    {
+        return Json::ok($res, ['site_key' => (string)(\Nyza\Mailer::kv('turnstile_site') ?? ''), 'has_secret' => \Nyza\Mailer::kv('turnstile_secret') !== null,
+            'can_edit' => \Nyza\WorkspaceContext::isPrimary((int)$req->getAttribute('uid'))]);
+    }
+
+    /** Hauptadmin only: {site_key, secret_key}; empty site key switches the protection off. */
+    public static function saveSettings(Request $req, Response $res): Response
+    {
+        if (!\Nyza\WorkspaceContext::isPrimary((int)$req->getAttribute('uid'))) return Json::err($res, 'Nur der Hauptadmin', 403, 'forbidden');
+        $b = (array)$req->getParsedBody();
+        $site = trim((string)($b['site_key'] ?? ''));
+        \Nyza\Mailer::kvSet('turnstile_site', $site !== '' ? mb_substr($site, 0, 120) : null);
+        if ($site === '') \Nyza\Mailer::kvSet('turnstile_secret', null);
+        elseif (trim((string)($b['secret_key'] ?? '')) !== '') \Nyza\Mailer::kvSet('turnstile_secret', mb_substr(trim((string)$b['secret_key']), 0, 120));
+        return self::settings($req, $res);
+    }
+
+    // ───── "Kontaktdaten anfragen" ─────────────────────────────────────────────
+    /** Creates the contact (or updates the one with the same e-mail / name) in the form's company. Returns "angelegt: X" / "aktualisiert: X". */
+    private static function contactFromSubmission(array $f, array $data): ?string
+    {
+        $g = static fn(string $k): string => trim((string)($data['contact_' . $k] ?? ''));
+        $person = trim($g('first') . ' ' . $g('last'));
+        $company = $g('company');
+        if ($person === '' && $company === '') return null;
+        $vals = array_filter(['email' => $g('email'), 'phone' => $g('phone'), 'street' => $g('street'), 'zip' => $g('zip'), 'city' => $g('city'), 'country' => $g('country'), 'vat_id' => $g('uid')], static fn($v) => $v !== '');
+        $name = $company !== '' ? $company : $person;
+        $cid = !empty($f['company_id']) ? (int)$f['company_id'] : null;
+        $pdo = Database::pdo();
+        $find = $pdo->prepare(!empty($vals['email']) ? 'SELECT id FROM contacts WHERE email = ? AND company_id <=> ? LIMIT 1' : 'SELECT id FROM contacts WHERE name = ? AND company_id <=> ? LIMIT 1');
+        $find->execute([$vals['email'] ?? $name, $cid]);
+        $id = $find->fetchColumn();
+        if ($company !== '' && $person !== '') $vals['contact_person'] = $person;
+        if ($id) {
+            if ($vals) $pdo->prepare('UPDATE contacts SET ' . implode(', ', array_map(static fn($k) => "$k = ?", array_keys($vals))) . ', is_customer = 1 WHERE id = ?')->execute([...array_values($vals), (int)$id]);
+            return 'aktualisiert: ' . $name;
+        }
+        $cols = ['user_id' => (int)$f['user_id'], 'company_id' => $cid, 'kind' => $company !== '' ? 'company' : 'person', 'name' => mb_substr($name, 0, 255), 'is_customer' => 1] + $vals;
+        $pdo->prepare('INSERT INTO contacts (' . implode(', ', array_keys($cols)) . ') VALUES (' . implode(', ', array_fill(0, count($cols), '?')) . ')')->execute(array_values($cols));
+        return 'angelegt: ' . $name;
     }
 
     // ───── helpers ─────────────────────────────────────────────────────────────

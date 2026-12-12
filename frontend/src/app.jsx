@@ -12628,7 +12628,46 @@ const FIELD_TYPES = [
 ];
 const newFieldKey = () => 'f' + Math.random().toString(36).slice(2, 8);
 
+// Fields named contact_* fill the contact (FormRoutes::contactFromSubmission): enough data to write an invoice.
+const CONTACT_FORM_TEMPLATE = () => ({
+  title: 'Deine Kontaktdaten', active: 1,
+  description: 'Damit wir dir eine Rechnung ausstellen können, brauchen wir kurz deine Daten.',
+  fields: [
+    { key: 'contact_first', type: 'text', label: 'Vorname', required: true },
+    { key: 'contact_last', type: 'text', label: 'Nachname', required: true },
+    { key: 'contact_company', type: 'text', label: 'Firma (falls vorhanden)', required: false },
+    { key: 'contact_street', type: 'text', label: 'Straße und Hausnummer', required: true },
+    { key: 'contact_zip', type: 'text', label: 'PLZ', required: true },
+    { key: 'contact_city', type: 'text', label: 'Ort', required: true },
+    { key: 'contact_country', type: 'text', label: 'Land', required: false, placeholder: 'Österreich' },
+    { key: 'contact_email', type: 'email', label: 'E-Mail', required: false },
+    { key: 'contact_phone', type: 'text', label: 'Telefon', required: false },
+    { key: 'contact_uid', type: 'text', label: 'UID-Nummer (falls vorhanden)', required: false },
+  ].map((f) => ({ placeholder: '', options: [], ...f })),
+});
+
+function TurnstileSettings({ cfg, onSaved, onClose }) {
+  const [site, setSite] = useState(cfg.site_key || '');
+  const [secret, setSecret] = useState('');
+  const save = async () => { try { onSaved(await API.saveFormSettings({ site_key: site.trim(), secret_key: secret.trim() })); toast(site.trim() ? 'Spamschutz gespeichert' : 'Spamschutz ausgeschaltet', 'success'); } catch (e) { toast(e.message, 'error'); } };
+  const fld = { height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' };
+  return (
+    <PopCard title="Spamschutz für Formulare" onClose={onClose} maxWidth={460}>
+      <div style={{ padding: '0 6px 6px', display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13.5 }}>
+        <div style={{ color: 'var(--fg-2)', lineHeight: 1.5 }}>Mit Cloudflare Turnstile bestätigen Besucher kurz, dass sie keine Bots sind, meist ohne Klick. Keys gibt es kostenlos unter Cloudflare → Turnstile → „Site hinzufügen“ (Domain: deine Cloud).</div>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Site Key</span><input value={site} onChange={(e) => setSite(e.target.value)} placeholder="0x4AAAA…" style={fld}/></label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Secret Key</span><input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={cfg.has_secret ? '•••••• gespeichert (leer lassen = behalten)' : '0x4AAAA…'} style={fld}/></label>
+        <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>Site Key leeren schaltet den Schutz aus.</div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}><Btn variant="primary" size="sm" disabled={!!site.trim() && !secret.trim() && !cfg.has_secret} onClick={save}>Speichern</Btn></div>
+      </div>
+    </PopCard>
+  );
+}
+
 function FormsApp({ onBack }) {
+  const [formCfg, setFormCfg] = useState(null);
+  const [showSpam, setShowSpam] = useState(false);
+  useEffect(() => { API.formSettings().then(setFormCfg).catch(() => {}); }, []);
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null); // form object or {} for new
   const [subsFor, setSubsFor] = useState(null);
@@ -12638,7 +12677,12 @@ function FormsApp({ onBack }) {
   const toggleActive = async (f) => { try { await API.updateForm(f.id, { active: f.active ? 0 : 1 }); load(); } catch (e) { toast(e.message, 'error'); } };
   return (
     <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Formulare']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ title: '', description: '', fields: [], active: 1 })}>Neues Formular</Btn>}/>
+      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Formulare']} right={<div style={{ display: 'flex', gap: 8 }}>
+        {formCfg && formCfg.can_edit && <Btn variant="glass" size="sm" icon={Ic.shield(14)} onClick={() => setShowSpam(true)}>{formCfg.site_key ? 'Spamschutz an' : 'Spamschutz'}</Btn>}
+        <Btn variant="glass" size="sm" icon={Ic.users(14)} onClick={() => setEditing(CONTACT_FORM_TEMPLATE())}>Kontaktdaten anfragen</Btn>
+        <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ title: '', description: '', fields: [], active: 1 })}>Neues Formular</Btn>
+      </div>}/>
+      {showSpam && <TurnstileSettings cfg={formCfg} onSaved={(d) => { setFormCfg(d); setShowSpam(false); }} onClose={() => setShowSpam(false)}/>}
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
         {items === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
           : items.length === 0 ? <EmptyHint icon={Ic.list(40)} title="Keine Formulare" desc="Erstelle ein öffentliches Formular (Kontakt, Onboarding …) und teile den Link. Antworten inkl. Anhänge landen hier."
