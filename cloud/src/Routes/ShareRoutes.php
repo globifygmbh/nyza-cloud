@@ -216,16 +216,15 @@ final class ShareRoutes
         // Only block growing past the max — after the owner lowers it, removing must still work.
         if ($max && count($ids) > $max && count($ids) > $before) return Json::err($res, "Maximal $max Bilder auswählbar", 422, 'selection_max');
         if (!$row && !$ids && !$submit) return Json::ok($res, self::selectionOut(null)); // no empty rows per random key
-        if ($submit && !\Nyza\RateLimiter::allow('share_submit:' . $args['token'], 20, 3600)) {
+        if ($submit && !\Nyza\RateLimiter::allow('share_submit:' . $args['token'] . ':' . $key, 10, 3600)) {
             return Json::err($res, 'Zu oft abgeschickt — bitte später erneut', 429, 'rate_limited');
         }
         $name = array_key_exists('name', $b) ? (mb_substr(trim((string)$b['name']), 0, 120) ?: null) : ($row['name'] ?? null);
         $email = array_key_exists('email', $b) ? (filter_var(trim((string)$b['email']), FILTER_VALIDATE_EMAIL) ?: null) : ($row['email'] ?? null);
         $note = array_key_exists('note', $b) ? (mb_substr(trim((string)$b['note']), 0, 5000) ?: null) : ($row['note'] ?? null);
-        if ((getenv('DB_CHARSET') ?: 'utf8') !== 'utf8mb4') { // 3-byte utf8 columns reject emoji
-            $strip = fn($v) => $v === null ? null : (trim(preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $v)) ?: null);
-            $name = $strip($name); $note = $strip($note);
-        }
+        // The table is 3-byte utf8 whatever the connection charset, so emoji would be rejected.
+        $strip = fn($v) => $v === null ? null : (trim(preg_replace('/[\x{10000}-\x{10FFFF}]/u', '', $v)) ?: null);
+        $name = $strip($name); $note = $strip($note);
         if ($submit && !$name) return Json::err($res, 'Bitte gib deinen Namen an', 422);
         if ($submit && !$ids) return Json::err($res, 'Noch nichts ausgewählt', 422);
 
@@ -238,9 +237,10 @@ final class ShareRoutes
             . 'ON DUPLICATE KEY UPDATE file_ids = VALUES(file_ids), name = VALUES(name), email = VALUES(email), note = VALUES(note), submitted_at = ' . $sub)
             ->execute([(int)$share['id'], $key, $name, $email, $note, $json]);
 
+        // Per-visitor limit above; the owner's mail is also capped per link, since visitor keys are free to make up.
         if ($submit) {
             self::logEvent((int)$share['id'], 'selection', null, $name . ' · ' . count($ids) . ' Dateien', $req);
-            try {
+            if (\Nyza\RateLimiter::allow('share_mail:' . $args['token'], 20, 3600)) try {
                 $o = $pdo->prepare('SELECT u.email, fo.name AS folder FROM users u JOIN folders fo ON fo.id = ? WHERE u.id = ?');
                 $o->execute([(int)$share['folder_id'], (int)$share['user_id']]);
                 if ($r = $o->fetch()) {

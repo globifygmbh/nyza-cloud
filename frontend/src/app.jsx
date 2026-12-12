@@ -981,8 +981,21 @@ function SettingsLayout({ groups, initial, children }) {
     setActive(key); lock.current = { top, until: Date.now() + 1500 };
     box.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
   }, []);
-  // Deep link (e.g. "Sicherheit" from the profile menu): wait a beat for async sections to render.
-  useEffect(() => { if (!initial) return; const t = setTimeout(() => jump(initial, false), 60); return () => clearTimeout(t); }, [initial, jump]);
+  // Deep link (profile menu, "Firmenprofil" in Buchhaltung): sections above and the target itself
+  // load async, so re-aim whenever the content changes, until the user scrolls or 2.5 s pass.
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!initial || !box) return;
+    let done = false;
+    const aim = () => { if (!done && box.querySelector('[data-set="' + initial + '"]')) jump(initial, false); };
+    const mo = new MutationObserver(aim);
+    mo.observe(box, { childList: true, subtree: true });
+    const stop = () => { done = true; mo.disconnect(); };
+    box.addEventListener('wheel', stop, { once: true }); box.addEventListener('touchstart', stop, { once: true });
+    const t = setTimeout(stop, 2500);
+    aim();
+    return () => { stop(); clearTimeout(t); };
+  }, [initial, jump]);
   const onScroll = () => {
     const box = scrollRef.current; if (!box) return;
     const l = lock.current;
@@ -996,10 +1009,13 @@ function SettingsLayout({ groups, initial, children }) {
     if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) cur = items[items.length - 1]?.key;
     setActive(cur);
   };
+  useEffect(() => { // keep the active pill in view on phones
+    if (isMobile) document.querySelector('[data-pill="' + active + '"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [active, isMobile]);
   const navBtn = (it) => {
     const on = it.key === active;
     return isMobile ? (
-      <button key={it.key} onClick={() => jump(it.key)} style={{
+      <button key={it.key} data-pill={it.key} onClick={() => jump(it.key)} style={{
         display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0, height: 34, padding: '0 12px', borderRadius: 999,
         border: '1px solid ' + (on ? 'transparent' : 'var(--border)'), background: on ? 'var(--accent-grad)' : 'var(--surface-hi)',
         color: on ? '#fff' : 'var(--fg-2)', fontFamily: 'inherit', fontSize: 13, fontWeight: on ? 600 : 500, cursor: 'pointer',
@@ -1149,9 +1165,11 @@ function ProfileSection({ user, onSaved }) {
 // Sticky save row at the bottom of a section; only lights up when something changed.
 function SaveBar({ dirty, busy, onSave, label = 'Speichern' }) {
   return (
-    <div style={{ position: 'sticky', bottom: 0, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, padding: '14px 0 2px', background: 'linear-gradient(transparent, var(--bg) 45%)' }}>
-      {dirty && !busy && <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>Ungespeicherte Änderungen</span>}
-      <Btn variant="primary" disabled={busy || dirty === false} onClick={onSave} icon={busy ? Ic.loader(15) : Ic.check(15)}>{label}</Btn>
+    <div className="nyza-savebar" style={{ position: 'sticky', bottom: 16, zIndex: 5, display: 'flex', justifyContent: 'flex-end', marginTop: 16, pointerEvents: 'none' }}>
+      <div style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 12, padding: dirty ? '6px 6px 6px 16px' : 6, borderRadius: 999, background: 'linear-gradient(var(--surface-hi), var(--surface-hi)) var(--bg)', border: '1px solid var(--border-hi)', boxShadow: '0 10px 30px -10px rgba(0,0,0,0.45)' }}>
+        {dirty && !busy && <span style={{ fontSize: 12.5, color: 'var(--fg-2)' }}>Ungespeicherte Änderungen</span>}
+        <Btn variant="primary" disabled={busy || dirty === false} onClick={onSave} icon={busy ? Ic.loader(15) : Ic.check(15)}>{label}</Btn>
+      </div>
     </div>
   );
 }
@@ -3652,7 +3670,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   // other account's folder on every start — "Not found", over and over.
   const navKey = 'nyza.nav.' + (user?.id ?? '');
   const [nav, setNav] = useState(() => { try { localStorage.removeItem('nyza.nav'); const s = JSON.parse(localStorage.getItem(navKey) || 'null'); if (s && s.name) return s; } catch {} return { name: 'files' }; }); // {name:'files'|'shared'|'links'|'activity'|'folder'|'apps'|'app-*', id?}
-  useEffect(() => { try { localStorage.setItem(navKey, JSON.stringify(nav)); } catch {} }, [nav, navKey]);
+  useEffect(() => { try { localStorage.setItem(navKey, JSON.stringify({ ...nav, section: undefined, t: undefined })); } catch {} }, [nav, navKey]); // a one-off settings jump shouldn't replay on every reload
   // Browser-history integration: every in-app navigation pushes a history
   // entry, so the browser/phone back button steps through views (folder →
   // parent → … → dashboard) instead of jumping straight out.
@@ -5153,7 +5171,6 @@ function AppsView({ user, onOpenApp }) {
     { id: 'contentplan', cat: 'content', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
     { id: 'lists', cat: 'work',      label: 'Listen',       desc: 'Gemeinsame Checklisten', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.15 130), oklch(0.64 0.16 160))' },
   ].filter((a) => !gatedIds.has(a.id) || isAdmin || hasCompany);
-  const soon = [];
   // Pinned first, in the order the user arranged them; everything else keeps
   // the natural order. Ids of apps that no longer exist are simply ignored.
   const pinnedApps = pinned.map((id) => live.find((a) => a.id === id)).filter(Boolean);
@@ -8121,7 +8138,7 @@ function BrandingSection() {
   );
 }
 
-function SettingsApp({ user, onBack, initialSection, theme, onTheme, onUserChange, onChangePassword }) {
+function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onChangePassword }) {
   const [c, setC] = useState(null);
   const [busy, setBusy] = useState(false);
   const isAdmin = user?.role === 'admin';
@@ -8181,7 +8198,7 @@ function SettingsApp({ user, onBack, initialSection, theme, onTheme, onUserChang
   const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
   // Plain render helpers (NOT components) so inputs keep focus across keystrokes.
   const field = (label, k, opts = {}) => (
-    <label key={k} style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 0 }}>
+    <label key={k} style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 200px', minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>{label}</span>
         {TEXT_SUGGESTIONS[k] && (
@@ -10244,18 +10261,19 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {items.map((it, i) => (
                 <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-                    <textarea value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} placeholder="Beschreibung"
+                  {/* Wraps: on a phone the description gets its own full row instead of being squeezed to a sliver by the number fields. */}
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                    <textarea value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} placeholder="Beschreibung, z. B. Animation"
                       rows={Math.min(6, String(it.description || '').split('\n').length)}
-                      style={{ ...fld, flex: 1, minWidth: 0, height: 'auto', minHeight: 40, padding: '9px 10px', resize: 'vertical', lineHeight: 1.45 }}/>
-                    <input type="number" step="0.01" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} title="Menge" style={{ ...numIn, width: 64 }}/>
-                    <input value={it.unit} onChange={(e) => setItem(i, 'unit', e.target.value)} title="Einheit" style={{ ...fld, width: 56 }}/>
-                    <input type="number" step="0.01" value={it.unit_price_net} onChange={(e) => setItem(i, 'unit_price_net', e.target.value)} title="Einzelpreis netto" style={{ ...numIn, width: 90 }}/>
+                      style={{ ...fld, flex: '1 1 240px', minWidth: 0, height: 'auto', minHeight: 40, padding: '9px 10px', resize: 'vertical', lineHeight: 1.45 }}/>
+                    <input type="number" inputMode="decimal" step="0.01" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} title="Menge" aria-label="Menge" placeholder="Menge" style={{ ...numIn, width: 64 }}/>
+                    <input value={it.unit} onChange={(e) => setItem(i, 'unit', e.target.value)} title="Einheit" aria-label="Einheit" placeholder="Einh." style={{ ...fld, width: 56 }}/>
+                    <input type="number" inputMode="decimal" step="0.01" value={it.unit_price_net} onChange={(e) => setItem(i, 'unit_price_net', e.target.value)} title="Einzelpreis netto" aria-label="Einzelpreis netto" placeholder="Preis netto" style={{ ...numIn, width: 90 }}/>
                     <select value={it.tax_rate} onChange={(e) => setItem(i, 'tax_rate', e.target.value)} title="USt-Satz" style={{ ...fld, width: 64, cursor: 'pointer' }}>
                       <option value={20}>20%</option><option value={13}>13%</option><option value={10}>10%</option><option value={0}>0%</option>
                     </select>
                     <div style={{ width: 84, textAlign: 'right', fontSize: 13, fontVariantNumeric: 'tabular-nums', flexShrink: 0, lineHeight: '40px' }}>{fmtEUR(lineNet(it))}</div>
-                    <span onClick={() => rmRow(i)} title="Entfernen" style={{ cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex', flexShrink: 0, marginTop: 13 }}>{Ic.close(14)}</span>
+                    <button type="button" onClick={() => rmRow(i)} title="Position entfernen" aria-label="Position entfernen" style={{ background: 'none', border: 'none', padding: 6, cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex', flexShrink: 0, marginTop: 7 }}>{Ic.close(14)}</button>
                   </div>
                   <textarea value={it.note} onChange={(e) => setItem(i, 'note', e.target.value)} placeholder="Zusatzinfo (optional, erscheint klein unter der Position)"
                     rows={Math.min(6, String(it.note || '').split('\n').length)}

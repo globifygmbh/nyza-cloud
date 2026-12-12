@@ -243,7 +243,15 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 
   /* Content gets breathing room + clears the bottom nav + home indicator */
   .nyza-mobile-content { overflow-x: hidden; }
-  .nyza-mobile-content [data-scroll] { padding: 16px 16px calc(120px + env(safe-area-inset-bottom)) !important; overflow-x: hidden !important; }
+  .nyza-mobile-content [data-scroll] { padding: 16px 16px 0 !important; overflow-x: hidden !important; }
+  /* Room for the bottom nav as a spacer, not padding: padding also moves where
+     sticky save bars stick, which left them floating 120px up in the air. */
+  .nyza-mobile-content [data-scroll]::after { content: ''; display: block; height: calc(120px + env(safe-area-inset-bottom)); }
+  .nyza-savebar { bottom: calc(92px + env(safe-area-inset-bottom)) !important; }
+  /* Modals: vh includes Safari's toolbars, so 92vh dialogs lost their footer
+     (Speichern) under the browser bar on phones. dvh is the visible height. */
+  .nyza-modal-backdrop { padding: 10px !important; }
+  .nyza-modal-backdrop > * { max-height: calc(100dvh - 20px) !important; }
 
   /* Stats: 4 cols → 2 */
   .nyza-stat-grid { grid-template-columns: 1fr 1fr !important; }
