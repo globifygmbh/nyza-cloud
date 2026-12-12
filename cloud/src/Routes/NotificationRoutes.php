@@ -1,0 +1,92 @@
+<?php
+declare(strict_types=1);
+
+namespace Nyza\Routes;
+
+use Nyza\CompanyContext;
+use Nyza\Database;
+use Nyza\Json;
+use Nyza\Mailer;
+use Nyza\Middleware\AuthMiddleware;
+use Psr\Http\Message\ResponseInterface as Response;
+use Psr\Http\Message\ServerRequestInterface as Request;
+use Slim\App;
+
+/**
+ * The bell in the top bar. Built from data that exists anyway, no own event log: the FIRST open
+ * and the FIRST download of each share link (later ones are noise), invoices due within 2 days
+ * and overdue invoices. Unread = newer than the last time the bell was opened.
+ */
+final class NotificationRoutes
+{
+    public static function mount(App $app): void
+    {
+        $app->get('/api/notifications', [self::class, 'list'])->add(new AuthMiddleware());
+        $app->post('/api/notifications/seen', [self::class, 'seen'])->add(new AuthMiddleware());
+    }
+
+    public static function list(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $seen = Mailer::kv('notif_seen:' . $uid) ?? '1970-01-01 00:00:00';
+        $items = array_map(static fn($i) => $i + ['unread' => $i['at'] > $seen], self::items($uid, date('Y-m-d')));
+        return Json::ok($res, ['items' => $items, 'unread' => count(array_filter($items, static fn($i) => $i['unread']))]);
+    }
+
+    public static function seen(Request $req, Response $res): Response
+    {
+        Mailer::kvSet('notif_seen:' . (int)$req->getAttribute('uid'), gmdate('Y-m-d H:i:s'));
+        return Json::ok($res, ['ok' => true]);
+    }
+
+    /** Newest first, at most 60. 'at' is when the item became relevant, in UTC like the DB timestamps ('Y-m-d H:i:s'). */
+    public static function items(int $uid, string $today): array
+    {
+        $pdo = Database::pdo();
+        $items = [];
+
+        $s = $pdo->prepare(
+            "SELECT x.share_id, x.kind, x.at, COALESCE(fo.name, fi.name) AS name FROM ("
+            . " SELECT e.share_id, IF(e.type = 'view', 'open', 'download') AS kind, MIN(e.created_at) AS at FROM share_events e"
+            . " JOIN share_links l ON l.id = e.share_id AND l.user_id = ?"
+            . " WHERE e.type IN ('view', 'download', 'zip') GROUP BY e.share_id, kind"
+            . ") x JOIN share_links s ON s.id = x.share_id LEFT JOIN folders fo ON fo.id = s.folder_id LEFT JOIN files fi ON fi.id = s.file_id"
+            . " WHERE x.at >= ?"
+        );
+        $s->execute([$uid, date('Y-m-d', strtotime($today . ' -30 days'))]);
+        foreach ($s->fetchAll() as $r) {
+            $name = '„' . ($r['name'] ?? 'Link') . '“';
+            $items[] = [
+                'kind' => $r['kind'], 'at' => (string)$r['at'], 'link' => ['type' => 'share', 'id' => (int)$r['share_id']],
+                'title' => $r['kind'] === 'open' ? $name . ' wurde zum ersten Mal geöffnet' : 'Erster Download aus ' . $name,
+            ];
+        }
+
+        $s = $pdo->prepare(
+            "SELECT d.id, d.number, d.doc_date, d.company_id, d.gross, c.name AS client FROM documents d LEFT JOIN contacts c ON c.id = d.contact_id "
+            . "WHERE d.user_id = ? AND d.type = 'invoice' AND d.status <> 'draft' AND d.paid_at IS NULL AND d.doc_date IS NOT NULL"
+        );
+        $s->execute([$uid]);
+        $terms = []; // company_id → payment term, one lookup per company
+        foreach ($s->fetchAll() as $d) {
+            $cid = (int)($d['company_id'] ?? 0);
+            $terms[$cid] ??= $cid > 0 ? CompanyContext::paymentTermDays($cid) : 14;
+            $due = date('Y-m-d', strtotime(substr((string)$d['doc_date'], 0, 10) . ' +' . $terms[$cid] . ' days'));
+            $soon = date('Y-m-d', strtotime($due . ' -2 days'));
+            if ($today < $soon) continue;
+            $overdue = $due < $today;
+            $who = $d['client'] ? ' · ' . $d['client'] : '';
+            $amount = number_format((float)$d['gross'], 2, ',', '.') . ' €';
+            $items[] = [
+                'kind' => $overdue ? 'overdue' : 'due',
+                'at' => gmdate('Y-m-d H:i:s', strtotime(($overdue ? date('Y-m-d', strtotime($due . ' +1 day')) : $soon) . ' 00:00:00')), // local midnight → UTC
+                'link' => ['type' => 'invoice', 'id' => (int)$d['id']],
+                'title' => 'Rechnung ' . $d['number'] . ($overdue ? ' ist überfällig' : ($due === $today ? ' ist heute fällig' : ' ist am ' . date('d.m.', strtotime($due)) . ' fällig')),
+                'detail' => $amount . $who,
+            ];
+        }
+
+        usort($items, static fn($a, $b) => strcmp($b['at'], $a['at']));
+        return array_slice($items, 0, 60);
+    }
+}

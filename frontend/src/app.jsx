@@ -2039,6 +2039,61 @@ function FabSheet({ onCreateFolder, onUploadFiles, onUploadFolder, onClose }) {
 }
 
 // ───── Top bar ─────────────────────────────────────────────────────────────
+/** Bell at the top right: first open / first download of a link, invoices due soon or overdue. */
+function NotificationBell() {
+  const [data, setData] = useState({ items: [], unread: 0 });
+  const [open, setOpen] = useState(false);
+  const load = () => API.notifications().then(setData).catch(() => {});
+  useEffect(() => { load(); const t = setInterval(load, 120000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    if (!open) return;
+    const k = (e) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [open]);
+  const toggle = () => {
+    setOpen(!open);
+    // The badge clears; the dots in the list stay until the next load so you still see what was new.
+    if (!open && data.unread) API.notificationsSeen().then(() => setData((d) => ({ ...d, unread: 0 }))).catch(() => {});
+  };
+  const go = (it) => {
+    setOpen(false);
+    window.dispatchEvent(new CustomEvent('nyza-go', { detail: it.link.type === 'invoice' ? { name: 'app-accounting', doc: it.link.id } : { name: 'links' } }));
+  };
+  const look = { open: [Ic.eye, 'var(--accent)'], download: [Ic.download, 'var(--accent)'], due: [Ic.clock, '#eab308'], overdue: [Ic.clock, '#ef4444'] };
+  return (
+    <div className="nyza-bell" style={{ position: 'relative', flexShrink: 0 }}>
+      <IconBtn size={36} title="Mitteilungen" aria-expanded={open} onClick={toggle} style={{ borderRadius: 999, position: 'relative' }}>
+        {Ic.bell(17)}
+        {data.unread > 0 && <span className="nyza-bell-badge">{data.unread > 9 ? '9+' : data.unread}</span>}
+      </IconBtn>
+      {open && <>
+        <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 80 }}/>
+        <div role="dialog" aria-label="Mitteilungen" className="nyza-bell-panel">
+          <div style={{ fontSize: 14, fontWeight: 650, padding: '6px 8px 8px' }}>Mitteilungen</div>
+          {data.items.length === 0 ? (
+            <div style={{ padding: '18px 8px 22px', textAlign: 'center', fontSize: 13, color: 'var(--fg-3)', lineHeight: 1.5 }}>
+              Nichts Neues.<br/>Hier steht, wenn ein Kunde einen Link zum ersten Mal öffnet oder lädt und wenn Rechnungen fällig werden.
+            </div>
+          ) : data.items.map((it) => {
+            const [icon, color] = look[it.kind] || look.open;
+            return (
+              <button key={it.kind + it.link.type + it.link.id} type="button" onClick={() => go(it)} className="nyza-bell-item">
+                <span style={{ color, display: 'inline-flex', marginTop: 1 }}>{icon(16)}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', fontSize: 13.5, fontWeight: it.unread ? 600 : 450 }}>{it.title}</span>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>{it.detail || timeAgo(it.at.replace(' ', 'T'))}</span>
+                </span>
+                {it.unread && <span aria-label="neu" style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--accent)', marginTop: 6, flexShrink: 0 }}/>}
+              </button>
+            );
+          })}
+        </div>
+      </>}
+    </div>
+  );
+}
+
 function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, sort, onSort, selectMode, onSelectMode, right }) {
   // When the path is squeezed, keep its end (the folder you're in) in view, not the start.
   const crumbsRef = useRef(null);
@@ -2097,6 +2152,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
         </div>
       )}
       {right && <div className="nyza-topbar-right" style={{ display: 'contents' }}>{right}</div>}
+      <NotificationBell/>
     </div>
   );
 }
@@ -2123,7 +2179,7 @@ function SortControl({ sort, onSort }) {
         color: 'var(--fg-2)', cursor: 'pointer', fontSize: 13, fontFamily: 'inherit',
       }}>
         <span className="nyza-sort-ic">{Ic.sort(14)}</span>
-        <span>{cur.label}</span>
+        <span className="nyza-sort-label">{cur.label}</span>
         <span style={{ color: 'var(--fg-3)' }}>{sort.dir === 'asc' ? '↑' : '↓'}</span>
       </button>
       {open && (
@@ -4363,7 +4419,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   // other account's folder on every start — "Not found", over and over.
   const navKey = 'nyza.nav.' + (user?.id ?? '');
   const [nav, setNav] = useState(() => { try { localStorage.removeItem('nyza.nav'); const s = JSON.parse(localStorage.getItem(navKey) || 'null'); if (s && s.name) return s; } catch {} return { name: 'files' }; }); // {name:'files'|'shared'|'links'|'activity'|'folder'|'apps'|'app-*', id?}
-  useEffect(() => { try { localStorage.setItem(navKey, JSON.stringify({ ...nav, section: undefined, t: undefined })); } catch {} }, [nav, navKey]); // a one-off settings jump shouldn't replay on every reload
+  useEffect(() => { try { localStorage.setItem(navKey, JSON.stringify({ ...nav, section: undefined, t: undefined, doc: undefined })); } catch {} }, [nav, navKey]); // one-off jumps (settings section, invoice from the bell) shouldn't replay on every reload
   // Browser-history integration: every in-app navigation pushes a history
   // entry, so the browser/phone back button steps through views (folder →
   // parent → … → dashboard) instead of jumping straight out.
@@ -4400,9 +4456,11 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       else if (inFiles && k === 'u') { e.preventDefault(); triggerUpload(n.name === 'folder' ? n.id : null); }
     };
     const open = () => setShowKeys(true);
+    const go = (e) => setNav(e.detail); // the bell (and other parts outside the views) navigate this way
     window.addEventListener('keydown', onKey);
     window.addEventListener('nyza-keys', open);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('nyza-keys', open); };
+    window.addEventListener('nyza-go', go);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('nyza-keys', open); window.removeEventListener('nyza-go', go); };
   }, []);
   const [stats, setStats] = useState(null);
   const [folders, setFolders] = useState([]);
@@ -4828,7 +4886,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
             theme={theme} onTheme={onTheme} onUserChange={onUserChange} onChangePassword={() => setShowPasswordModal(true)}/>
         )}
         {nav.name === 'app-accounting' && (
-          <BuchhaltungApp onBack={() => setNav({ name: 'apps' })} onOpenSettings={() => openSettings('company')}/>
+          <BuchhaltungApp openDocId={nav.doc} onBack={() => setNav({ name: 'apps' })} onOpenSettings={() => openSettings('company')}/>
         )}
         {nav.name === 'app-calendar' && (
           <KalenderApp onBack={() => setNav({ name: 'apps' })}/>
@@ -9497,7 +9555,7 @@ function PhoneSectionBar({ items, active, onSelect, search, onSearch, placeholde
   );
 }
 
-function BuchhaltungApp({ onBack, onOpenSettings }) {
+function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
   const isMobile = useIsMobile();
   const [tab, setTab] = useState('invoice');
   const [docs, setDocs] = useState(null);
@@ -9551,6 +9609,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
   const switchCompany = (id) => { setCompany(id); setActiveCompany(id); };
 
   const openDoc = async (id) => { try { const d = await API.document(id); setEditing(d.document); } catch (e) { toast(e.message, 'error'); } };
+  useEffect(() => { if (openDocId) openDoc(openDocId); }, [openDocId]);
   const saveDoc = async (data, finish) => {
     try {
       let r; if (data.id) r = await API.updateDocument(data.id, data); else r = await API.newDocument(data);

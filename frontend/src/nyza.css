@@ -191,6 +191,21 @@ input, textarea {
   background: var(--surface-hi); border: 1px solid var(--border); color: var(--fg); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
 }
 .nyza-pop-group { border-radius: var(--r-md); background: var(--surface-hi); border: 1px solid var(--border); padding: 4px; display: flex; flex-direction: column; }
+.nyza-bell-badge {
+  position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: #ef4444; color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
+}
+.nyza-bell-panel {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 81; width: 340px; max-height: 70vh; overflow-y: auto; padding: 6px;
+  border-radius: var(--r-lg); background: linear-gradient(var(--surface-hi), var(--surface-hi)) var(--bg); border: 1px solid var(--border-hi);
+  box-shadow: 0 18px 50px -12px rgba(0,0,0,0.55); animation: nyzaMenuIn .14s ease-out;
+}
+.nyza-bell-item {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 9px 8px; border: none; border-radius: var(--r-sm);
+  background: transparent; color: var(--fg); text-align: left; cursor: pointer; font-family: inherit;
+}
+.nyza-bell-item:hover { background: var(--surface); }
+@media (max-width: 760px) { .nyza-bell-panel { position: fixed; left: 12px; right: 12px; top: 60px; width: auto; } }
 .nyza-kbd {
   display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 7px;
   border-radius: 6px; border: 1px solid var(--border-hi); border-bottom-width: 2px; background: var(--surface);
@@ -376,6 +391,7 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 }
 /* Breadcrumbs scroll sideways when squeezed, without a visible scrollbar */
 .nyza-crumbs { scrollbar-width: none; flex-shrink: 1; }
+.nyza-crumbs-single { flex-shrink: 0; } /* a single title stays whole; the search gives way first */
 .nyza-crumbs::-webkit-scrollbar { display: none; }
 .nyza-crumbs-cut { -webkit-mask-image: linear-gradient(to right, transparent, #000 18px); mask-image: linear-gradient(to right, transparent, #000 18px); }
 
@@ -407,6 +423,8 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   .nyza-crumbs:not(.nyza-crumbs-single) { flex: 1 1 0; min-width: 110px !important; }
   .nyza-topbar-right > * { order: 1; }
   .nyza-sortctl, .nyza-selectbtn, .nyza-viewtoggle { order: 5; }
+  .nyza-bell { order: 6; }
+  .nyza-sort-label { display: none; } /* room for the bell: the sort menu still names the choice */
   /* Top bar actions as round icon buttons on phones (the text stays for screen readers), so the
      header keeps to one row instead of pushing "Neue Rechnung", "Hochladen" … into extra rows */
   .nyza-topbar-right button:has(> svg) { font-size: 0 !important; gap: 0 !important; padding: 0 !important; width: 36px; height: 36px !important; flex-shrink: 0; }
