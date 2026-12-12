@@ -2868,6 +2868,98 @@ export function UploadReview({ files: initial, title = 'Diese Dateien hochladen?
   );
 }
 
+// Only shown when names already exist in the target folder; otherwise uploads start right away.
+// One click on an option is the decision — no second "Hochladen" button.
+function UploadConflict({ files, dupes, folderName, folderKey, onChoose, onCancel }) {
+  const memKey = 'nyza.dupMode.' + folderKey;
+  const remembered = (() => { try { return localStorage.getItem(memKey); } catch { return null; } })();
+  const [mode, setMode] = useState(['replace', 'skip', 'keep_both'].includes(remembered) ? remembered : 'replace');
+  const [remember, setRemember] = useState(!!remembered);
+  const [thumbs] = useState(() => dupes.map((f) => (f.type.startsWith('image/') ? URL.createObjectURL(f) : null)));
+  useEffect(() => () => thumbs.forEach((u) => u && URL.revokeObjectURL(u)), []);
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape') onCancel(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  const n = dupes.length;
+  const count = mode === 'skip' ? files.length - n : files.length;
+  // No scrolling list (it got cut mid-row): a few rows, the rest as one line.
+  const [phone] = useState(() => { try { return window.matchMedia('(max-width: 600px)').matches; } catch { return false; } });
+  const shown = dupes.slice(0, phone ? 2 : 3);
+  const rest = dupes.slice(shown.length);
+  const confirm = () => {
+    try { if (remember) localStorage.setItem(memKey, mode); else localStorage.removeItem(memKey); } catch {}
+    onChoose(mode);
+  };
+  const opts = [
+    { mode: 'replace', icon: Ic.rotate(20), title: n === 1 ? 'Datei ersetzen' : 'Dateien ersetzen', desc: n === 1 ? 'Die neue Version ersetzt die vorhandene.' : 'Die neuen Versionen ersetzen die vorhandenen.' },
+    { mode: 'skip', icon: Ic.skip(20), title: 'Überspringen', desc: n === 1 ? 'Nicht hochladen, die vorhandene Datei bleibt.' : 'Diese nicht hochladen, die vorhandenen bleiben.' },
+    { mode: 'keep_both', icon: Ic.layers(20), title: 'Beide behalten', desc: 'Zusätzlich speichern, z. B. als „Name (2)“.' },
+  ];
+  return (
+    <div className="nyza-modal-backdrop" onClick={onCancel}>
+      <Glass role="dialog" aria-modal="true" aria-labelledby="upc-title" className="nyza-dup" style={{ width: '100%', maxWidth: 640, borderRadius: 'var(--r-xl)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 20px)' }} onClick={(e) => e.stopPropagation()}>
+        <div className="nyza-dup-pad" style={{ padding: '24px 24px 0', display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+          <div className="nyza-dup-badge" style={{ width: 48, height: 48, borderRadius: 14, background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 10px 24px -10px var(--accent-glow)' }}>{Ic.upload(22)}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2 id="upc-title" style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 650, letterSpacing: -0.4, margin: 0 }}>{n === 1 ? 'Datei bereits vorhanden' : n + ' Dateien bereits vorhanden'}</h2>
+            <div style={{ fontSize: 13.5, color: 'var(--fg-3)', marginTop: 3, lineHeight: 1.45 }}>
+              {n === 1 ? 'Diese Datei gibt es schon' : 'Diese Dateien gibt es schon'} in „{folderName}“. Wie möchtest du fortfahren?
+            </div>
+          </div>
+          <IconBtn size={34} title="Schließen" onClick={onCancel} style={{ borderRadius: 999, flexShrink: 0 }}>{Ic.close(17)}</IconBtn>
+        </div>
+
+        <div style={{ overflowY: 'auto', minHeight: 0 }}>
+          <div className="nyza-dup-pad nyza-dup-list" style={{ padding: '18px 24px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {shown.map((f, i) => (
+              <div key={i} className="nyza-dup-row" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 10, borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+                <div className="nyza-dup-thumb" style={{ width: 52, height: 52, borderRadius: 10, overflow: 'hidden', flexShrink: 0, background: 'var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  {thumbs[i] ? <img src={thumbs[i]} alt="" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <FileIcon kind={f.type.startsWith('video/') ? 'video' : f.type === 'application/pdf' ? 'pdf' : f.type.startsWith('audio/') ? 'audio' : 'doc'} size={20}/>}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 2 }}>{humanSize(f.size)}</div>
+                </div>
+                <span className="nyza-dup-chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 999, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', color: 'var(--accent)', background: 'color-mix(in oklab, var(--accent) 14%, transparent)' }}>{Ic.layers(14)}<span className="nyza-dup-chip-t">Bereits vorhanden</span></span>
+              </div>
+            ))}
+            {rest.length > 0 && (
+              <div style={{ fontSize: 12.5, color: 'var(--fg-3)', padding: '2px 4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                + {rest.length} weitere: {rest.map((f) => f.name).join(', ')}
+              </div>
+            )}
+          </div>
+
+          <div className="nyza-dup-opts nyza-dup-pad" role="radiogroup" aria-label="Bei gleichem Namen" style={{ padding: '16px 24px 22px' }}>
+            {opts.map((o) => {
+              const on = mode === o.mode;
+              return (
+                <button key={o.mode} type="button" role="radio" aria-checked={on} onClick={() => setMode(o.mode)} className={'nyza-dup-opt' + (on ? ' is-on' : '')}>
+                  <span className="nyza-dup-ic">{o.icon}</span>
+                  <span className="nyza-dup-txt">
+                    <span style={{ display: 'block', fontSize: 15, fontWeight: 650, letterSpacing: -0.2 }}>{o.title}</span>
+                    <span style={{ display: 'block', fontSize: 12.5, color: on ? 'var(--fg-2)' : 'var(--fg-3)', marginTop: 4, lineHeight: 1.45 }}>{o.desc}</span>
+                  </span>
+                  <span className="nyza-dup-check" aria-hidden="true">{Ic.check(13)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="nyza-dup-foot" style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--fg-2)', cursor: 'pointer', flex: '1 1 220px', minWidth: 0 }}>
+            <input type="checkbox" className="nyza-check" checked={remember} onChange={(e) => setRemember(e.target.checked)}/>
+            Für diesen Ordner merken
+          </label>
+          <div className="nyza-dup-btns" style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+            <Btn variant="ghost" onClick={onCancel}>Abbrechen</Btn>
+            <Btn variant="primary" icon={count > 0 ? Ic.upload(15) : Ic.check(15)} autoFocus onClick={confirm}>{count > 0 ? 'Hochladen (' + count + ')' : 'Fertig'}</Btn>
+          </div>
+        </div>
+      </Glass>
+    </div>
+  );
+}
+
 // Non-blocking, minimizable upload widget — bottom-right on desktop (Google-
 // Drive style), above the bottom nav on mobile. The actual upload runs in the
 // Dashboard, so you can switch views / navigate freely while it continues.
@@ -3930,13 +4022,45 @@ function NewFolderModal({ title = 'Neuer Ordner', onCreate, onCancel, onClose, a
   );
 }
 
+// Drag & drop of files from the computer: the whole area gets an overlay in the
+// brand colour (follows the CI colour set in Darstellung) instead of a dashed frame.
+// Internal drags (moving tiles onto folders) are ignored, so they never see it.
+function useFileDrop(onFiles) {
+  const [over, setOver] = useState(false);
+  const external = (e) => { const t = [...(e.dataTransfer?.types || [])]; return t.includes('Files') && !t.includes('application/x-nyza-files'); };
+  return [over, {
+    onDragOver: (e) => { if (!external(e)) return; e.preventDefault(); if (!over) setOver(true); },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => { if (!external(e)) return; e.preventDefault(); setOver(false); readDataTransferFiles(e.dataTransfer).then((fs) => { if (fs.length) onFiles(fs); }); },
+  }];
+}
+
+function DropOverlay({ show, target }) {
+  if (!show) return null;
+  return (
+    <div className="nyza-drop-overlay" aria-hidden="true" style={{
+      position: 'absolute', inset: 8, zIndex: 40, pointerEvents: 'none', borderRadius: 'var(--r-lg)',
+      background: 'color-mix(in oklab, var(--accent) 16%, color-mix(in oklab, var(--bg) 55%, transparent))', color: 'var(--fg)',
+      backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)',
+      border: '2px solid color-mix(in oklab, var(--accent) 60%, transparent)',
+      boxShadow: 'inset 0 0 120px -30px var(--accent-glow)',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, textAlign: 'center', padding: 24,
+    }}>
+      <div style={{ width: 60, height: 60, borderRadius: '50%', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 10px 30px -8px var(--accent-glow)' }}>{Ic.upload(26)}</div>
+      <div style={{ fontSize: 19, fontWeight: 650, letterSpacing: -0.3 }}>Loslassen zum Hochladen</div>
+      {target && <div style={{ fontSize: 13.5, color: 'var(--fg-2)' }}>in „{target}“</div>}
+    </div>
+  );
+}
+
+// Empty states: no box, just centred in the free space — the page itself is the drop target.
 function EmptyHint({ icon, title, desc, actions }) {
   return (
-    <div style={{ padding: '48px 24px', borderRadius: 'var(--r-lg)', background: 'var(--surface)', border: '1px dashed var(--border-hi)', textAlign: 'center', marginBottom: 36 }}>
-      {icon && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14, color: 'var(--fg-3)' }}>{icon}</div>}
-      <div style={{ fontSize: 15, fontWeight: 540, marginBottom: 6 }}>{title}</div>
-      {desc && <div style={{ fontSize: 13, color: 'var(--fg-3)', marginBottom: 16 }}>{desc}</div>}
-      {actions && <div style={{ display: 'inline-flex', gap: 8 }}>{actions}</div>}
+    <div style={{ minHeight: 'min(46vh, 420px)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '32px 16px' }}>
+      {icon && <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16, color: 'var(--fg-4)' }}>{icon}</div>}
+      <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 6 }}>{title}</div>
+      {desc && <div style={{ fontSize: 13.5, color: 'var(--fg-3)', maxWidth: 380, lineHeight: 1.5 }}>{desc}</div>}
+      {actions && <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 20 }}>{actions}</div>}
     </div>
   );
 }
@@ -4110,7 +4234,27 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   };
   const [uploads, setUploads] = useState([]);
   const [showUploadProgress, setShowUploadProgress] = useState(false);
-  const [reviewFiles, setReviewFiles] = useState(null);
+  const [conflict, setConflict] = useState(null); // { files, dupes, fid, folderName }
+  // Upload straight away; ask only when names already exist in the target folder.
+  const startUpload = async (files) => {
+    const fid = uploadTargetFolder.current;
+    let names = new Set(); let folderName = 'Meine Dateien';
+    try {
+      // shortcut: the top level is checked against the newest 200 files; the server's own same-name handling covers the rest.
+      const d = fid ? await API.folder(fid) : await API.rootFiles();
+      if (fid) folderName = d.folder?.name || 'Ordner';
+      names = new Set((d.files || []).map((f) => String(f.name).toLowerCase())); // the DB compares names case-insensitively
+    } catch {}
+    const dupes = files.filter((f) => names.has(f.name.toLowerCase()));
+    if (!dupes.length) { enqueueUploads(files.map((f) => ({ file: f, folderId: fid, mode: 'replace' }))); return; }
+    setConflict({ files, dupes, fid, folderName });
+  };
+  const resolveConflict = (mode) => {
+    const { files, dupes, fid } = conflict; setConflict(null);
+    const list = mode === 'skip' ? files.filter((f) => !dupes.includes(f)) : files;
+    if (mode === 'skip') toast(dupes.length === 1 ? '1 Datei übersprungen' : dupes.length + ' Dateien übersprungen', 'success');
+    enqueueUploads(list.map((f) => ({ file: f, folderId: fid, mode })));
+  };
   const [showMore, setShowMore] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [showFab, setShowFab] = useState(false);
@@ -4244,7 +4388,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       // Dropped/selected folders carry webkitRelativePath ("Sub/foo.png") —
       // recreate the folder structure instead of uploading the loose files.
       if (files.some((f) => f.webkitRelativePath)) runFolderUpload(files, fid);
-      else setReviewFiles(files);
+      else startUpload(files);
     }
     else triggerUpload(fid);
   };
@@ -4631,30 +4775,11 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
         />
       )}
 
-      {reviewFiles && (
-        <UploadReview files={reviewFiles}
-          onConfirm={async (files, mode) => {
-            const fid = uploadTargetFolder.current; setReviewFiles(null);
-            let list = files;
-            if (mode === 'skip') {
-              try {
-                const d = fid ? await API.folder(fid) : await API.files();
-                const have = new Set((d.files || []).map((f) => f.name));
-                const before = list.length;
-                list = list.filter((f) => !have.has(f.name));
-                const skipped = before - list.length;
-                if (skipped) toast(skipped + ' bereits vorhanden — übersprungen', 'success');
-                if (!list.length) return;
-              } catch {}
-            }
-            enqueueUploads(list.map((f) => ({ file: f, folderId: fid, mode })));
-          }}
-          onCancel={() => setReviewFiles(null)}/>
-      )}
+      {conflict && <UploadConflict files={conflict.files} dupes={conflict.dupes} folderName={conflict.folderName} folderKey={conflict.fid ?? 'root'} onChoose={resolveConflict} onCancel={() => setConflict(null)}/>}
 
       <input ref={uploadInputRef} type="file" multiple style={{ display: 'none' }} onChange={(e) => {
         const filesArr = Array.from(e.target.files || []);
-        if (filesArr.length) setReviewFiles(filesArr);
+        if (filesArr.length) startUpload(filesArr);
         e.target.value = '';
       }}/>
       <input ref={folderUploadInputRef} type="file" multiple webkitdirectory="" style={{ display: 'none' }} onChange={(e) => {
@@ -4729,6 +4854,7 @@ function FilesView({
   onPinFile, onPinFolder, onLockFolder, onUnlockFolder, onMoveSelection, onBulkChanged, foldersLoading,
 }) {
   const [recent, setRecent] = useState([]);
+  const [over, dropProps] = useFileDrop((fs) => onUpload(null, fs));
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [results, setResults] = useState(null); // server search results when searching
   const [showRecentPref, setShowRecentPref] = useState(() => localStorage.getItem('nyza.showRecent') !== '0');
@@ -4815,6 +4941,8 @@ function FilesView({
     <>
       <TopBar crumbs={['Meine Dateien']} view={view} onView={setView} search={search} onSearch={setSearch} sort={sort} onSort={setSort}
         selectMode={selectMode} onSelectMode={(v) => { setSelectMode(v); if (!v) { setSelected(new Set()); setSelectedFolders(new Set()); } }}/>
+      <div {...dropProps} style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+      <DropOverlay show={over} target="Meine Dateien"/>
       <div data-scroll onContextMenu={bgCtx} style={{ flex: 1, overflow: 'auto', padding: '28px 32px 80px' }}>
         {/* Upload lives in the sidebar (desktop) and the + button (phone); the numbers are one quiet line, so files start right away. */}
         <div className="nyza-hero-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 22 }}>
@@ -4904,6 +5032,7 @@ function FilesView({
             )}
           </>
         )}
+      </div>
       </div>
       {(selected.size > 0 || selectedFolders.size > 0) && (
         <SelectionBar count={selected.size + selectedFolders.size} label={selectionLabel(selectedFolders.size, selected.size)} busy={zipBusy}
@@ -5050,7 +5179,7 @@ function GalleryOwnerView({ files, onOpen, onLabel, onContext, selected, selectM
         </div>
       )}
       {media.length === 0 && others.length === 0 && (
-        <div style={{ padding: '48px 24px', textAlign: 'center', color: 'var(--fg-3)' }}>Noch keine Dateien in dieser Galerie.</div>
+        <EmptyHint icon={Ic.images(40)} title="Noch keine Bilder in dieser Galerie" desc="Zieh Fotos und Videos hierher oder lade welche hoch."/>
       )}
       {rect && rect.w > 3 && rect.h > 3 && (
         <div style={{ position: 'absolute', left: rect.l, top: rect.t, width: rect.w, height: rect.h, background: 'color-mix(in oklab, var(--accent) 18%, transparent)', border: '1px solid var(--accent)', borderRadius: 4, pointerEvents: 'none', zIndex: 10 }}/>
@@ -5072,7 +5201,7 @@ function FolderView({
   const [selectedFolders, setSelectedFolders] = useState(new Set());
   const [selectMode, setSelectMode] = useState(false);
   const [zipBusy, setZipBusy] = useState(false);
-  const [over, setOver] = useState(false);
+  const [over, dropProps] = useFileDrop((fs) => onUpload(folderId, fs));
   const [creatingSubfolder, setCreatingSubfolder] = useState(false);
   const { tags, idsFor, createTag, toggle: toggleTag, removeTag } = useEntityTags('file', refreshTick);
   const [tagFilter, setTagFilter] = useState(null);   // tagId | null
@@ -5139,6 +5268,7 @@ function FolderView({
   const folder = data.folder;
   const q = search.toLowerCase();
   const subfolders = sortFolders((data.subfolders || []).filter((f) => !q || f.name.toLowerCase().includes(q)), sort);
+  const folderEmpty = !(data.subfolders || []).length && !(data.files || []).length;
   const files = sortFiles((data.files || [])
     .filter((f) => !q || f.name.toLowerCase().includes(q))
     .filter((f) => !tagFilter || idsFor(f.id).includes(tagFilter))
@@ -5217,12 +5347,9 @@ function FolderView({
           </div>
         }
       />
-      <div
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => { e.preventDefault(); setOver(false); const dt = e.dataTransfer; readDataTransferFiles(dt).then((fs) => { if (fs.length) onUpload(folder.id, fs); }); }}
-        onContextMenu={bgCtx}
-        data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px', position: 'relative', outline: over ? '2px dashed var(--accent)' : 'none', outlineOffset: -12 }}>
+      <div {...dropProps} style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+      <DropOverlay show={over} target={folder.name}/>
+      <div onContextMenu={bgCtx} data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px', position: 'relative' }}>
         <div style={{ marginBottom: 22 }}>
           <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1, textTransform: 'uppercase', marginBottom: 6 }}>
             {folder.kind === 'gallery' ? '◇ Galerie' : '◇ Ordner'} · {files.length} Dateien · {humanSize((data.files || []).reduce((s, f) => s + (f.size || 0), 0))}
@@ -5230,7 +5357,7 @@ function FolderView({
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 600, letterSpacing: -0.8, margin: 0 }}>{folder.name}</h1>
         </div>
 
-        {!folder.encrypted && <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>}
+        {!folder.encrypted && !folderEmpty && <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>}
         {creatingSubfolder && <NewFolderModal title="Neuer Unterordner" onCreate={async (n, k, t) => { try { await API.newFolder({ name: n, kind: k, tone: t, parent_id: folderId }); toast('Unterordner erstellt', 'success'); setCreatingSubfolder(false); load(); } catch (e) { toast(e.message, 'error'); } }} onCancel={() => setCreatingSubfolder(false)}/>}
         {subfolders.length > 0 && (
           <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)', marginBottom: 32 }}>
@@ -5280,10 +5407,16 @@ function FolderView({
           view === 'grid'
             ? <FileGrid files={files} selected={selected} onOpen={(f) => onOpenFile(f, files)} onToggleSelect={toggleSelect} onDragSelect={setSelected} onToggleStar={onToggleStar} onDragFiles={() => {}} onContext={fileCtx} selectMode={selectMode} tagLookup={idsFor} tags={tags}/>
             : <FileList files={files} selected={selected} onOpen={(f) => onOpenFile(f, files)} onToggleSelect={toggleSelect} onDragSelect={setSelected} onShareFile={onShareFile} onToggleStar={onToggleStar} onDeleteFile={(f) => { onDeleteFile(f); }} onContext={fileCtx} selectMode={selectMode} tagLookup={idsFor} tags={tags}/>
-        ) : (
+        ) : folderEmpty ? (
           <EmptyHint icon={Ic.upload(40)} title="Dieser Ordner ist leer" desc="Zieh Dateien hierher oder lade welche hoch."
-            actions={<Btn variant="primary" size="md" icon={Ic.upload(14)} onClick={() => onUpload(folder.id)}>Hochladen</Btn>}/>
-        )}
+            actions={<>
+              <Btn variant="primary" size="md" icon={Ic.upload(14)} onClick={() => onUpload(folder.id)}>Hochladen</Btn>
+              {!folder.encrypted && <Btn variant="glass" size="md" icon={Ic.plus(14)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}
+            </>}/>
+        ) : !subfolders.length ? (
+          <EmptyHint icon={Ic.search(40)} title="Nichts gefunden" desc="Kein Treffer für diese Suche oder diesen Filter."/>
+        ) : null}
+      </div>
       </div>
 
       {(selected.size > 0 || selectedFolders.size > 0) && (

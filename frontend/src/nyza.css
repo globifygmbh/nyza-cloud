@@ -235,6 +235,58 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 /* Folder toolbar: icon-only below 1440px so the primary "Hochladen" is never cut off */
 @media (max-width: 1440px) { .nyza-tb-label { display: none; } }
 .nyza-sort-ic { display: inline-flex; }
+/* Checkbox in the app's own style (rounded, brand-coloured when on) */
+.nyza-check {
+  appearance: none; -webkit-appearance: none; margin: 0; flex-shrink: 0; cursor: pointer;
+  width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-content: center;
+  border: 1.5px solid var(--border-hi); background: var(--surface-hi);
+  transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.nyza-check::before {
+  content: ''; width: 5px; height: 10px; margin-top: -2px;
+  border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); transition: transform .15s;
+}
+.nyza-check:hover { border-color: color-mix(in oklab, var(--accent) 55%, var(--border-hi)); }
+.nyza-check:checked { background: var(--accent-grad); border-color: transparent; box-shadow: 0 4px 12px -4px var(--accent-glow); }
+.nyza-check:checked::before { transform: rotate(45deg) scale(1); }
+.nyza-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Same-name upload dialog: three option cards, the chosen one glows in the brand colour */
+.nyza-dup-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.nyza-dup-opt {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; text-align: left;
+  padding: 16px; border-radius: var(--r-md); cursor: pointer; font-family: inherit; color: var(--fg);
+  background: var(--surface-hi); border: 1px solid var(--border);
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.nyza-dup-opt:hover { border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
+.nyza-dup-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nyza-dup-opt.is-on {
+  border-color: color-mix(in oklab, var(--accent) 80%, transparent);
+  background: linear-gradient(160deg, color-mix(in oklab, var(--accent-from) 26%, var(--surface-hi)), color-mix(in oklab, var(--accent-to) 12%, var(--surface-hi)));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 50%, transparent), 0 14px 34px -16px var(--accent-glow);
+}
+.nyza-dup-ic { width: 40px; height: 40px; border-radius: 11px; display: flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--border); color: var(--fg-2); flex-shrink: 0; }
+.nyza-dup-opt.is-on .nyza-dup-ic { background: color-mix(in oklab, #fff 14%, transparent); border-color: transparent; color: var(--fg); }
+.nyza-dup-check { position: absolute; top: 12px; right: 12px; width: 22px; height: 22px; border-radius: 50%; display: none; align-items: center; justify-content: center; background: var(--accent-grad); color: #fff; }
+.nyza-dup-opt.is-on .nyza-dup-check { display: flex; }
+@media (max-width: 600px) {
+  .nyza-dup-pad { padding-left: 16px !important; padding-right: 16px !important; }
+  .nyza-dup-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) !important; }
+  .nyza-dup-badge { display: none !important; }
+  .nyza-dup-list { padding-top: 14px !important; gap: 6px !important; }
+  .nyza-dup-row { padding: 8px !important; gap: 12px !important; }
+  .nyza-dup-thumb { width: 40px !important; height: 40px !important; border-radius: 8px !important; }
+  .nyza-dup-row .nyza-dup-thumb > div { transform: scale(.8); }
+  .nyza-dup-opt .nyza-dup-ic { width: 36px; height: 36px; border-radius: 10px; }
+  .nyza-dup-opts { padding-top: 12px !important; padding-bottom: 16px !important; }
+  .nyza-dup-opts { grid-template-columns: 1fr; gap: 8px; }
+  .nyza-dup-opt { flex-direction: row; align-items: center; padding: 12px 44px 12px 12px; gap: 12px; }
+  .nyza-dup-check { top: 50%; transform: translateY(-50%); }
+  .nyza-dup-chip-t { display: none; }
+  .nyza-dup-btns { width: 100%; }
+  .nyza-dup-btns > * { flex: 1; }
+}
 /* Breadcrumbs scroll sideways when squeezed, without a visible scrollbar */
 .nyza-crumbs { scrollbar-width: none; flex-shrink: 1; }
 .nyza-crumbs::-webkit-scrollbar { display: none; }
