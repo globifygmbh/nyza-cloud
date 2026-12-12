@@ -329,7 +329,7 @@ final class FileRoutes
         $f = self::fetchOne($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
         if (!empty($f['enc_meta'])) return self::encBlocked($res);
-        if (!in_array($f['kind'] ?? '', ['video', 'pdf'], true)) return Json::err($res, 'Nur für Videos und PDFs', 422);
+        if (!self::posterable($f)) return Json::err($res, 'Nur für Videos, PDFs, RAW, PSD, HEIC und AI', 422);
 
         $up = $req->getUploadedFiles()['poster'] ?? null;
         if (!$up || $up->getError() !== UPLOAD_ERR_OK) return Json::err($res, 'Kein Bild', 422);
@@ -410,14 +410,22 @@ final class FileRoutes
 
     /** Serve a cached GD thumbnail for a file row (or fall back to the original).
      *  Shared by the owner endpoint and the public share thumbnail endpoint. */
+    /** Files whose thumbnail is a poster captured in the browser (see videoposter.js / specialpreview.js). */
+    private static function posterable(array $f): bool
+    {
+        if (in_array($f['kind'] ?? '', ['video', 'pdf'], true)) return true;
+        $ext = strtolower(pathinfo((string)($f['name'] ?? ''), PATHINFO_EXTENSION));
+        return in_array($ext, ['cr2', 'cr3', 'nef', 'nrw', 'arw', 'srf', 'sr2', 'dng', 'raf', 'orf', 'rw2', 'pef', 'srw', '3fr', 'iiq', 'psd', 'psb', 'heic', 'heif', 'ai'], true);
+    }
+
     public static function serveThumb(Response $res, array $f): Response
     {
         $src = Storage::abs($f['storage_path']);
         if (!is_file($src)) return Json::err($res, 'File missing on disk', 410);
 
-        // Videos and PDFs: the stored poster (frame / first page), or 404 so
-        // the client falls back — never the whole file as a "thumbnail".
-        if (in_array($f['kind'] ?? '', ['video', 'pdf'], true)) {
+        // Videos, PDFs, RAW/PSD/HEIC/AI: the stored poster (frame / page / embedded preview), or 404
+        // so the client falls back — never the whole file as a "thumbnail".
+        if (self::posterable($f)) {
             $poster = Storage::root() . '/thumbs/' . (int)$f['id'] . '.jpg';
             if (!is_file($poster)) return Json::err($res, 'No poster', 404);
             // Posters captured while Safari couldn't decode the stream came out

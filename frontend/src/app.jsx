@@ -13,6 +13,7 @@ import { toast } from './toast.jsx';
 import { confirmDialog, openContextMenu } from './overlays.jsx';
 import { uploadOwner, withUploadLock } from './uploads.js';
 import { posterFromUpload, ensurePoster, canBackfill, setPosterOwner } from './videoposter.js';
+import { specialKind } from './specialpreview.js';
 
 // Heavy CodeMirror editor — only fetched when a text file is actually opened.
 // After an update the build's chunk files get new names and the old ones are
@@ -238,7 +239,8 @@ export function MediaViewer({ file, src, downloadHref, items, startIndex = 0, sr
   const gallery = Array.isArray(items) && items.length > 0;
   const [idx, setIdx] = useState(startIndex);
   const cur = gallery ? items[idx] : file;
-  const curSrc = gallery ? srcFor(cur) : src;
+  // RAW / PSD / HEIC: the browser can't show the original, so the viewer shows the stored preview (download stays the original).
+  const curSrc = specialKind(cur.name) && cur.id && Number(cur.has_poster) && getToken() ? API.thumbUrl(cur.id) + '&p=1' : gallery ? srcFor(cur) : src;
   const curDl = gallery ? (downloadFor ? downloadFor(cur) : null) : downloadHref;
   const touch = useRef(null);
   const textual = isTextFile(cur);
@@ -2646,7 +2648,11 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
     onClick={(e) => onActivate(e)}
     onContextMenu={onContext ? (e) => onContext(e) : undefined}>
       <div style={{ aspectRatio: '4/3', position: 'relative', background: 'var(--surface-hi)' }}>
-        {isImage ? (
+        {specialKind(file.name) && file.kind !== 'video' && file.kind !== 'pdf' ? (
+          <PosterThumb file={file} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+            placeholder={<FileIcon kind={file.kind} size={26} tint={file.hue}/>}
+            fallback={<div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6 }}><FileIcon kind={file.kind} size={26} tint={file.hue}/><span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: 'var(--fg-3)' }}>{file.name.split('.').pop().toUpperCase()}</span></div>}/>
+        ) : isImage ? (
           <img src={API.thumbUrl(file.id)} alt={file.name} loading="lazy"
             onError={() => setImgOk(false)}
             style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}/>
@@ -4766,7 +4772,8 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
             const res = await uploadOwner(next.file, next.folderId, (p) => patchUpload(next.id, { pct: p }), ctrl.signal, next.mode);
             // Videos/PDFs: capture the poster from the local file before the tile
             // renders (refreshAll below), so it doesn't start its own backfill.
-            if ((next.kind === 'video' || next.kind === 'pdf') && res?.file?.id && !res.skipped) posterFromUpload(res.file.id, next.file, next.kind)?.then((ok) => { if (ok) refreshAll(); });
+            const pk = next.kind === 'video' || next.kind === 'pdf' ? next.kind : specialKind(next.file.name); // RAW, PSD, HEIC, AI too
+            if (pk && res?.file?.id && !res.skipped) posterFromUpload(res.file.id, next.file, pk)?.then((ok) => { if (ok) refreshAll(); });
             patchUpload(next.id, { status: 'done', pct: 1, file: null });
             refreshAll();
           } catch (err) {

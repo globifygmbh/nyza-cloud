@@ -9,6 +9,7 @@
 // phones), and each file is attempted at most once per page load.
 
 import { API, getToken } from './api.js';
+import { specialKind } from './specialpreview.js';
 
 const MAX_W = 640;
 const TIMEOUT_MS = 20000;
@@ -93,11 +94,29 @@ const attempts = new Map();
 let chain = Promise.resolve();
 
 async function capture(kind, source) {
-  if (kind === 'pdf') {
+  if (kind === 'pdf' || kind === 'ai') { // Illustrator files are PDFs inside
     const { renderPdfThumb } = await import('./pdfthumb.js');
     return renderPdfThumb(source);
   }
+  if (kind === 'raw' || kind === 'psd' || kind === 'heic') {
+    const m = await import('./specialpreview.js');
+    // RAW previews sit in the first MBs. A PSD from a URL (or a huge one) only reads its small thumbnail resource there.
+    const big = typeof source !== 'string' && source.size > 300 * 1024 * 1024;
+    const limit = kind === 'raw' || (kind === 'psd' && (typeof source === 'string' || big)) ? 8 * 1024 * 1024 : 0;
+    const buf = await readBytes(source, limit);
+    if (!buf) return null;
+    return kind === 'raw' ? m.rawPreview(buf) : kind === 'psd' ? m.psdPreview(buf) : m.imagePreview(new Blob([buf]));
+  }
   return capturePoster(source);
+}
+
+/** The first `limit` bytes (0 = all) of a File or a same-origin URL (Range request). */
+async function readBytes(source, limit) {
+  try {
+    if (typeof source !== 'string') return await (limit && source.size > limit ? source.slice(0, limit) : source).arrayBuffer();
+    const r = await fetch(source, limit ? { headers: { Range: 'bytes=0-' + (limit - 1) } } : {});
+    return r.ok ? await r.arrayBuffer() : null;
+  } catch { return null; }
 }
 
 function schedule(id, kind, source) {
@@ -112,7 +131,7 @@ function schedule(id, kind, source) {
 }
 
 /** Right after an upload: capture from the local file (no download needed).
- *  kind: 'video' | 'pdf'. */
+ *  kind: 'video' | 'pdf' | 'raw' | 'psd' | 'heic' | 'ai'. */
 export function posterFromUpload(id, file, kind = 'video') {
   if (!id || attempts.has(id)) return attempts.get(id);
   return schedule(id, kind, file);
@@ -131,7 +150,7 @@ const WEBKIT = typeof navigator !== 'undefined'
 export function canBackfill(file) {
   if (!file?.id || ownerId == null) return false;
   if (file.kind === 'video' && WEBKIT) return false;
-  if (file.kind !== 'video' && file.kind !== 'pdf') return false;
+  if (file.kind !== 'video' && file.kind !== 'pdf' && !specialKind(file.name)) return false;
   return file.user_id == null || Number(file.user_id) === Number(ownerId);
 }
 
@@ -141,5 +160,6 @@ export function ensurePoster(file) {
   if (!file?.id) return Promise.resolve(false);
   if (attempts.has(file.id)) return attempts.get(file.id);
   if (!canBackfill(file)) return Promise.resolve(false);
-  return schedule(file.id, file.kind, `${API.fileRawUrl(file.id)}?token=${getToken() || ''}`);
+  const kind = file.kind === 'video' || file.kind === 'pdf' ? file.kind : specialKind(file.name);
+  return schedule(file.id, kind, `${API.fileRawUrl(file.id)}?token=${getToken() || ''}`);
 }
