@@ -4921,7 +4921,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
           <MailApp onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-portal' && (
-          <KundenportalApp onBack={() => setNav({ name: 'apps' })} basePath={basePath}/>
+          <ContactsApp initialFilter="portals" onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-pdf' && (
           <PdfApp onBack={() => setNav({ name: 'apps' })}/>
@@ -6220,7 +6220,6 @@ const APP_DEFS = [
     { id: 'forms', cat: 'clients',      label: 'Formulare',    desc: 'Intake-Formulare',        icon: Ic.list(26),    grad: 'linear-gradient(135deg, oklch(0.72 0.16 210), oklch(0.66 0.17 185))' },
     { id: 'vault', cat: 'tools',      label: 'Zugänge',      desc: 'Passwörter & Logins',     icon: Ic.lock(26),    grad: 'linear-gradient(135deg, oklch(0.66 0.13 280), oklch(0.56 0.1 250))' },
     { id: 'mail', cat: 'content',       label: 'Mail',         desc: 'Postfächer & Belege',     icon: Ic.inbox(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.16 30), oklch(0.62 0.19 12))' },
-    { id: 'portal', cat: 'clients',     label: 'Kundenportal', desc: 'Kunden-Zugänge',          icon: Ic.users(26),   grad: 'linear-gradient(135deg, oklch(0.68 0.15 165), oklch(0.6 0.13 200))' },
     { id: 'pdf', cat: 'tools',        label: 'PDF',          desc: 'Format ändern',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
     { id: 'snippets', cat: 'content',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
     { id: 'content', cat: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
@@ -7170,10 +7169,9 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
 /** Customer page: money, hours, tasks and portals of one contact, before every client call. */
 function ContactDetail({ contact: c, onApps, onBack, onEdit }) {
   const [d, setD] = useState(null);
-  useEffect(() => {
-    setD(null);
-    API.contactOverview(c.id).then(setD).catch((e) => { toast(e.message, 'error'); setD({ documents: [], times: [], tasks: [], portals: [], totals: {} }); });
-  }, [c.id]);
+  const [newPortal, setNewPortal] = useState(false);
+  const load = () => API.contactOverview(c.id).then(setD).catch((e) => { toast(e.message, 'error'); setD({ documents: [], times: [], tasks: [], portals: [], totals: {} }); });
+  useEffect(() => { setD(null); load(); }, [c.id]);
   const go = (detail) => window.dispatchEvent(new CustomEvent('nyza-go', { detail }));
   const t = (d && d.totals) || {};
   const hours = (m) => (Number(m || 0) / 60).toLocaleString('de-AT', { maximumFractionDigits: 1 }) + ' h';
@@ -7239,7 +7237,7 @@ function ContactDetail({ contact: c, onApps, onBack, onEdit }) {
               <span style={meta}>{x.done ? 'erledigt' : x.due_date ? 'fällig ' + day(x.due_date) : ''}</span>
             </button>
           )))}
-          {section('Kundenportale', d.portals.length, 'Kein Portal für diesen Kunden.', d.portals.map((x) => (
+          {section('Kundenportale', d.portals.length, <span>Kein Portal für diesen Kunden. <button type="button" onClick={() => setNewPortal(true)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit' }}>Portal anlegen</button></span>, d.portals.map((x) => (
             <div key={x.id} className="nyza-listrow" style={row}>
               <span style={{ flex: 1, minWidth: 0, fontWeight: 540 }}>{x.name}</span>
               <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(portalLink(x.token)).then(() => toast('Link kopiert', 'success')).catch(() => {}); }}>Link</Btn>
@@ -7248,15 +7246,16 @@ function ContactDetail({ contact: c, onApps, onBack, onEdit }) {
           )))}
         </>}
       </div>
+      {newPortal && <PortalEditModal portal={{ _new: true, name: c.name, contact_id: c.id }} onSaved={load} onClose={() => setNewPortal(false)}/>}
     </>
   );
 }
 
-function ContactsApp({ onBack }) {
+function ContactsApp({ onBack, initialFilter = 'all' }) {
   const [detail, setDetail] = useState(null);
   const [contacts, setContacts] = useState(null);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all'); // all | customers
+  const [filter, setFilter] = useState(initialFilter); // all | customers | portals
   const [editing, setEditing] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
 
@@ -7295,11 +7294,13 @@ function ContactsApp({ onBack }) {
     <>
       <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
       <AppSideNav title="Kontakte" icon={Ic.users(16)} active={filter} onSelect={setFilter}
-        items={[{ id: 'all', label: 'Alle', icon: Ic.users(16), count: all ? all.length : undefined }, { id: 'customers', label: 'Kunden', icon: Ic.star(16), count: all ? customers : undefined }]}>
+        items={[{ id: 'all', label: 'Alle', icon: Ic.users(16), count: all ? all.length : undefined }, { id: 'customers', label: 'Kunden', icon: Ic.star(16), count: all ? customers : undefined }, { id: 'portals', label: 'Kundenportale', icon: Ic.link(16) }]}>
         <button type="button" className="nyza-sidenav-item" onClick={() => setImportOpen(true)}><span className="nyza-sidenav-ic">{Ic.archive(16)}</span><span style={{ flex: 1 }}>Altdaten-Import</span></button>
       </AppSideNav>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-      {detail ? <ContactDetail contact={detail} onApps={onBack} onBack={() => setDetail(null)} onEdit={() => setEditing(detail)}/> : <>
+      {filter === 'portals' ? <KundenportalApp onBack={onBack} crumbs={[{ label: 'Apps', onClick: onBack }, { label: 'Kontakte', onClick: () => setFilter('all') }, 'Kundenportale']}
+        header={<PhoneSectionBar items={[{ id: 'all', label: 'Alle' }, { id: 'customers', label: 'Kunden' }, { id: 'portals', label: 'Kundenportale' }]} active="portals" onSelect={setFilter}/>}/>
+      : detail ? <ContactDetail contact={detail} onApps={onBack} onBack={() => setDetail(null)} onEdit={() => setEditing(detail)}/> : <>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kontakte']}
         {...(isPhone ? {} : { search, onSearch: setSearch })}
         right={<div style={{ display: 'flex', gap: 8 }}>
@@ -7307,9 +7308,9 @@ function ContactsApp({ onBack }) {
           <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ kind: 'person' })}>Neuer Kontakt</Btn>
         </div>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <PhoneSectionBar items={[{ id: 'all', label: 'Alle', count: all ? all.length : undefined }, { id: 'customers', label: 'Kunden', count: all ? customers : undefined }]} active={filter} onSelect={setFilter} search={search} onSearch={setSearch} placeholder="Kontakte suchen…"/>
+        <PhoneSectionBar items={[{ id: 'all', label: 'Alle', count: all ? all.length : undefined }, { id: 'customers', label: 'Kunden', count: all ? customers : undefined }, { id: 'portals', label: 'Kundenportale' }]} active={filter} onSelect={setFilter} search={search} onSearch={setSearch} placeholder="Kontakte suchen…"/>
         <div className="nyza-app-tabs nyza-hide-phone" style={{ display: 'inline-flex', gap: 4, padding: 4, marginBottom: 22, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
-          {[{ id: 'all', label: 'Alle' }, { id: 'customers', label: 'Kunden' }].map((t) => {
+          {[{ id: 'all', label: 'Alle' }, { id: 'customers', label: 'Kunden' }, { id: 'portals', label: 'Kundenportale' }].map((t) => {
             const on = filter === t.id;
             return (
               <button key={t.id} onClick={() => setFilter(t.id)} style={{
@@ -12888,7 +12889,7 @@ function ComposeModal({ mailbox, initial, onClose }) {
 // ───── Kundenportal app ───────────────────────────────────────────────────────
 const portalLink = (token) => location.origin + (BASE || '') + '/portal/' + token;
 
-function KundenportalApp({ onBack }) {
+function KundenportalApp({ onBack, crumbs, header }) {
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null);
   const load = () => API.portals().then((d) => setItems(d.portals || [])).catch(loadFail(setItems));
@@ -12897,8 +12898,9 @@ function KundenportalApp({ onBack }) {
   const open = async (p) => { try { const d = await API.portal(p.id); setEditing(d.portal); } catch (e) { toast(e.message, 'error'); } };
   return (
     <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kundenportal']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ _new: true })}>Neues Portal</Btn>}/>
+      <TopBar crumbs={crumbs || [{ label: 'Apps', onClick: onBack }, 'Kundenportal']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ _new: true })}>Neues Portal</Btn>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
+        {header}
         {items === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
           : items.length === 0 ? <EmptyHint icon={Ic.users(40)} title="Kein Kundenportal" desc="Lege pro Kunde ein passwortgeschütztes Portal an: seine Rechnungen/Angebote erscheinen automatisch, Ordner hängst du manuell an."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({ _new: true })}>Neues Portal</Btn>}/>
