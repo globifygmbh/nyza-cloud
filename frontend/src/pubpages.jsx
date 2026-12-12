@@ -97,6 +97,11 @@ const EN = {
   'Nicht verfügbar': 'Not available',
   'Dieses Portal existiert nicht.': "This portal doesn't exist.",
   'Rechnungen & Angebote': 'Invoices & quotes',
+  'Content-Plan': 'Content plan',
+  'warten auf deine Freigabe': 'waiting for your approval',
+  'wartet auf deine Freigabe': 'waiting for your approval',
+  'Alles beantwortet': 'All answered',
+  'Öffnen': 'Open',
   'Angebot ': 'Quote ',
   'Rechnung ': 'Invoice ',
   'Zu unterschreiben': 'To sign',
@@ -1700,6 +1705,7 @@ export function PublicPortalPage({ token }) {
   const docs = data.documents || [];
   const sigs = data.signatures || [];
   const ups = data.uploads || [];
+  const plans = data.content_plans || [];
   const base = (typeof window !== 'undefined' && window.NYZA_BASE) || '';
   const ext = (kind, token) => location.origin + base + '/' + kind + '/' + token;
   return (
@@ -1728,6 +1734,25 @@ export function PublicPortalPage({ token }) {
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {plans.length > 0 && (
+          <div style={{ marginTop: 28 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>{tr('Content-Plan')}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
+              {plans.map((m) => (
+                <button key={m.token} type="button" onClick={() => { location.href = ext('cp', m.token); }} className="nyza-listrow"
+                  style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid ' + (m.pending ? 'var(--accent)' : 'var(--border)'), cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', color: 'var(--fg)' }}>
+                  <span style={{ color: 'var(--accent)' }}>{Ic.calendar(16)}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 560 }}>{new Date(m.year, m.month - 1, 1).toLocaleDateString(LOCALE(), { month: 'long', year: 'numeric' })}</div>
+                    <div style={{ fontSize: 11.5, color: m.pending ? 'var(--accent)' : 'var(--fg-3)' }}>{m.pending ? m.pending + ' ' + tr(m.pending === 1 ? 'wartet auf deine Freigabe' : 'warten auf deine Freigabe') : tr('Alles beantwortet')}</div>
+                  </div>
+                  <span style={{ color: 'var(--fg-3)' }}>{Ic.chevronR(14)}</span>
+                </button>
+              ))}
             </div>
           </div>
         )}

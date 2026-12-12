@@ -88,10 +88,10 @@ final class ContentPlanRoutes
         $name = trim((string)($b['name'] ?? ''));
         if ($name === '') return Json::err($res, 'Name erforderlich', 422);
         $pdo = Database::pdo();
-        $pdo->prepare('INSERT INTO cp_clients (workspace_id, name, tone, note) VALUES (?, ?, ?, ?)')
+        $pdo->prepare('INSERT INTO cp_clients (workspace_id, name, tone, note, contact_id) VALUES (?, ?, ?, ?, ?)')
             ->execute([
                 WorkspaceContext::of($uid), mb_substr($name, 0, 190),
-                self::str($b['tone'] ?? null, 20), self::str($b['note'] ?? null, 2000),
+                self::str($b['tone'] ?? null, 20), self::str($b['note'] ?? null, 2000), ContactRoutes::accessibleId($uid, $b['contact_id'] ?? null),
             ]);
         return Json::ok($res, ['client' => self::shapeClient(self::fetchClient($uid, (int)$pdo->lastInsertId()) ?? [])], 201);
     }
@@ -106,6 +106,7 @@ final class ContentPlanRoutes
         foreach (['name' => 190, 'tone' => 20, 'note' => 2000] as $k => $max) {
             if (array_key_exists($k, $b)) { $sets[] = "$k = ?"; $params[] = self::str($b[$k], $max); }
         }
+        if (array_key_exists('contact_id', $b)) { $sets[] = 'contact_id = ?'; $params[] = ContactRoutes::accessibleId($uid, $b['contact_id']); }
         if ($sets) {
             $params[] = $id;
             Database::pdo()->prepare('UPDATE cp_clients SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
@@ -523,6 +524,20 @@ final class ContentPlanRoutes
         return self::stream($row, !empty($req->getQueryParams()['download']));
     }
 
+    /** For a customer portal: the shared months of the plan clients linked to this contact (newest first). */
+    public static function monthsForContact(int $workspaceId, int $contactId): array
+    {
+        $s = Database::pdo()->prepare(
+            "SELECT s.year, s.month, s.token, s.due_date, COUNT(i.id) AS total, SUM(i.review_status = 'pending') AS pending "
+            . 'FROM cp_shares s JOIN cp_clients c ON c.id = s.client_id '
+            . "LEFT JOIN cp_items i ON i.client_id = s.client_id AND i.status <> 'idea' AND i.plan_date BETWEEN CONCAT(s.year, '-', LPAD(s.month, 2, '0'), '-01') AND LAST_DAY(CONCAT(s.year, '-', LPAD(s.month, 2, '0'), '-01')) "
+            . 'WHERE c.contact_id = ? AND c.workspace_id <=> ? AND c.archived_at IS NULL GROUP BY s.id ORDER BY s.year DESC, s.month DESC LIMIT 24'
+        );
+        $s->execute([$contactId, $workspaceId]);
+        return array_map(static fn($r) => ['year' => (int)$r['year'], 'month' => (int)$r['month'], 'token' => $r['token'], 'due_date' => $r['due_date'],
+            'total' => (int)$r['total'], 'pending' => (int)$r['pending']], $s->fetchAll());
+    }
+
     /** The customer approves every item of the month that still waits for a decision. */
     public static function publicApproveAll(Request $req, Response $res, array $args): Response
     {
@@ -666,6 +681,7 @@ final class ContentPlanRoutes
             'name'       => $c['name'],
             'tone'       => $c['tone'],
             'note'       => $c['note'],
+            'contact_id' => isset($c['contact_id']) ? (int)$c['contact_id'] : null,
             'item_count' => isset($c['item_count']) ? (int)$c['item_count'] : 0,
         ];
     }

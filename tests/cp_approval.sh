@@ -54,6 +54,7 @@ sleep 1
 check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected $2, got $3"; fail=1; fi; }
 q() { mysql -uroot -N --default-character-set=utf8mb4 "$DB" -e "$1"; }
 j() { php -r '$d=json_decode(stream_get_contents(STDIN),true); echo '"$1"';'; }
+jr() { php -r '$d=json_decode(stream_get_contents(STDIN),true); '"$1"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 T=$(curl -s -X POST -H 'Content-Type: application/json' -d '{"email":"o@t.local","password":"pw12345678"}' $B/api/auth/login | j '$d["token"]')
 A=(-H "Authorization: Bearer $T" -H 'Content-Type: application/json')
@@ -92,4 +93,12 @@ check "the cron reminds once" "1 0" "$(cron) $(cron)"
 check "the reminder mail says so" 1 "$(grep -c '^Subject: Erinnerung: Content-Plan' "$TMP/mails.txt" | tr -d ' ')"
 q "UPDATE cp_items SET review_status='approved' WHERE client_id=$C"; q "UPDATE cp_shares SET reminded_at = NULL WHERE id=$SID"
 check "nothing open, no reminder" 0 "$(cron)"
+
+# Linked to a contact, the shared months show up in that contact's customer portal with what's open.
+CT=$(curl -s "${A[@]}" -X POST -d '{"kind":"company","name":"Peak GmbH","is_customer":1}' $B/api/contacts | j '$d["contact"]["id"]')
+check "the plan client takes the contact" "$CT" "$(curl -s "${A[@]}" -X PATCH -d '{"contact_id":'$CT'}' $B/api/content-plan/clients/$C | j '$d["client"]["contact_id"]')"
+q "UPDATE cp_items SET review_status='pending' WHERE id=$I3"
+PT=$(curl -s "${A[@]}" -X POST -d '{"name":"Peak Portal","contact_id":'$CT'}' $B/api/portals | j '$d["portal"]["token"]')
+check "the portal lists the month with what's open" "$M/$Y 1 of 3 $TOK" "$(curl -s $B/api/portal/$PT | jr '$m = $d["content_plans"][0]; echo $m["month"] . "/" . $m["year"] . " " . $m["pending"] . " of " . $m["total"] . " " . $m["token"];')"
+check "a portal of another contact shows none" 0 "$(curl -s $B/api/portal/$(curl -s "${A[@]}" -X POST -d '{"name":"Leer"}' $B/api/portals | j '$d["portal"]["token"]') | j 'count($d["content_plans"] ?? [])')"
 exit $fail

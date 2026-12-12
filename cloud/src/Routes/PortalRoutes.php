@@ -205,6 +205,7 @@ final class PortalRoutes
                 'mime_type' => $f['mime_type'], 'hue' => (int)$f['hue'], 'taken_at' => $f['taken_at'] ?? null, 'created_at' => $f['created_at'] ?? null,
             ], $files),
             'documents' => self::collectDocuments($p),
+            'content_plans' => empty($p['contact_id']) ? [] : ContentPlanRoutes::monthsForContact(\Nyza\WorkspaceContext::of((int)$p['user_id']), (int)$p['contact_id']),
             'signatures' => self::collectLinks((int)$p['id'], 'signature'),
             'uploads' => self::collectLinks((int)$p['id'], 'upload'),
             // Embedded upload capability (separate from the legacy attached

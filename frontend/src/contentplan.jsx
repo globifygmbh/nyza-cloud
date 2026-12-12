@@ -579,11 +579,14 @@ function ShareModal({ client, year, month, onClose }) {
 function ClientModal({ client, onSave, onClose }) {
   const [name, setName] = useState(client?.name || '');
   const [note, setNote] = useState(client?.note || '');
+  const [contactId, setContactId] = useState(client?.contact_id ? String(client.contact_id) : '');
+  const [contacts, setContacts] = useState([]);
+  useEffect(() => { API.contacts().then((d) => setContacts(d.contacts || [])).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!name.trim()) { toast('Name erforderlich', 'error'); return; }
     setBusy(true);
-    try { await onSave({ name: name.trim(), note: note.trim() || null }); onClose(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+    try { await onSave({ name: name.trim(), note: note.trim() || null, contact_id: contactId || null }); onClose(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
@@ -594,6 +597,15 @@ function ClientModal({ client, onSave, onClose }) {
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="z. B. Spacehub" placeholder="z. B. Spacehub" onKeyDown={(e) => e.key === 'Enter' && submit()} style={fld}/></label>
+          {contacts.length > 0 && (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Kontakt (für das Kundenportal)</span>
+              <select value={contactId} onChange={(e) => { setContactId(e.target.value); if (!name.trim()) { const c = contacts.find((x) => String(x.id) === e.target.value); if (c) setName(c.name); } }} style={{ ...fld, cursor: 'pointer' }}>
+                <option value="">— keiner —</option>
+                {contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <span style={{ fontSize: 11.5, color: 'var(--fg-4)' }}>Geteilte Monate erscheinen dann im Kundenportal dieses Kontakts.</span>
+            </label>
+          )}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Notiz (intern)</span><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Ansprechperson, Tonalität, Besonderheiten" placeholder="Ansprechperson, Tonalität, Besonderheiten…" style={area}/></label>
         </div>
         <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
