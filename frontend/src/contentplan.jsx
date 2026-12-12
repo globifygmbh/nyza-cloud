@@ -591,7 +591,7 @@ function ClientModal({ client, onSave, onClose }) {
   );
 }
 
-export function ContentPlanApp({ onBack }) {
+export function ContentPlanApp({ onBack, switcher }) {
   const mobile = useIsMobile(900);
   const now = new Date();
   const [clients, setClients] = useState(null);
@@ -683,10 +683,11 @@ export function ContentPlanApp({ onBack }) {
         <IconBtn size={34} title="Zurück" onClick={onBack} style={{ flexShrink: 0, border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.chevronL(17)}</IconBtn>
         <div style={{ fontSize: 14, minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ color: 'var(--fg-3)', cursor: 'pointer' }} onClick={onBack}>Apps</span><span style={{ color: 'var(--fg-4)' }}>{Ic.chevronR(12)}</span>
-          <span style={{ fontWeight: 600 }}>Content Plan</span>
+          <span style={{ fontWeight: 600 }}>Content</span>
           {mobile && client && <><span style={{ color: 'var(--fg-4)' }}>{Ic.chevronR(12)}</span><span onClick={() => setShowClients((v) => !v)} style={{ color: 'var(--accent)', cursor: 'pointer', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{client.name}</span></>}
         </div>
         <span style={{ flex: 1 }}/>
+        {switcher}
         {client && <Btn variant="primary" size="sm" icon={Ic.share(14)} onClick={() => setSharing(true)}>{mobile ? 'Teilen' : 'Monat teilen'}</Btn>}
       </div>
 

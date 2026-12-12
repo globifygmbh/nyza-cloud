@@ -5073,11 +5073,8 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
         {nav.name === 'app-snippets' && (
           <SnippetsApp onBack={() => setNav({ name: 'apps' })}/>
         )}
-        {nav.name === 'app-content' && (
-          <ContentApp onBack={() => setNav({ name: 'apps' })}/>
-        )}
-        {nav.name === 'app-contentplan' && (
-          <ContentPlanApp onBack={() => setNav({ name: 'apps' })}/>
+        {(nav.name === 'app-content' || nav.name === 'app-contentplan') && (
+          <ContentHub initial={nav.name === 'app-contentplan' ? 'plan' : null} onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-lists' && (
           <TasksApp onBack={() => setNav({ name: 'apps' })}/>
@@ -6378,8 +6375,7 @@ const APP_DEFS = [
     { id: 'mail', cat: 'content',       label: 'Mail',         desc: 'Postfächer & Belege',     icon: Ic.inbox(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.16 30), oklch(0.62 0.19 12))' },
     { id: 'pdf', cat: 'tools',        label: 'PDF-Tools',    desc: 'Signieren, Format, Zusammenführen',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
     { id: 'snippets', cat: 'content',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
-    { id: 'content', cat: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
-    { id: 'contentplan', cat: 'content', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
+    { id: 'content', cat: 'content',    label: 'Content',      desc: 'Redaktionsplan, Ideen & Freigabe',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
 ];
 // Buchhaltung/Kontakte only for admins or members of a company.
 const APP_GATED = new Set(['accounting', 'contacts']);
@@ -7785,7 +7781,22 @@ const CONTENT_PRIO = { 0: { label: 'Niedrig', color: 'var(--fg-3)' }, 1: { label
 const statusMeta = (id) => CONTENT_STATUSES.find((s) => s.id === id) || CONTENT_STATUSES[0];
 const platformLabel = (id) => CONTENT_PLATFORMS.find((p) => p.id === id)?.label || id;
 
-function ContentApp({ onBack }) {
+// Content and Content Plan are one app: the editorial calendar per client and the idea board, switched at the top.
+const CONTENT_MODES = [['plan', 'Plan', Ic.calendar], ['ideas', 'Ideen', Ic.sparkle]];
+function ContentHub({ onBack, initial }) {
+  const [mode, setMode] = useState(() => initial || (() => { try { return localStorage.getItem('nyza.content.mode'); } catch { return null; } })() || 'plan');
+  const pick = (m) => { setMode(m); try { localStorage.setItem('nyza.content.mode', m); } catch { /* private mode */ } };
+  const switcher = (
+    <div role="tablist" aria-label="Bereich" style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', flexShrink: 0 }}>
+      {CONTENT_MODES.map(([k, l, icon]) => (
+        <button key={k} role="tab" aria-selected={mode === k} onClick={() => pick(k)} style={{ height: 30, padding: '0 12px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 560, display: 'inline-flex', alignItems: 'center', gap: 6, background: mode === k ? 'var(--accent-grad)' : 'transparent', color: mode === k ? '#fff' : 'var(--fg-2)' }}>{icon(13)} {l}</button>
+      ))}
+    </div>
+  );
+  return mode === 'ideas' ? <ContentApp onBack={onBack} switcher={switcher}/> : <ContentPlanApp onBack={onBack} switcher={switcher}/>;
+}
+
+function ContentApp({ onBack, switcher }) {
   const [accounts, setAccounts] = useState(null);
   const [accountId, setAccountId] = useState('');
   const [view, setView] = useState('table'); // table | kanban
@@ -7877,6 +7888,7 @@ function ContentApp({ onBack }) {
         search={q} onSearch={setQ}
         right={
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {switcher}
             <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
               <IconBtn active={view === 'table'} onClick={() => setView('table')} size={32} title="Tabelle">{Ic.list(14)}</IconBtn>
               <IconBtn active={view === 'kanban'} onClick={() => setView('kanban')} size={32} title="Board">{Ic.grid(14)}</IconBtn>
@@ -8187,6 +8199,52 @@ function ContentMembersModal({ accountId, accountName, onClose }) {
   );
 }
 
+/** An idea goes into a client's editorial calendar: a plan entry with its title, hook/description and hashtags. */
+function PlanIdeaModal({ idea, onClose }) {
+  const [clients, setClients] = useState(null);
+  const [clientId, setClientId] = useState('');
+  const [date, setDate] = useState(idea.scheduled_at || new Date().toISOString().slice(0, 10));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { API.cpClients().then((d) => { const cs = (d.clients || []).filter((c) => !c.archived_at); setClients(cs); if (cs.length === 1) setClientId(String(cs[0].id)); }).catch(() => setClients([])); }, []);
+  const submit = async () => {
+    if (!clientId) { toast('Bitte einen Kunden wählen', 'error'); return; }
+    setBusy(true);
+    try {
+      await API.cpCreateItem({ client_id: Number(clientId), plan_date: date, title: idea.title, idea: [idea.hook, idea.description].filter(Boolean).join('\n\n') || null,
+        caption: idea.hashtags || null, platforms: idea.platforms || [], formats: ['reel'] });
+      toast('„' + idea.title + '“ steht im Plan am ' + new Date(date + 'T00:00:00').toLocaleDateString('de-DE'), 'success');
+      onClose();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' };
+  return (
+    <div className="nyza-modal-backdrop" style={{ zIndex: 210 }} onClick={(e) => { e.stopPropagation(); onClose(); }}>
+      <Glass style={{ width: '100%', maxWidth: 400, borderRadius: 'var(--r-xl)', padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }} onClick={(e) => e.stopPropagation()}>
+        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>In den Redaktionsplan</h2>
+        {clients && clients.length === 0 ? (
+          <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine Kunden im Plan. Leg unter Content → Plan zuerst einen an.</div>
+        ) : (<>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kunde</span>
+            <select value={clientId} onChange={(e) => setClientId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>
+              <option value="">— Kunde wählen —</option>
+              {(clients || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Datum</span>
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={fld}/>
+          </label>
+        </>)}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
+          <Btn variant="primary" disabled={busy || !clients?.length} onClick={submit} icon={busy ? Ic.loader(14) : Ic.calendar(14)}>Einplanen</Btn>
+        </div>
+      </Glass>
+    </div>
+  );
+}
+
 function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onChanged, onDuplicate, onDelete, onCategoriesChanged }) {
   const [full, setFull] = useState(null);
   const [f, setF] = useState(null);
@@ -8194,6 +8252,7 @@ function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onCh
   const [newCat, setNewCat] = useState('');
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(false);
+  const [planning, setPlanning] = useState(false);
 
   const load = useCallback(() => {
     if (!idea.id) { setFull(idea); setF(shapeForm(idea)); return; }
@@ -8252,10 +8311,12 @@ function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onCh
 
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
+      {planning && full && <PlanIdeaModal idea={full} onClose={() => setPlanning(false)}/>}
       <Glass style={{ width: '100%', maxWidth: 820, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <input value={f.title} onChange={(e) => set('title', e.target.value)} aria-label="Titel der Idee" placeholder="Titel der Idee"
             style={{ flex: 1, height: 38, padding: '0 4px', border: 'none', outline: 'none', background: 'none', fontSize: 18, fontWeight: 600, fontFamily: 'var(--font-display)', color: 'var(--fg)' }}/>
+          {full?.id && <Btn variant="glass" size="sm" icon={Ic.calendar(14)} onClick={() => setPlanning(true)}>In den Plan</Btn>}
           {full?.id && <IconBtn size={32} title="Duplizieren" onClick={() => { onDuplicate(full); onClose(); }}>{Ic.copy(15)}</IconBtn>}
           {full?.id && <IconBtn size={32} title="Löschen" onClick={() => { onDelete(full); onClose(); }}>{Ic.trash(15)}</IconBtn>}
           <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
