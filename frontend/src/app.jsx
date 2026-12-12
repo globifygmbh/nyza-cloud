@@ -5060,6 +5060,37 @@ function useLasso(anchorRef, current, onChange) {
   });
 }
 
+/** Keyboard shortcuts stay quiet while typing or while a dialog / the viewer is open. */
+const keysBlocked = (e) => e.defaultPrevented || !!(e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) || !!document.querySelector('[aria-modal="true"], .nyza-modal-backdrop');
+/**
+ * File-view shortcuts on the current selection: ⌘A, Esc, Entf/⌫, ⌘C / ⌘X / ⌘V, F2.
+ * ref.current = { all: {files, folders} shown on the page, selected, selectedFolders, setSelected, setSelectedFolders, clearSel, onDelete, target, onRenameFile, onRenameFolder }
+ */
+function useSelectionKeys(ref) { // ref.current is filled during render, after the page's lists exist
+  useEffect(() => {
+    const onKey = (e) => {
+      const c = ref.current;
+      if (!c || keysBlocked(e)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const fi = [...c.selected], fo = [...c.selectedFolders];
+      const any = fi.length + fo.length > 0;
+      if (mod && k === 'a') { e.preventDefault(); c.setSelected(new Set(c.all.files.map((f) => f.id))); c.setSelectedFolders(new Set(c.all.folders.map((f) => f.id))); }
+      else if (k === 'Escape' && any) c.clearSel();
+      else if ((k === 'Delete' || k === 'Backspace') && any) { e.preventDefault(); c.onDelete(); }
+      else if (mod && (k === 'c' || k === 'x') && any && !String(window.getSelection() || '')) { e.preventDefault(); clipTake(k === 'x' ? 'cut' : 'copy', fi, fo); }
+      else if (mod && k === 'v' && _clip) { e.preventDefault(); pasteClip(c.target); }
+      else if (k === 'F2' && fi.length + fo.length === 1) {
+        e.preventDefault();
+        const f = fi.length ? c.all.files.find((x) => x.id === fi[0]) : c.all.folders.find((x) => x.id === fo[0]);
+        if (f) (fi.length ? c.onRenameFile : c.onRenameFolder)(f);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
+
 /** Small "8 Dateien" pill as the drag image when more than one item moves. */
 const dragLabel = (fi, fo) => [fo ? fo + ' Ordner' : '', fi ? fi + (fi === 1 ? ' Datei' : ' Dateien') : ''].filter(Boolean).join(' · ');
 function dragGhost(e, label) {
@@ -5202,6 +5233,9 @@ function FilesView({
   const toggleFolderSelect = (id) => setSelectedFolders((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   useLasso(lassoRef, { files: selected, folders: selectedFolders }, (fi, fo) => { setSelected(fi); setSelectedFolders(fo); });
   const clearSel = () => { setSelected(new Set()); setSelectedFolders(new Set()); setSelectMode(false); };
+  const keysRef = useRef(null);
+  useSelectionKeys(keysRef);
+  keysRef.current = { all: searching ? (results || { files: [], folders: [] }) : { files: rootFiles, folders: fFolders }, selected, selectedFolders, setSelected, setSelectedFolders, clearSel, onDelete: () => doBulkDelete(), target: null, onRenameFile, onRenameFolder };
   const doBulkDelete = async () => {
     const nf = selectedFolders.size, nd = selected.size;
     const what = [nf ? nf + ' Ordner (mit Inhalt)' : '', nd ? nd + (nd === 1 ? ' Datei' : ' Dateien') : ''].filter(Boolean).join(' und ');
@@ -5531,6 +5565,10 @@ function FolderView({
         setLoading(false); });
   }, [folderId]);
   useEffect(() => { load(); setSelected(new Set()); setSelectedFolders(new Set()); }, [load, refreshTick]);
+  // Hooks stay above the early returns below (locked / loading).
+  useLasso(lassoRef, { files: selected, folders: selectedFolders }, (fi, fo) => { setSelected(fi); setSelectedFolders(fo); });
+  const keysRef = useRef(null);
+  useSelectionKeys(keysRef);
 
   const submitPin = async () => {
     if (!pin) return;
@@ -5591,8 +5629,8 @@ function FolderView({
     setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   };
   const toggleFolderSelect = (id) => setSelectedFolders((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  useLasso(lassoRef, { files: selected, folders: selectedFolders }, (fi, fo) => { setSelected(fi); setSelectedFolders(fo); });
   const clearSel = () => { setSelected(new Set()); setSelectedFolders(new Set()); setSelectMode(false); };
+  keysRef.current = { all: { files, folders: subfolders }, selected, selectedFolders, setSelected, setSelectedFolders, clearSel, onDelete: () => doBulkDelete(), target: folderId, onRenameFile, onRenameFolder };
   const doZip = () => downloadZip([...selected], setZipBusy, clearSel);
   const doBulkDelete = async () => {
     const nf = selectedFolders.size, nd = selected.size;
