@@ -1810,63 +1810,86 @@ function MobileNav({ active, onNavigate, onUpload, onMore }) {
   );
 }
 
-function MoreSheet({ user, theme, onTheme, onNavigate, onAccount, onLogout, onClose }) {
-  const item = (icon, label, onClick, danger) => (
-    <button onClick={() => { onClick(); onClose(); }} style={{
-      display: 'flex', alignItems: 'center', gap: 14, width: '100%', padding: '14px 16px',
-      background: 'none', border: 'none', borderRadius: 'var(--r-md)', cursor: 'pointer',
-      fontSize: 15, color: danger ? 'var(--danger)' : 'var(--fg)', fontFamily: 'inherit',
-    }}>
-      <span style={{ color: danger ? 'var(--danger)' : 'var(--fg-3)' }}>{icon}</span>{label}
-    </button>
-  );
+// Phone pop-up card: centred, X top right, Escape/backdrop closes. Replaces the bottom sheets,
+// which floated above Safari's toolbar and whose grab bar couldn't be swiped.
+function PopCard({ title, header, onClose, children, maxWidth = 420 }) {
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
   return (
-    <div className="nyza-modal-backdrop" onClick={onClose} style={{ alignItems: 'flex-end' }}>
-      <Glass style={{ width: '100%', maxWidth: 520, borderRadius: '24px 24px 0 0', padding: 16, paddingBottom: 28 }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--border-hi)', margin: '4px auto 14px' }}/>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 16px 14px' }}>
-          <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'linear-gradient(135deg, oklch(0.72 0.16 60), oklch(0.55 0.2 25))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 600, fontSize: 14 }}>{(user?.name || '?').slice(0, 2).toUpperCase()}</div>
-          <div><div style={{ fontSize: 14, fontWeight: 600 }}>{user?.name}</div><div style={{ fontSize: 12, color: 'var(--fg-3)' }}>{user?.email}</div></div>
+    <div className="nyza-modal-backdrop" onClick={onClose} style={{ zIndex: 90 }}>
+      <Glass role="dialog" aria-modal="true" aria-label={title} className="nyza-popcard" style={{ width: '100%', maxWidth, borderRadius: 'var(--r-xl)', padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 14px 12px 18px' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{header || <div style={{ fontSize: 16, fontWeight: 650 }}>{title}</div>}</div>
+          <IconBtn size={36} title="Schließen" onClick={onClose} style={{ borderRadius: 999, flexShrink: 0, border: '1px solid var(--border)' }}>{Ic.close(17)}</IconBtn>
         </div>
-        {item(Ic.users(18), 'Mit mir geteilt', () => onNavigate({ name: 'shared-with-me' }))}
-        {item(Ic.star(18), 'Favoriten', () => onNavigate({ name: 'favorites' }))}
-        {item(Ic.clock(18), 'Aktivität', () => onNavigate({ name: 'activity' }))}
-        {item(Ic.trash(18), 'Papierkorb', () => onNavigate({ name: 'trash' }))}
-        {item(Ic.user(18), 'Profil', () => onAccount('profile'))}
-        {item(Ic.shield(18), 'Sicherheit & 2FA', () => onAccount('security'))}
-        {item(theme === 'dark' ? Ic.sun(18) : Ic.moon(18), theme === 'dark' ? 'Helles Design' : 'Dunkles Design', onTheme)}
-        {item(Ic.cog(18), 'Alle Einstellungen', () => onAccount(null))}
-        {item(Ic.logout(18), 'Abmelden', onLogout, true)}
+        <div style={{ overflowY: 'auto', minHeight: 0, padding: '0 12px 14px' }}>{children}</div>
       </Glass>
     </div>
   );
 }
 
+function MoreSheet({ user, theme, onTheme, onNavigate, onAccount, onLogout, onClose }) {
+  const go = (fn) => () => { fn(); onClose(); };
+  const tile = (icon, label, onClick) => (
+    <button type="button" onClick={go(onClick)} className="nyza-pop-tile">
+      <span style={{ color: 'var(--accent)', display: 'inline-flex' }}>{icon}</span>
+      <span>{label}</span>
+    </button>
+  );
+  const row = (icon, label, onClick, danger) => (
+    <button type="button" onClick={go(onClick)} className={'nyza-pop-row' + (danger ? ' is-danger' : '')}>
+      <span className="nyza-pop-row-ic">{icon}</span>
+      <span style={{ flex: 1 }}>{label}</span>
+      {!danger && <span style={{ color: 'var(--fg-4)', display: 'inline-flex' }}>{Ic.chevronR(15)}</span>}
+    </button>
+  );
+  return (
+    <PopCard title="Menü" onClose={onClose} header={
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+        <div style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0, background: 'linear-gradient(135deg, oklch(0.72 0.16 60), oklch(0.55 0.2 25))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 600, fontSize: 14 }}>{(user?.name || '?').slice(0, 2).toUpperCase()}</div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 15, fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.name}</div>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email}</div>
+        </div>
+      </div>
+    }>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
+        {tile(Ic.users(18), 'Mit mir geteilt', () => onNavigate({ name: 'shared-with-me' }))}
+        {tile(Ic.star(18), 'Favoriten', () => onNavigate({ name: 'favorites' }))}
+        {tile(Ic.clock(18), 'Aktivität', () => onNavigate({ name: 'activity' }))}
+        {tile(Ic.trash(18), 'Papierkorb', () => onNavigate({ name: 'trash' }))}
+      </div>
+      <div className="nyza-pop-group">
+        {row(Ic.user(17), 'Profil', () => onAccount('profile'))}
+        {row(Ic.shield(17), 'Sicherheit & 2FA', () => onAccount('security'))}
+        {row(theme === 'dark' ? Ic.sun(17) : Ic.moon(17), theme === 'dark' ? 'Helles Design' : 'Dunkles Design', onTheme)}
+        {row(Ic.cog(17), 'Alle Einstellungen', () => onAccount(null))}
+      </div>
+      <div className="nyza-pop-group" style={{ marginTop: 8 }}>
+        {row(Ic.logout(17), 'Abmelden', onLogout, true)}
+      </div>
+    </PopCard>
+  );
+}
+
 function FabSheet({ onCreateFolder, onUploadFiles, onUploadFolder, onClose }) {
   return (
-    <div className="nyza-modal-backdrop" onClick={onClose} style={{ alignItems: 'flex-end', zIndex: 90 }}>
-      <Glass style={{ width: '100%', maxWidth: 520, borderRadius: '24px 24px 0 0', padding: 16, paddingBottom: 28 }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--border-hi)', margin: '4px auto 14px' }}/>
-        <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', padding: '0 16px 10px' }}>Hinzufügen</div>
+    <PopCard title="Hinzufügen" onClose={onClose}>
+      <div className="nyza-pop-group">
         {[
-          { icon: Ic.folder(20), label: 'Ordner erstellen', sub: 'Neuen Ordner anlegen', onClick: onCreateFolder },
-          { icon: Ic.upload(20), label: 'Datei hochladen', sub: 'Dateien von diesem Gerät', onClick: onUploadFiles },
-          { icon: Ic.folderUp(20), label: 'Ordner hochladen', sub: 'Ordner inkl. Unterordner', onClick: onUploadFolder },
+          { icon: Ic.upload(19), label: 'Dateien hochladen', sub: 'Fotos, Videos, Dokumente von diesem Gerät', onClick: onUploadFiles },
+          { icon: Ic.folder(19), label: 'Ordner erstellen', sub: 'Neuen Ordner anlegen', onClick: onCreateFolder },
+          { icon: Ic.folderUp(19), label: 'Ordner hochladen', sub: 'Ordner samt Unterordnern', onClick: onUploadFolder },
         ].map(({ icon, label, sub, onClick }) => (
-          <button key={label} onClick={() => { onClick(); onClose(); }} style={{
-            display: 'flex', alignItems: 'center', gap: 16, width: '100%', padding: '14px 16px',
-            background: 'none', border: 'none', borderRadius: 'var(--r-md)', cursor: 'pointer',
-            fontFamily: 'inherit', textAlign: 'left',
-          }}>
-            <div style={{ width: 44, height: 44, borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', flexShrink: 0 }}>{icon}</div>
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--fg)' }}>{label}</div>
-              <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 1 }}>{sub}</div>
-            </div>
+          <button key={label} type="button" onClick={() => { onClick(); onClose(); }} className="nyza-pop-row" style={{ height: 'auto', padding: '12px' }}>
+            <span className="nyza-pop-row-ic" style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--surface-hi)', color: 'var(--accent)', justifyContent: 'center' }}>{icon}</span>
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <span style={{ display: 'block', fontSize: 15, fontWeight: 600 }}>{label}</span>
+              <span style={{ display: 'block', fontSize: 12.5, color: 'var(--fg-3)', marginTop: 1 }}>{sub}</span>
+            </span>
           </button>
         ))}
-      </Glass>
-    </div>
+      </div>
+    </PopCard>
   );
 }
 
@@ -4120,7 +4143,7 @@ function GlobalSearch({ onClose, onPickFile, onPickFolder, onGoto }) {
   const total = groups.reduce((n, g) => n + g.items.length, 0);
 
   return (
-    <div className="nyza-modal-backdrop" onClick={onClose} style={{ alignItems: 'flex-start', paddingTop: '10vh' }}>
+    <div className="nyza-modal-backdrop nyza-modal-top" onClick={onClose} style={{ alignItems: 'flex-start', paddingTop: '10vh' }}>
       <Glass style={{ width: '100%', maxWidth: 620, borderRadius: 'var(--r-xl)', padding: 0, overflow: 'hidden', maxHeight: '76vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px', borderBottom: '1px solid var(--border)' }}>
           <span style={{ color: 'var(--fg-3)', display: 'flex' }}>{loading ? Ic.loader(18) : Ic.search(18)}</span>
@@ -9034,6 +9057,44 @@ export const DOC_STATUS = {
 function fmtEUR(n) { return (Number(n) || 0).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
 function fmtDateShort(s) { return s ? new Date(s + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'; }
 
+// Section menu inside an app, styled like the folder panel. Shown from 1000px; narrower
+// screens keep the tab pills (className "nyza-app-tabs"), so nothing is lost on phones.
+function AppSideNav({ title, icon, items, active, onSelect, children }) {
+  return (
+    <nav className="nyza-app-sidenav" aria-label={title}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '2px 8px 16px' }}>
+        <span style={{ width: 30, height: 30, borderRadius: 9, background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{icon}</span>
+        <span style={{ fontSize: 15, fontWeight: 650, letterSpacing: -0.2 }}>{title}</span>
+      </div>
+      {items.map((it) => {
+        const on = active === it.id;
+        return (
+          <div key={it.id}>
+            <button type="button" onClick={() => onSelect(it.id)} aria-current={on ? 'page' : undefined} className={'nyza-sidenav-item' + (on ? ' is-on' : '')}>
+              <span className="nyza-sidenav-ic">{it.icon}</span>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
+              {it.count != null && <span className="nyza-sidenav-count">{it.count}</span>}
+            </button>
+            {on && it.sub && (
+              <div style={{ margin: '2px 0 8px 19px', paddingLeft: 9, borderLeft: '1px solid var(--border-hi)', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {it.sub.map((x) => (
+                  <button key={x.id} type="button" onClick={x.onClick} aria-current={x.on ? 'true' : undefined} className={'nyza-sidenav-sub' + (x.on ? ' is-on' : '')}>
+                    {x.color && <span style={{ width: 7, height: 7, borderRadius: '50%', background: x.color, flexShrink: 0 }}/>}
+                    <span style={{ flex: 1 }}>{x.label}</span>
+                    {x.count != null && <span className="nyza-sidenav-count">{x.count}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{ flex: 1, minHeight: 16 }}/>
+      {children}
+    </nav>
+  );
+}
+
 function BuchhaltungApp({ onBack, onOpenSettings }) {
   const isMobile = useIsMobile();
   const [tab, setTab] = useState('invoice');
@@ -9133,6 +9194,16 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
   const toggleExpPaid = async (x) => { try { if (x.paid_at) await API.expenseUnmarkPaid(x.id); else await API.expenseMarkPaid(x.id); load(); } catch (e) { toast(e.message, 'error'); } };
 
   const tabs = [{ id: 'invoice', label: 'Rechnungen' }, { id: 'offer', label: 'Angebote' }, { id: 'subscriptions', label: 'Abos' }, { id: 'expenses', label: 'Ausgaben' }, { id: 'reports', label: 'Auswertung' }, ...(doubleEntry ? [{ id: 'ledger', label: 'Doppik' }] : []), { id: 'products', label: 'Produkte' }];
+  const tabIcons = { invoice: Ic.fileGen(16), offer: Ic.doc(16), subscriptions: Ic.rotate(16), expenses: Ic.card(16), reports: Ic.chart(16), ledger: Ic.copy(16), products: Ic.archive(16) };
+  // "Offen" = issued and not paid yet; drafts aren't sent, so they only count under "Alle".
+  const inDocStatus = (d, k) => k === 'all' || (k === 'paid' ? d.payment_status === 'paid' : k === 'overdue' ? d.payment_status === 'overdue' : d.status !== 'draft' && !['paid', 'overdue', 'accepted'].includes(d.payment_status));
+  const statusCount = (k) => (docs || []).filter((d) => inDocStatus(d, k)).length;
+  const STATUS_FILTERS = [['all', 'Alle', null], ['open', 'Offen', 'var(--fg-3)'], ['overdue', 'Überfällig', '#ef4444'], ['paid', 'Bezahlt', '#22c55e']];
+  const sideItems = tabs.map((t) => ({
+    id: t.id, label: t.label, icon: tabIcons[t.id],
+    count: t.id === tab && (t.id === 'invoice' || t.id === 'offer') && docs ? docs.length : undefined,
+    sub: t.id === 'invoice' && docs ? STATUS_FILTERS.map(([k, l, c]) => ({ id: k, label: l, color: c, count: statusCount(k), on: docStatus === k, onClick: () => setDocStatus(k) })) : null,
+  }));
   const newBtn = tab === 'products' ? <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setProdEditing({})}>Produkt</Btn>
     : tab === 'subscriptions' ? <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setSubEditing({ interval_unit: 'monthly', tax_rate: 20, active: 1 })}>Neues Abo</Btn>
     : tab === 'expenses' ? <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setExpEditing({ category: 'Sonstiges', tax_rate: 20, deductible: 1 })}>Neue Ausgabe</Btn>
@@ -9141,7 +9212,14 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
 
   return (
     <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Buchhaltung']} right={<div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
+      <AppSideNav title="Buchhaltung" icon={Ic.fileGen(16)} items={sideItems} active={tab} onSelect={(id) => { setTab(id); setDocStatus('all'); }}>
+        <button type="button" className="nyza-sidenav-item" onClick={onOpenSettings}><span className="nyza-sidenav-ic">{Ic.cog(16)}</span><span style={{ flex: 1 }}>Firmenprofil</span></button>
+      </AppSideNav>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Buchhaltung']}
+        {...((tab === 'invoice' || tab === 'offer') && docs && docs.length ? { search: docQ, onSearch: setDocQ } : {})}
+        right={<div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         {companies.length > 1 && (
           <select value={activeCompany} onChange={(e) => switchCompany(e.target.value)} title="Firma" style={{ height: 32, padding: '0 10px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 12.5, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer', maxWidth: 180 }}>
             {companies.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
@@ -9150,7 +9228,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
         {newBtn}
       </div>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <div className="no-scrollbar" style={{ overflowX: 'auto', marginBottom: 22, maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
+        <div className="no-scrollbar nyza-app-tabs" style={{ overflowX: 'auto', marginBottom: 22, maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
           <div style={{ display: 'inline-flex', gap: 4, padding: 4, width: 'max-content', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
             {tabs.map((t) => {
               const on = tab === t.id;
@@ -9164,7 +9242,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
             <EmptyHint icon={Ic.archive(40)} title="Keine Produkte" desc="Lege wiederverwendbare Leistungen mit Preis & USt-Satz an."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setProdEditing({})}>Produkt</Btn>}/>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 760 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {products.map((p) => (
                 <div key={p.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setProdEditing(p)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -9188,7 +9266,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
             <EmptyHint icon={Ic.archive(40)} title="Keine Ausgaben" desc="Erfasse Kosten mit USt/Vorsteuer und hänge optional einen Beleg an."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setExpEditing({ category: 'Sonstiges', tax_rate: 20, deductible: 1 })}>Neue Ausgabe</Btn>}/>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {exps.map((x) => (
                 <div key={x.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setExpEditing(x)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ fontSize: 12, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums', width: 78, flexShrink: 0 }}>{fmtDateShort(x.exp_date)}</div>
@@ -9222,7 +9300,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
             <EmptyHint icon={Ic.copy(40)} title="Keine Abos" desc="Lege wiederkehrende Leistungen an — das System erzeugt automatisch fällige Perioden."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setSubEditing({ interval_unit: 'monthly', tax_rate: 20, active: 1 })}>Neues Abo</Btn>}/>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {(() => { // recurring revenue: active Abos normalized to a year
                 const perYear = { monthly: 12, quarterly: 4, yearly: 1 };
                 const act = subs.filter((x) => x.active);
@@ -9285,22 +9363,33 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
           // Search by customer, number, amount or text; status tabs with the sum of what's shown.
           const q = docQ.trim().toLowerCase();
           const qNum = q.replace(/[€\s.]/g, '').replace(',', '.');
-          const inStatus = (d) => docStatus === 'all' || (docStatus === 'paid' ? d.payment_status === 'paid' : docStatus === 'overdue' ? d.payment_status === 'overdue' : !['paid', 'overdue', 'accepted'].includes(d.payment_status));
+          const inStatus = (d) => inDocStatus(d, docStatus);
           const hit = (d) => !q || [d.number, d.contact_name, d.client_snapshot?.name, d.attn_name, d.intro_text, d.notes].some((v) => v && String(v).toLowerCase().includes(q))
             || (qNum && /^[0-9.]+$/.test(qNum) && String(d.gross.toFixed(2)).includes(qNum));
           const shown = docs.filter((d) => inStatus(d) && hit(d));
-          const count = (k) => docs.filter((d) => k === 'all' || (k === 'paid' ? d.payment_status === 'paid' : k === 'overdue' ? d.payment_status === 'overdue' : !['paid', 'overdue', 'accepted'].includes(d.payment_status))).length;
+          const count = statusCount;
+          const sum = (k) => docs.filter((d) => inDocStatus(d, k)).reduce((a, d) => a + (Number(d.gross) || 0), 0);
+          const drafts = docs.filter((d) => d.status === 'draft');
+          const kpi = (label, value, sub, color, k) => (
+            <button type="button" onClick={k ? () => setDocStatus(k) : undefined} className={'nyza-kpi' + (k && docStatus === k ? ' is-on' : '')} style={{ cursor: k ? 'pointer' : 'default' }}>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: 'var(--fg-3)' }}>{color && <span style={{ width: 7, height: 7, borderRadius: '50%', background: color }}/>}{label}</span>
+              <span style={{ fontSize: 22, fontWeight: 650, fontFamily: 'var(--font-display)', fontVariantNumeric: 'tabular-nums', letterSpacing: -0.4, marginTop: 4 }}>{value}</span>
+              <span style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>{sub}</span>
+            </button>
+          );
           return (
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-              <div style={{ flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: 8, height: 40, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-3)' }}>
-                {Ic.search(15)}
-                <input value={docQ} onChange={(e) => setDocQ(e.target.value)} placeholder="Kunde, Nummer oder Betrag suchen …" aria-label="Rechnungen durchsuchen"
-                  style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--fg)', fontFamily: 'inherit', fontSize: 14 }}/>
-                {docQ && <IconBtn size={24} onClick={() => setDocQ('')}>{Ic.close(12)}</IconBtn>}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
+            {tab === 'invoice' && (
+              <div className="nyza-kpis">
+                {kpi('Offen', fmtEUR(sum('open')), count('open') + (count('open') === 1 ? ' Rechnung' : ' Rechnungen'), 'var(--fg-3)', 'open')}
+                {kpi('Überfällig', fmtEUR(sum('overdue')), count('overdue') + (count('overdue') === 1 ? ' Rechnung' : ' Rechnungen'), '#ef4444', 'overdue')}
+                {kpi('Bezahlt', fmtEUR(sum('paid')), count('paid') + (count('paid') === 1 ? ' Rechnung' : ' Rechnungen'), '#22c55e', 'paid')}
+                {kpi('Entwürfe', String(drafts.length), drafts.length ? fmtEUR(drafts.reduce((a, d) => a + (Number(d.gross) || 0), 0)) + ' noch nicht fertig' : 'alles fertiggestellt', '#a78bfa')}
               </div>
+            )}
+            <div className="nyza-app-tabs" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
               {tab === 'invoice' && (
-                <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', overflowX: 'auto' }}>
+                <div className="nyza-app-tabs" style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', overflowX: 'auto' }}>
                   {[['all', 'Alle'], ['open', 'Offen'], ['overdue', 'Überfällig'], ['paid', 'Bezahlt']].map(([k, l]) => (
                     <button key={k} onClick={() => setDocStatus(k)} style={{ height: 32, padding: '0 12px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 560, whiteSpace: 'nowrap', background: docStatus === k ? 'var(--accent-grad)' : 'transparent', color: docStatus === k ? '#fff' : 'var(--fg-2)' }}>
                       {l} <span style={{ opacity: 0.7, fontWeight: 500 }}>{count(k)}</span>
@@ -9389,6 +9478,8 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
           </div>
           );
         })()}
+      </div>
+      </div>
       </div>
       {editing && <DocumentEditor key={editing.id + ':' + (editing.status || '')} doc={editing} contacts={contacts} products={products} activeCompany={activeCompany} onSave={saveDoc} onClose={() => setEditing(null)}
         onReopen={async () => { const d = await reopenDoc(editing); if (d) setEditing(d); }}

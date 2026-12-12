@@ -180,6 +180,25 @@ input, textarea {
   padding: 24px;
   animation: fadeIn 0.2s ease;
 }
+/* Dialogs taller than the screen scroll inside the backdrop from their top, so the X stays reachable */
+.nyza-modal-backdrop { overflow-y: auto; overscroll-behavior: contain; }
+.nyza-modal-backdrop > *:not([style*="position: absolute"]):not([style*="position: fixed"]) { margin: auto; flex-shrink: 0; }
+.nyza-modal-top > *:not([style*="position: absolute"]):not([style*="position: fixed"]) { margin: 0 auto auto; }
+/* Phone pop-up cards (Mehr, +) */
+.nyza-popcard { animation: nyzaMenuIn .18s cubic-bezier(.2,.8,.2,1); }
+.nyza-pop-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border-radius: var(--r-md);
+  background: var(--surface-hi); border: 1px solid var(--border); color: var(--fg); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.nyza-pop-group { border-radius: var(--r-md); background: var(--surface-hi); border: 1px solid var(--border); padding: 4px; display: flex; flex-direction: column; }
+.nyza-pop-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; padding: 0 12px; border: none; border-radius: calc(var(--r-md) - 4px);
+  background: none; color: var(--fg); font-family: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-align: left;
+}
+.nyza-pop-row-ic { display: inline-flex; align-items: center; color: var(--fg-3); flex-shrink: 0; }
+.nyza-pop-row.is-danger, .nyza-pop-row.is-danger .nyza-pop-row-ic { color: var(--danger); }
+.nyza-pop-row:active, .nyza-pop-tile:active { background: color-mix(in oklab, var(--accent) 12%, transparent); }
+.nyza-pop-row:focus-visible, .nyza-pop-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
 @keyframes ctxIn { from { opacity:0; transform: scale(0.97) translateY(-4px); } to { opacity:1; transform: scale(1) translateY(0); } }
 
@@ -235,6 +254,40 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 /* Folder toolbar: icon-only below 1440px so the primary "Hochladen" is never cut off */
 @media (max-width: 1440px) { .nyza-tb-label { display: none; } }
 .nyza-sort-ic { display: inline-flex; }
+/* App section menu (Buchhaltung …): left panel from 1000px, tab pills below that */
+.nyza-app-sidenav {
+  display: none; width: 236px; flex-shrink: 0; height: 100%; overflow-y: auto; flex-direction: column;
+  padding: 18px 12px 14px; border-right: 1px solid var(--border); background: color-mix(in oklab, var(--surface) 60%, transparent);
+}
+.nyza-sidenav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border-radius: var(--r-sm);
+  border: none; cursor: pointer; font-family: inherit; font-size: 13.5px; font-weight: 500; text-align: left;
+  background: transparent; color: var(--fg-2); transition: background .12s, color .12s;
+}
+.nyza-sidenav-item:hover { background: var(--surface-hi); color: var(--fg); }
+.nyza-sidenav-item.is-on { background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--fg); font-weight: 600; }
+.nyza-sidenav-ic { display: inline-flex; color: var(--fg-3); flex-shrink: 0; }
+.nyza-sidenav-item.is-on .nyza-sidenav-ic { color: var(--accent); }
+.nyza-sidenav-count { font-size: 11.5px; color: var(--fg-4); font-variant-numeric: tabular-nums; }
+.nyza-sidenav-sub {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px; border-radius: var(--r-sm);
+  border: none; cursor: pointer; font-family: inherit; font-size: 13px; text-align: left; background: transparent; color: var(--fg-3);
+}
+.nyza-sidenav-sub:hover { background: var(--surface-hi); color: var(--fg); }
+.nyza-sidenav-sub.is-on { color: var(--fg); font-weight: 600; background: var(--surface-hi); }
+.nyza-sidenav-item:focus-visible, .nyza-sidenav-sub:focus-visible, .nyza-kpi:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nyza-kpis { display: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+.nyza-kpi {
+  display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 14px 16px; font-family: inherit; color: var(--fg);
+  border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); transition: border-color .12s;
+}
+.nyza-kpi.is-on { border-color: color-mix(in oklab, var(--accent) 60%, transparent); }
+@media (min-width: 1000px) {
+  .nyza-app-sidenav { display: flex; }
+  .nyza-app-tabs { display: none !important; }
+  .nyza-kpis { display: grid; }
+}
+
 /* Checkbox in the app's own style (rounded, brand-coloured when on) */
 .nyza-check {
   appearance: none; -webkit-appearance: none; margin: 0; flex-shrink: 0; cursor: pointer;
@@ -316,7 +369,7 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   /* Modals: vh includes Safari's toolbars, so 92vh dialogs lost their footer
      (Speichern) under the browser bar on phones. dvh is the visible height. */
   .nyza-modal-backdrop { padding: 10px !important; }
-  .nyza-modal-backdrop > * { max-height: calc(100dvh - 20px) !important; }
+  .nyza-modal-backdrop > *:not([style*="position: absolute"]):not([style*="position: fixed"]) { max-height: calc(100dvh - 20px) !important; overflow-y: auto !important; overscroll-behavior: contain; }
 
 
   /* Hero: stack title + actions, let buttons wrap (no cut-off "Hochladen") */
