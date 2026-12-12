@@ -679,6 +679,7 @@ export const API = {
 
   // Buchhaltung · Auswertung
   report:    (year, opts = {}) => request('/api/reports?year=' + year + (opts.month ? '&month=' + opts.month : '') + (opts.quarter ? '&quarter=' + opts.quarter : '')),
+  uvaXmlUrl: (year, opts = {}) => url('/api/reports/uva-xml') + '?year=' + year + (opts.month ? '&month=' + opts.month : '') + (opts.quarter ? '&quarter=' + opts.quarter : '') + '&token=' + (getToken() || '') + (getCompany() ? '&company_id=' + getCompany() : ''),
   datevUrl:  (year, opts = {}) => url('/api/reports/datev') + '?year=' + year + (opts.month ? '&month=' + opts.month : '') + (opts.quarter ? '&quarter=' + opts.quarter : '') + '&download=1&token=' + (getToken() || '') + (getCompany() ? '&company_id=' + getCompany() : ''),
   importParse:  (file) => { const fd = new FormData(); fd.append('file', file); return request('/api/import/parse', { method: 'POST', body: fd }); },
   importCommit: (records) => request('/api/import/commit', { method: 'POST', body: { records } }),

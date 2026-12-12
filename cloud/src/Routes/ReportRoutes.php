@@ -28,6 +28,7 @@ final class ReportRoutes
         $app->group('/api/reports', function (RouteCollectorProxy $g) {
             $g->get('',       [self::class, 'report']);
             $g->get('/datev', [self::class, 'datev']);
+            $g->get('/uva-xml', [self::class, 'uvaXml']);
         })->add(new AuthMiddleware());
     }
 
@@ -109,22 +110,10 @@ final class ReportRoutes
         // VAT broken down per rate. Income from invoice items (items may mix
         // rates), dated per the UVA method above; expense Vorsteuer from the
         // expense rate (always cash-basis), split deductible/not.
+        $incomeByRate = self::incomeByRate($pdo, $uid, $from, $to, $ustMethod);
         $incUstWhere = $ustMethod === 'soll'
             ? 'COALESCE(d.delivery_date, d.doc_date) BETWEEN ? AND ?'
             : 'd.paid_at IS NOT NULL AND DATE(d.paid_at) BETWEEN ? AND ?';
-        $ir = $pdo->prepare(
-            'SELECT i.tax_rate rate, COALESCE(SUM(ROUND(i.quantity*i.unit_price_net,2)),0) net, '
-            . 'COALESCE(SUM(ROUND(ROUND(i.quantity*i.unit_price_net,2)*i.tax_rate/100,2)),0) tax, '
-            . 'COUNT(DISTINCT d.id) cnt '
-            . 'FROM document_items i JOIN documents d ON d.id=i.document_id '
-            . "WHERE d.company_id=? AND d.type='invoice' AND d.status <> 'draft' AND $incUstWhere "
-            . 'GROUP BY i.tax_rate ORDER BY i.tax_rate DESC'
-        );
-        $ir->execute([$uid, $from, $to]);
-        $incomeByRate = array_map(static fn($r) => [
-            'rate' => (float)$r['rate'], 'net' => round((float)$r['net'], 2), 'tax' => round((float)$r['tax'], 2),
-            'gross' => round((float)$r['net'] + (float)$r['tax'], 2), 'count' => (int)$r['cnt'],
-        ], $ir->fetchAll());
 
         $er = $pdo->prepare(
             'SELECT tax_rate rate, COALESCE(SUM(net),0) net, '
@@ -278,6 +267,72 @@ final class ReportRoutes
     }
 
     /** [year, month(0=none), quarter(0=none), from, to, label] from query. */
+    /** Invoice items per VAT rate in the period, dated per the UVA method (Soll: Leistungs-/Rechnungsdatum, Ist: Zahldatum). */
+    private static function incomeByRate(\PDO $pdo, int $cid, string $from, string $to, string $ustMethod): array
+    {
+        $where = $ustMethod === 'soll'
+            ? 'COALESCE(d.delivery_date, d.doc_date) BETWEEN ? AND ?'
+            : 'd.paid_at IS NOT NULL AND DATE(d.paid_at) BETWEEN ? AND ?';
+        $ir = $pdo->prepare(
+            'SELECT i.tax_rate rate, COALESCE(SUM(ROUND(i.quantity*i.unit_price_net,2)),0) net, '
+            . 'COALESCE(SUM(ROUND(ROUND(i.quantity*i.unit_price_net,2)*i.tax_rate/100,2)),0) tax, '
+            . 'COUNT(DISTINCT d.id) cnt '
+            . 'FROM document_items i JOIN documents d ON d.id=i.document_id '
+            . "WHERE d.company_id=? AND d.type='invoice' AND d.status <> 'draft' AND $where "
+            . 'GROUP BY i.tax_rate ORDER BY i.tax_rate DESC'
+        );
+        $ir->execute([$cid, $from, $to]);
+        return array_map(static fn($r) => [
+            'rate' => (float)$r['rate'], 'net' => round((float)$r['net'], 2), 'tax' => round((float)$r['tax'], 2),
+            'gross' => round((float)$r['net'] + (float)$r['tax'], 2), 'count' => (int)$r['cnt'],
+        ], $ir->fetchAll());
+    }
+
+    /**
+     * The UVA as an XML file for FinanzOnline (U30, schema "ab 07/2026"): Erklärungen → Datenstrom → Upload.
+     * Taxable revenue at 20/13/10 % (KZ 022/006/029, together KZ 000) and the deductible input tax (KZ 060).
+     * 0 % items (reverse charge abroad) stay out; the response header X-Uva-Hinweis says so.
+     */
+    public static function uvaXml(Request $req, Response $res): Response
+    {
+        $cid = CompanyContext::active($req, (int)$req->getAttribute('uid'));
+        [$year, $month, $quarter, $from, $to] = self::rangeFor($req);
+        if (!$month && !$quarter) return Json::err($res, 'Bitte einen Monat oder ein Quartal wählen', 422);
+        $fastnr = preg_replace('/\D/', '', (string)(CompanyContext::profile($cid)['tax_number'] ?? ''));
+        if (strlen($fastnr) !== 9) return Json::err($res, 'Im Firmenprofil fehlt die Steuernummer (Finanzamt + Steuernummer, 9 Ziffern, z. B. 12 345/6789)', 422, 'no_tax_number');
+        $pdo = Database::pdo();
+        $rates = self::incomeByRate($pdo, $cid, $from, $to, CompanyContext::ustMethod($cid));
+        $kzBase = [20 => 'KZ022', 13 => 'KZ006', 10 => 'KZ029'];
+        $bases = []; $other = 0.0;
+        foreach ($rates as $r) {
+            $k = $kzBase[(int)round($r['rate'])] ?? null;
+            if ($k && abs($r['rate'] - round($r['rate'])) < 0.001) $bases[$k] = ($bases[$k] ?? 0) + $r['net'];
+            else $other += $r['net'];
+        }
+        $vst = (float)self::row($pdo, 'SELECT COALESCE(SUM(CASE WHEN deductible=1 THEN tax ELSE 0 END),0) vst FROM expenses WHERE company_id=? AND paid_at IS NOT NULL AND DATE(paid_at) BETWEEN ? AND ?', [$cid, $from, $to])['vst'];
+        $n = static fn(float $v): string => number_format($v, 2, '.', '');
+        $kz = static fn(string $k, float $v): string => $v >= 0.005 ? "<$k type=\"kz\">" . number_format($v, 2, '.', '') . "</$k>" : ''; // "kz" values must be > 0: zero amounts are left out
+        $versteuert = $kz('KZ022', $bases['KZ022'] ?? 0) . $kz('KZ029', $bases['KZ029'] ?? 0) . $kz('KZ006', $bases['KZ006'] ?? 0);
+        $zr = substr($from, 0, 7);
+        $xml = '<?xml version="1.0" encoding="iso-8859-1"?>' . "\n"
+            . '<ERKLAERUNGS_UEBERMITTLUNG><INFO_DATEN>'
+            . '<ART_IDENTIFIKATIONSBEGRIFF>FASTNR</ART_IDENTIFIKATIONSBEGRIFF><IDENTIFIKATIONSBEGRIFF>' . $fastnr . '</IDENTIFIKATIONSBEGRIFF>'
+            . '<PAKET_NR>' . (time() % 999999998 + 1) . '</PAKET_NR>'
+            . '<DATUM_ERSTELLUNG type="datum">' . date('Y-m-d') . '</DATUM_ERSTELLUNG><UHRZEIT_ERSTELLUNG type="uhrzeit">' . date('H:i:s') . '</UHRZEIT_ERSTELLUNG>'
+            . '<ANZAHL_ERKLAERUNGEN>1</ANZAHL_ERKLAERUNGEN></INFO_DATEN>'
+            . '<ERKLAERUNG art="U30"><SATZNR>1</SATZNR><ALLGEMEINE_DATEN><ANBRINGEN>U30</ANBRINGEN>'
+            . '<ZRVON type="jahrmonat">' . $zr . '</ZRVON><ZRBIS type="jahrmonat">' . substr($to, 0, 7) . '</ZRBIS><FASTNR>' . $fastnr . '</FASTNR></ALLGEMEINE_DATEN>'
+            . '<LIEFERUNGEN_LEISTUNGEN_EIGENVERBRAUCH><KZ000 type="kz">' . $n(array_sum($bases)) . '</KZ000>'
+            . ($versteuert !== '' ? '<VERSTEUERT>' . $versteuert . '</VERSTEUERT>' : '') . '</LIEFERUNGEN_LEISTUNGEN_EIGENVERBRAUCH>'
+            . ($vst >= 0.005 ? '<VORSTEUER>' . $kz('KZ060', $vst) . '</VORSTEUER>' : '')
+            . '</ERKLAERUNG></ERKLAERUNGS_UEBERMITTLUNG>' . "\n";
+        $res->getBody()->write($xml);
+        $name = 'U30_' . ($month ? $zr : $year . '-Q' . $quarter) . '.xml';
+        return $res->withHeader('Content-Type', 'application/xml; charset=iso-8859-1')
+            ->withHeader('Content-Disposition', 'attachment; filename="' . $name . '"')
+            ->withHeader('X-Uva-Hinweis', $other >= 0.005 ? rawurlencode(number_format($other, 2, ',', '.') . ' € mit 0 % bzw. anderem Satz sind nicht enthalten (z. B. Reverse Charge ins Ausland) — bei Bedarf in FinanzOnline ergänzen.') : '');
+    }
+
     private static function rangeFor(Request $req): array
     {
         $year = self::year($req);

@@ -10742,7 +10742,22 @@ function periodOpts(p) {
 
 // Maps the cash-basis report onto the Austrian UVA (U30) Kennzahlen so the
 // figures can be typed straight into FinanzOnline. Click any amount to copy it.
-function UvaPreview({ data, onDrilldown }) {
+/** Downloads the U30 file; errors (e.g. no Steuernummer) come back as JSON and are shown instead. */
+async function downloadUvaXml(href) {
+  try {
+    const r = await fetch(href);
+    if ((r.headers.get('Content-Type') || '').includes('json')) { const d = await r.json(); toast(d.error || 'Fehler', 'error'); return; }
+    const hint = decodeURIComponent(r.headers.get('X-Uva-Hinweis') || '');
+    const name = ((r.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'U30.xml';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob()); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(hint || 'Datei gespeichert: in FinanzOnline unter Eingaben → Erklärungen → Übermittlung hochladen', hint ? 'error' : 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+function UvaPreview({ data, onDrilldown, xmlUrl }) {
   const KZ_BASE = { 20: '022', 10: '029', 13: '006' }; // Bemessungsgrundlage per rate
   const copy = (n) => {
     const s = Number(n || 0).toFixed(2).replace('.', ',');
@@ -10775,6 +10790,9 @@ function UvaPreview({ data, onDrilldown }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
         <div style={{ fontSize: 14, fontWeight: 700, fontFamily: 'var(--font-display)' }}>UVA-Vorschau (FinanzOnline)</div>
         <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.4, padding: '2px 7px', borderRadius: 999, background: 'var(--accent-grad)', color: '#fff' }}>AT · U30</span>
+        <span style={{ flex: 1 }}/>
+        {xmlUrl ? <Btn variant="glass" size="sm" icon={Ic.download(13)} onClick={() => downloadUvaXml(xmlUrl)}>XML für FinanzOnline</Btn>
+          : <span style={{ fontSize: 11.5, color: 'var(--fg-4)' }}>Für die XML-Datei einen Monat oder ein Quartal wählen</span>}
       </div>
       <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginBottom: 14 }}>
         Umsatzsteuervoranmeldung {data.period ? '· ' + data.period.label : ''} · Basis: {soll ? 'Soll (Rechnungs-/Leistungsdatum)' : 'Ist (Zahldatum)'} · Zeile anklicken für die einzelnen Rechnungen/Belege, {Ic.copy(10)} zum Kopieren
@@ -10979,7 +10997,7 @@ function AuswertungView({ data, year, onYear, period, onPeriod }) {
           </div>
 
           {/* UVA-Vorschau (FinanzOnline, AT) */}
-          <UvaPreview data={data} onDrilldown={openRateDrilldown}/>
+          <UvaPreview data={data} onDrilldown={openRateDrilldown} xmlUrl={(period && period !== 'year') ? API.uvaXmlUrl(year, periodOpts(period)) : null}/>
 
           {/* E1a-Vorschau (Einkommensteuererklärung) — nur bei ganzjähriger Ansicht sinnvoll */}
           {!data.period.month && !data.period.quarter && (
