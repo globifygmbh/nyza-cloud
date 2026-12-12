@@ -52,6 +52,38 @@ export function CenteredMessage({ title, desc }) {
   );
 }
 
+/** Expired share link: instead of a dead end, the client can ask the owner for more time. */
+function ExpiredShare({ token }) {
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState('');
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (!name.trim()) return;
+    setBusy(true);
+    try { await API.shareExtendRequest(token, { name: name.trim(), message: msg.trim() }); setSent(true); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' };
+  return (
+    <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, position: 'relative', zIndex: 1 }}>
+      <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', padding: 32, textAlign: 'center' }}>
+        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 600, letterSpacing: -0.6, margin: 0 }}>Link abgelaufen</h1>
+        {sent ? (
+          <p style={{ fontSize: 14, color: 'var(--fg-2)', marginTop: 12, lineHeight: 1.5 }}>Anfrage ist raus. Sobald der Link verlängert ist, funktioniert er wieder, einfach später nochmal öffnen.</p>
+        ) : <>
+          <p style={{ fontSize: 14, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.5 }}>Du brauchst die Dateien noch? Frag kurz nach, dann kann der Link verlängert werden.</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 18, textAlign: 'left' }}>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Dein Name" aria-label="Dein Name" style={fld}/>
+            <textarea value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Nachricht (optional)" aria-label="Nachricht" rows={3} style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
+            <Btn variant="primary" disabled={!name.trim() || busy} onClick={send}>Verlängerung anfragen</Btn>
+          </div>
+        </>}
+      </Glass>
+    </div>
+  );
+}
+
 // Shared top bar: owner's logo (left, if any) + "Geteilt von <name> via Nyza".
 function ShareHeader({ owner, brand }) {
   return (
@@ -292,7 +324,7 @@ export function PublicSharePage({ token }) {
 
   if (state.status === 'loading') return <CenteredLoader/>;
   if (state.status === 'notfound') return <CenteredMessage title="Nicht gefunden" desc="Dieser Share-Link existiert nicht oder wurde gelöscht."/>;
-  if (state.status === 'expired')  return <CenteredMessage title="Link abgelaufen" desc="Dieser Share-Link ist nicht mehr gültig."/>;
+  if (state.status === 'expired')  return <ExpiredShare token={token}/>;
   if (state.status === 'error')    return <CenteredMessage title="Fehler" desc={state.message}/>;
 
   if (state.status === 'password') {

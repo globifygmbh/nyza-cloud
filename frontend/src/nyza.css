@@ -398,8 +398,7 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   .nyza-dup-btns > * { flex: 1; }
 }
 /* Breadcrumbs scroll sideways when squeezed, without a visible scrollbar */
-.nyza-crumbs { scrollbar-width: none; flex-shrink: 1; }
-.nyza-crumbs-single { flex-shrink: 0; } /* a single title stays whole; the search gives way first */
+.nyza-crumbs { scrollbar-width: none; flex-shrink: 0; max-width: 45%; } /* the search field gives way first; only a long path gets cut (with the fade) */
 .nyza-crumbs::-webkit-scrollbar { display: none; }
 .nyza-crumbs-cut { -webkit-mask-image: linear-gradient(to right, transparent, #000 18px); mask-image: linear-gradient(to right, transparent, #000 18px); }
 

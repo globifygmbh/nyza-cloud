@@ -37,6 +37,19 @@ final class Notify
         return (string)($q->fetchColumn() ?: 'Freigabe');
     }
 
+    /** Right away (not bundled): a client asks to extend an expired link. */
+    public static function extendRequest(array $share, string $name, string $msg): bool
+    {
+        $o = self::owner((int)$share['user_id']);
+        if (!$o) return false;
+        $title = self::shareTitle($share);
+        $subject = $name . ' möchte „' . $title . '“ wieder öffnen';
+        $intro = 'Der Link ist abgelaufen. ' . $name . ' bittet um eine Verlängerung.';
+        $html = Mailer::html(['brand' => Brand::mailBrand((int)$o['id']), 'title' => $subject, 'intro' => $intro,
+            'message' => $msg !== '' ? ['from' => $name, 'text' => $msg] : null, 'cta_label' => 'In der Cloud verlängern', 'cta_url' => self::appLink('/')]);
+        return Mailer::send($o['email'], $subject, $intro . ($msg !== '' ? "\n\n„" . $msg . '“' : ''), null, null, $html);
+    }
+
     private static function appLink(string $path): ?string
     {
         $base = Mailer::kv('app_url');

@@ -62,6 +62,16 @@ final class NotificationRoutes
             ];
         }
 
+        $s = $pdo->prepare("SELECT e.share_id, e.file_name, e.created_at, COALESCE(fo.name, fi.name) AS name FROM share_events e JOIN share_links l ON l.id = e.share_id AND l.user_id = ? "
+            . "LEFT JOIN folders fo ON fo.id = l.folder_id LEFT JOIN files fi ON fi.id = l.file_id WHERE e.type = 'extend_req' AND e.created_at >= ? AND (l.expires_at IS NOT NULL AND l.expires_at < NOW())");
+        $s->execute([$uid, date('Y-m-d', strtotime($today . ' -30 days'))]);
+        foreach ($s->fetchAll() as $r) { // only while the link is still expired: once extended, the request is done
+            $items[] = [
+                'kind' => 'extend', 'at' => (string)$r['created_at'], 'link' => ['type' => 'share', 'id' => (int)$r['share_id']],
+                'title' => ($r['file_name'] ?: 'Jemand') . ' bittet, „' . ($r['name'] ?? 'Link') . '“ zu verlängern',
+            ];
+        }
+
         $s = $pdo->prepare(
             "SELECT d.id, d.number, d.doc_date, d.company_id, d.gross, c.name AS client FROM documents d LEFT JOIN contacts c ON c.id = d.contact_id "
             . "WHERE d.user_id = ? AND d.type = 'invoice' AND d.status <> 'draft' AND d.paid_at IS NULL AND d.doc_date IS NOT NULL"

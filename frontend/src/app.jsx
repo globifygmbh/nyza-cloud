@@ -2060,7 +2060,11 @@ function NotificationBell() {
     setOpen(false);
     window.dispatchEvent(new CustomEvent('nyza-go', { detail: it.link.type === 'invoice' ? { name: 'app-accounting', doc: it.link.id } : { name: 'links' } }));
   };
-  const look = { open: [Ic.eye, 'var(--accent)'], download: [Ic.download, 'var(--accent)'], due: [Ic.clock, '#eab308'], overdue: [Ic.clock, '#ef4444'] };
+  const look = { open: [Ic.eye, 'var(--accent)'], download: [Ic.download, 'var(--accent)'], due: [Ic.clock, '#eab308'], overdue: [Ic.clock, '#ef4444'], extend: [Ic.clock, 'var(--accent)'] };
+  const extend = async (it) => { // one click: 14 more days from today
+    const d = new Date(Date.now() + 14 * 86400000);
+    try { await API.updateShare(it.link.id, { expires_at: d.toISOString().slice(0, 10) + ' 23:59:59' }); toast('Link bis ' + d.toLocaleDateString('de-AT') + ' verlängert', 'success'); load(); } catch (e) { toast(e.message, 'error'); }
+  };
   return (
     <div className="nyza-bell" style={{ position: 'relative', flexShrink: 0 }}>
       <IconBtn size={36} title="Mitteilungen" aria-expanded={open} onClick={toggle} style={{ borderRadius: 999, position: 'relative' }}>
@@ -2083,6 +2087,7 @@ function NotificationBell() {
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: 'block', fontSize: 13.5, fontWeight: it.unread ? 600 : 450 }}>{it.title}</span>
                   <span style={{ display: 'block', fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>{it.detail || timeAgo(it.at.replace(' ', 'T'))}</span>
+                  {it.kind === 'extend' && <span role="button" tabIndex={0} onKeyDown={pressKey} onClick={(e) => { e.stopPropagation(); extend(it); }} style={{ display: 'inline-block', marginTop: 6, padding: '4px 10px', borderRadius: 999, background: 'var(--accent-grad)', color: '#fff', fontSize: 12, fontWeight: 600 }}>+14 Tage verlängern</span>}
                 </span>
                 {it.unread && <span aria-label="neu" style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--accent)', marginTop: 6, flexShrink: 0 }}/>}
               </button>
@@ -6024,7 +6029,7 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
     setHistId(id); setHistData(null);
     try { setHistData(await API.shareEvents(id)); } catch (e) { toast(e.message, 'error'); setHistData({ events: [] }); }
   };
-  const evLabel = (e) => e.type === 'download' ? 'Heruntergeladen: ' + (e.file_name || 'Datei') : e.type === 'zip' ? 'Alles als ZIP heruntergeladen' : e.type === 'selection' ? 'Auswahl abgeschickt: ' + (e.file_name || '') : 'Link geöffnet';
+  const evLabel = (e) => e.type === 'download' ? 'Heruntergeladen: ' + (e.file_name || 'Datei') : e.type === 'zip' ? 'Alles als ZIP heruntergeladen' : e.type === 'selection' ? 'Auswahl abgeschickt: ' + (e.file_name || '') : e.type === 'extend_req' ? 'Verlängerung angefragt von ' + (e.file_name || 'Gast') : 'Link geöffnet';
   const [picksId, setPicksId] = useState(null);
 
   const del = async (id) => { if (!await confirmDialog({ title: 'Share-Link löschen?', message: 'Der Link wird sofort ungültig — niemand kann ihn mehr öffnen.', confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteShare(id); toast('Gelöscht', 'success'); load(); afterChange && afterChange(); } catch (e) { toast(e.message, 'error'); } };

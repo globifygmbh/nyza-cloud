@@ -278,6 +278,7 @@ export const API = {
   delFileComment:  (id, cid) => request('/api/files/' + id + '/comments/' + cid, { method: 'DELETE' }),
   mentionable:     () => request('/api/mentionable'),
   shareComments:   (token, fileId, password) => request('/api/s/' + token + '/file/' + fileId + '/comments' + (password ? '?p=' + encodeURIComponent(password) : ''), { skipAuth: true }),
+  shareExtendRequest: (token, body) => request('/api/s/' + token + '/extend-request', { method: 'POST', body, skipAuth: true }),
   addShareComment: (token, fileId, body) => request('/api/s/' + token + '/file/' + fileId + '/comments', { method: 'POST', body, skipAuth: true }),
   zip: (body) => fetch(url('/api/files/zip'), {
     method: 'POST',

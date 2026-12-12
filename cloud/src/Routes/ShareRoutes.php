@@ -40,6 +40,7 @@ final class ShareRoutes
         $app->get('/api/s/{token}/file/{id}/thumb', [self::class, 'fileThumb']);
         $app->get('/api/s/{token}/file/{id}/comments',  [self::class, 'fileComments']);
         $app->post('/api/s/{token}/file/{id}/comments', [self::class, 'addFileComment']);
+        $app->post('/api/s/{token}/extend-request', [self::class, 'extendRequest']);
         $app->post('/api/s/{token}/file/{id}/label', [self::class, 'setFileLabel']);
         $app->get('/api/s/{token}/selection', [self::class, 'getSelection']);
         $app->put('/api/s/{token}/selection', [self::class, 'putSelection']);
@@ -116,6 +117,25 @@ final class ShareRoutes
         Database::pdo()->prepare('UPDATE files SET label = ? WHERE id = ?')
             ->execute([$label, (int)$args['id']]);
         return Json::ok($res, ['ok' => true, 'label' => $label]);
+    }
+
+    /** The page of an expired link: the client asks the owner for more time. */
+    public static function extendRequest(Request $req, Response $res, array $args): Response
+    {
+        if (!\Nyza\RateLimiter::allowReq($req, 'extend_req', 3, 3600, $args['token'])) {
+            return Json::err($res, 'Anfrage schon geschickt — bitte etwas warten', 429, 'rate_limited');
+        }
+        $share = self::loadByToken($args['token']);
+        if (!$share) return Json::err($res, 'Not found', 404);
+        if (!$share['expires_at'] || strtotime($share['expires_at']) >= time()) return Json::err($res, 'Der Link ist noch gültig', 409, 'not_expired');
+        $b = (array)$req->getParsedBody();
+        $name = mb_substr(trim((string)($b['name'] ?? '')), 0, 120);
+        $msg = mb_substr(trim((string)($b['message'] ?? '')), 0, 500);
+        if ($name === '') return Json::err($res, 'Bitte deinen Namen angeben', 422);
+        Database::pdo()->prepare("INSERT INTO share_events (share_id, type, file_name, ip, user_agent) VALUES (?, 'extend_req', ?, ?, ?)")
+            ->execute([(int)$share['id'], $name, mb_substr((string)($req->getServerParams()['REMOTE_ADDR'] ?? ''), 0, 64), mb_substr($req->getHeaderLine('User-Agent'), 0, 255)]);
+        try { \Nyza\Notify::extendRequest($share, $name, $msg); } catch (\Throwable $e) {}
+        return Json::ok($res, ['ok' => true]);
     }
 
     public static function addFileComment(Request $req, Response $res, array $args): Response
