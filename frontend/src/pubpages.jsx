@@ -133,9 +133,9 @@ function PickSubmitDialog({ count, initial, onSubmit, onClose }) {
         <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 600, margin: 0 }}>Auswahl abschicken</h2>
         <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: '6px 0 18px' }}>{count} {count === 1 ? 'Datei' : 'Dateien'} ausgewählt. Du kannst danach noch ändern und erneut abschicken.</p>
         <form onSubmit={go} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Dein Name *" style={fld}/>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-Mail (optional)" style={fld}/>
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Notiz (optional), z. B. „Bild 3 bitte heller“" style={{ ...fld, height: 90, padding: '10px 14px', resize: 'vertical' }}/>
+          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} aria-label="Dein Name *" placeholder="Dein Name *" style={fld}/>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-Mail (optional)" placeholder="E-Mail (optional)" style={fld}/>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} aria-label="Notiz (optional), z. B. „Bild 3 bitte heller“" placeholder="Notiz (optional), z. B. „Bild 3 bitte heller“" style={{ ...fld, height: 90, padding: '10px 14px', resize: 'vertical' }}/>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
             <Btn variant="ghost" type="button" onClick={onClose}>Abbrechen</Btn>
             <Btn variant="primary" type="submit" disabled={busy || !name.trim()} icon={busy ? Ic.loader(14) : Ic.check(14)}>Abschicken</Btn>
@@ -310,7 +310,7 @@ export function PublicSharePage({ token }) {
           <p style={{ fontSize: 13, color: 'var(--fg-3)', textAlign: 'center', marginTop: 8 }}>Diese Dateien sind passwortgeschützt.</p>
           <form onSubmit={(e) => { e.preventDefault(); setPwBusy(true); setPassword(pwInput); load(pwInput); setPwBusy(false); }}
             style={{ marginTop: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Passwort"
+            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Passwort" placeholder="Passwort"
               style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
             <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput || pwBusy}>Entsperren</Btn>
           </form>
@@ -770,7 +770,7 @@ export function PublicUploadPage({ token }) {
           <p style={{ fontSize: 13, color: 'var(--fg-3)', textAlign: 'center', marginTop: 8 }}>Bitte Passwort eingeben, um Dateien hochzuladen.</p>
           <form onSubmit={(e) => { e.preventDefault(); checkPassword(); }}
             style={{ marginTop: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Passwort"
+            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Passwort" placeholder="Passwort"
               style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
             <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput}>Entsperren</Btn>
           </form>
@@ -873,7 +873,7 @@ export function PublicUploadPage({ token }) {
         </div>
 
         {link.requires_uploader_name && (
-          <input value={uploaderName} onChange={(e) => setUploaderName(e.target.value)} placeholder="Dein Name"
+          <input value={uploaderName} onChange={(e) => setUploaderName(e.target.value)} aria-label="Dein Name" placeholder="Dein Name"
             style={{ width: '100%', maxWidth: 720, height: 48, padding: '0 16px', marginBottom: 16,
               borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
         )}
@@ -1062,7 +1062,7 @@ export function PublicSignPage({ token }) {
           <div style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Vollständiger Name</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Vor- und Nachname"
+              <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Vor- und Nachname" placeholder="Vor- und Nachname"
                 style={{ height: 42, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
             </label>
             <div>
@@ -1312,7 +1312,7 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
         <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Upload-Passwort erforderlich</div>
         <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginBottom: 14 }}>Zum Hochladen bzw. Ordner erstellen brauchst du das Upload-Passwort.</div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Upload-Passwort"
+          <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Upload-Passwort" placeholder="Upload-Passwort"
             onKeyDown={(e) => e.key === 'Enter' && submitPwPrompt()}
             style={{ flex: 1, height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)' }}/>
           <Btn variant="primary" size="md" disabled={pwBusy || !pwInput} onClick={submitPwPrompt}>Weiter</Btn>
@@ -1362,7 +1362,7 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
 
       {creatingFolder && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-          <input autoFocus value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} placeholder="Ordnername"
+          <input autoFocus value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} aria-label="Ordnername" placeholder="Ordnername"
             onKeyDown={(e) => e.key === 'Enter' && doCreateFolder()}
             style={{ flex: 1, maxWidth: 280, height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)' }}/>
           <Btn variant="primary" size="sm" disabled={creatingBusy || !newFolderName.trim()} onClick={doCreateFolder}>Erstellen</Btn>
@@ -1464,7 +1464,7 @@ export function PublicPortalPage({ token }) {
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, margin: 0 }}>Kundenportal</h1>
           <p style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: 8 }}>Bitte Passwort eingeben.</p>
           <form onSubmit={(e) => { e.preventDefault(); load(pwInput); }} style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} placeholder="Passwort" style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', textAlign: 'center' }}/>
+            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Passwort" placeholder="Passwort" style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', textAlign: 'center' }}/>
             <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput}>Öffnen</Btn>
           </form>
         </Glass>

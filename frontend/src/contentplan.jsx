@@ -442,7 +442,7 @@ function ItemEditor({ item, date, clientId, clientName, siblings, onClose, onSav
                 <select value={it.status} onChange={(e) => set('status', e.target.value)} style={{ ...fld, cursor: 'pointer' }}>{Object.entries(CP_STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
               </label>
             </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Titel / Thema</span><input value={it.title} autoFocus={isNew} onChange={(e) => set('title', e.target.value)} placeholder="z. B. Gewinnspiel Sommer" style={fld}/></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Titel / Thema</span><input value={it.title} autoFocus={isNew} onChange={(e) => set('title', e.target.value)} aria-label="z. B. Gewinnspiel Sommer" placeholder="z. B. Gewinnspiel Sommer" style={fld}/></label>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <span style={lbl}>Format <span style={{ color: 'var(--fg-4)', fontWeight: 400 }}>— mehrere möglich, z. B. Beitrag + Story</span></span>
@@ -463,14 +463,14 @@ function ItemEditor({ item, date, clientId, clientName, siblings, onClose, onSav
             )}
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Idee / Briefing <span style={{ color: 'var(--fg-4)', fontWeight: 400 }}>— was soll gezeigt werden?</span></span>
-              <textarea value={it.idea || ''} onChange={(e) => set('idea', e.target.value)} rows={3} placeholder="Konzept, Bildidee, Ablauf…" style={area}/></label>
+              <textarea value={it.idea || ''} onChange={(e) => set('idea', e.target.value)} rows={3} aria-label="Konzept, Bildidee, Ablauf" placeholder="Konzept, Bildidee, Ablauf…" style={area}/></label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <Drop kind="idea" inputRef={ideaRef} label="Idee-Material" hint="Referenzen, Skizzen, Moodbilder"/>
               <MediaStrip media={ideaMedia} mediaUrl={(id) => API.cpMediaUrl(id)} onOpen={setViewing} onDelete={delMedia} compact/>
             </div>
 
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Text / Caption <span style={{ color: 'var(--fg-4)', fontWeight: 400 }}>— so wie er gepostet wird, inkl. Hashtags</span></span>
-              <textarea value={it.caption || ''} onChange={(e) => set('caption', e.target.value)} rows={4} placeholder="Caption…" style={area}/></label>
+              <textarea value={it.caption || ''} onChange={(e) => set('caption', e.target.value)} rows={4} aria-label="Caption" placeholder="Caption…" style={area}/></label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <Drop kind="result" inputRef={resultRef} label="Fertiges Ergebnis" hint="Bild / Video, das der Kunde freigibt"/>
               <MediaStrip media={resultMedia} mediaUrl={(id) => API.cpMediaUrl(id)} onOpen={setViewing} onDelete={delMedia}/>
@@ -543,7 +543,7 @@ function ShareModal({ client, year, month, onClose }) {
               <Btn variant="glass" size="md" icon={Ic.eye(14)} onClick={() => window.open(link, '_blank', 'noopener')}>Öffnen</Btn>
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Begrüßung (optional)</span>
-              <textarea value={intro} onChange={(e) => setIntro(e.target.value)} rows={2} placeholder="Hallo! Hier ist der Contentplan für …" style={area}/></label>
+              <textarea value={intro} onChange={(e) => setIntro(e.target.value)} rows={2} aria-label="Hallo! Hier ist der Contentplan für" placeholder="Hallo! Hier ist der Contentplan für …" style={area}/></label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Passwort {share.has_password ? <span style={{ color: '#22c55e', fontWeight: 400 }}>— gesetzt</span> : <span style={{ color: 'var(--fg-4)', fontWeight: 400 }}>— keins</span>}</span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input type="text" value={pw} onChange={(e) => setPw(e.target.value)} placeholder={share.has_password ? 'Neues Passwort…' : 'Optional'} style={fld}/>
@@ -579,8 +579,8 @@ function ClientModal({ client, onSave, onClose }) {
           <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="z. B. Spacehub" onKeyDown={(e) => e.key === 'Enter' && submit()} style={fld}/></label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Notiz (intern)</span><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Ansprechperson, Tonalität, Besonderheiten…" style={area}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="z. B. Spacehub" placeholder="z. B. Spacehub" onKeyDown={(e) => e.key === 'Enter' && submit()} style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Notiz (intern)</span><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Ansprechperson, Tonalität, Besonderheiten" placeholder="Ansprechperson, Tonalität, Besonderheiten…" style={area}/></label>
         </div>
         <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
@@ -819,7 +819,7 @@ function PublicItemModal({ token, pw, item, clientName, onClose, onUpdated }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <textarea value={comment} autoFocus onChange={(e) => setComment(e.target.value)} rows={3} placeholder={decision === 'rejected' ? 'Warum passt es nicht?' : 'Was soll geändert werden?'} style={area}/>
                   <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Dein Name (optional)" style={{ ...fld, maxWidth: 220 }}/>
+                    <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Dein Name (optional)" placeholder="Dein Name (optional)" style={{ ...fld, maxWidth: 220 }}/>
                     <span style={{ flex: 1 }}/>
                     <Btn variant="ghost" size="sm" onClick={() => { setDecision(null); setComment(''); }}>Abbrechen</Btn>
                     {decision && <Btn variant="primary" size="sm" disabled={busy} icon={busy ? Ic.loader(13) : Ic.check(13)} onClick={() => send(decision)}>{decision === 'rejected' ? 'Ablehnen' : 'Zur Überarbeitung senden'}</Btn>}
@@ -877,7 +877,7 @@ export function PublicContentPlanPage({ token }) {
           <div style={{ marginBottom: 14 }}><BrandMark size={16}/></div>
           <div style={{ fontSize: 16, fontWeight: 600, marginBottom: 4 }}>Contentplan geschützt</div>
           <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginBottom: 14 }}>Bitte das Passwort eingeben, das du erhalten hast.</div>
-          <input type="password" value={pwInput} autoFocus onChange={(e) => setPwInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && unlock()} placeholder="Passwort" style={{ ...fld, marginBottom: 10 }}/>
+          <input type="password" value={pwInput} autoFocus onChange={(e) => setPwInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && unlock()} aria-label="Passwort" placeholder="Passwort" style={{ ...fld, marginBottom: 10 }}/>
           <Btn variant="primary" full onClick={unlock}>Öffnen</Btn>
         </Glass>
       </div>

@@ -125,6 +125,26 @@ function Root() {
 
 createRoot(document.getElementById('root')).render(<Root/>);
 
+// Homescreen apps (iOS especially) resume from memory instead of restarting, so
+// an old bundle can keep running for days against an updated server. Whenever
+// the app comes back to the foreground, compare our bundle with the one the
+// server now serves and reload once if it changed. Not while a dialog is open
+// (unsaved input) — then the next return to the app catches it.
+const myBundle = ([...document.scripts].map((s) => s.src).find((s) => /\/app-[\w-]+\.js/.test(s)) || '').split('/').pop();
+let updChecking = false;
+async function checkForUpdate() {
+  if (!myBundle || updChecking || document.querySelector('.nyza-modal-backdrop')) return;
+  updChecking = true;
+  try {
+    const html = await (await fetch((BASE || '') + '/', { cache: 'no-store', credentials: 'same-origin' })).text();
+    const live = (html.match(/app-[\w-]+\.js/) || [])[0];
+    if (live && live !== myBundle) location.reload();
+  } catch {} finally { updChecking = false; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate(); });
+setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 10 * 60 * 1000);
+
 // PWA: register the service worker (served by PHP at <base>/sw.js with the
 // right Service-Worker-Allowed scope so it controls the whole app).
 if ('serviceWorker' in navigator) {

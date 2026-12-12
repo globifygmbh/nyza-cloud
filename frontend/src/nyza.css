@@ -253,8 +253,6 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   .nyza-modal-backdrop { padding: 10px !important; }
   .nyza-modal-backdrop > * { max-height: calc(100dvh - 20px) !important; }
 
-  /* Stats: 4 cols → 2 */
-  .nyza-stat-grid { grid-template-columns: 1fr 1fr !important; }
 
   /* Hero: stack title + actions, let buttons wrap (no cut-off "Hochladen") */
   .nyza-hero { flex-direction: column; align-items: stretch !important; gap: 14px !important; }
@@ -264,7 +262,7 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 
   /* Folders: exactly 2 per row, shorter cards */
   .nyza-folder-grid { grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
-  .nyza-folder-head { height: 92px !important; }
+  .nyza-folder-head { height: 68px !important; }
 
   /* File tiles a touch smaller */
   .file-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; }
@@ -341,3 +339,11 @@ html {
    menu list gives way and scrolls; upload button, search and profile keep their height. */
 .nyza-sidebar > * { flex-shrink: 0; }
 .nyza-sidebar > .nyza-sidebar-nav { flex-shrink: 1; min-height: 0; overflow-y: auto; padding-left: 14px; margin-left: -14px; } /* room for the active marker, which sits 14px left of the items and would be clipped */
+
+/* Keyboard focus for role=button/link elements; several set outline:none inline for their selected state. */
+[role="button"]:focus-visible, [role="link"]:focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 2px; }
+
+/* Respect "reduce motion" everywhere (dialogs, menus, cards) with one rule instead of per animation. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

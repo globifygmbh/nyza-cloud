@@ -96,11 +96,11 @@ function ListModal({ list, onSave, onClose }) {
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span>
-            <input value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="z. B. Einkauf Büro" onKeyDown={(e) => e.key === 'Enter' && submit()} style={fld}/>
+            <input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="z. B. Einkauf Büro" placeholder="z. B. Einkauf Büro" onKeyDown={(e) => e.key === 'Enter' && submit()} style={fld}/>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz (optional)</span>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Wofür ist die Liste?" style={{ ...fld, height: 'auto', padding: '9px 12px', resize: 'vertical' }}/>
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Wofür ist die Liste?" placeholder="Wofür ist die Liste?" style={{ ...fld, height: 'auto', padding: '9px 12px', resize: 'vertical' }}/>
           </label>
         </div>
         <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -277,7 +277,7 @@ export function ListsApp({ onBack }) {
                 <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
                   <input ref={addRef} value={draft} onChange={(e) => setDraft(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
-                    placeholder="Eintrag hinzufügen — Enter zum Speichern" style={fld}/>
+                    aria-label="Eintrag hinzufügen — Enter zum Speichern" placeholder="Eintrag hinzufügen — Enter zum Speichern" style={fld}/>
                   <Btn variant="primary" size="md" icon={Ic.plus(14)} disabled={!draft.trim()} onClick={add}>Hinzu</Btn>
                 </div>
 

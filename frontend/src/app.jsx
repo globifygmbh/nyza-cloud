@@ -34,6 +34,20 @@ const CodeEditor = lazyReload(() => import('./editor.jsx'));
 export const PdfViewer = lazyReload(() => import('./pdfviewer.jsx'));
 
 // Track viewport for mobile-responsive chrome.
+// Enter/Space on a role="button" element that can't be a real <button> (it holds other buttons, e.g. the ⋯ menu).
+function pressKey(e) {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); }
+}
+
+// A failed list load used to look exactly like "nothing here yet". Say it failed;
+// 401/403 stay quiet (feature not granted to this account is not an error to show).
+function loadFail(set) {
+  return (e) => {
+    if (e?.status !== 401 && e?.status !== 403) toast('Konnte nicht geladen werden' + (e?.message ? ': ' + e.message : '') + ' — bitte neu laden', 'error');
+    set([]);
+  };
+}
+
 function useIsMobile() {
   const [m, setM] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 760);
   useEffect(() => {
@@ -604,12 +618,12 @@ function CommentsPanel({ file, cfg, onClose }) {
       </div>
       <form onSubmit={send} style={{ padding: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 }}>
         {cfg.askName && (
-          <input value={name} onChange={(e) => setNamePersist(e.target.value)} placeholder="Dein Name"
+          <input value={name} onChange={(e) => setNamePersist(e.target.value)} aria-label="Dein Name" placeholder="Dein Name"
             style={{ height: 36, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)' }}/>
         )}
         {canMention
           ? <MentionTextarea value={body} onChange={setBody} users={users} placeholder="Kommentar… @ erwähnt Mitglieder"/>
-          : <textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Kommentar schreiben…" rows={2}
+          : <textarea value={body} onChange={(e) => setBody(e.target.value)} aria-label="Kommentar schreiben" placeholder="Kommentar schreiben…" rows={2}
               style={{ padding: '10px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', resize: 'vertical', fontFamily: 'inherit' }}/>}
         <Btn variant="primary" size="sm" full type="submit" disabled={busy || !body.trim()} icon={busy ? Ic.loader(13) : Ic.comment(13)}>Senden</Btn>
       </form>
@@ -697,10 +711,10 @@ export function AuthScreen({ onAuth }) {
             <p style={{ fontSize: 13, color: 'var(--fg-3)', textAlign: 'center', marginTop: 8 }}>{useRecovery ? 'Gib einen deiner Recovery-Codes ein.' : '6-stelliger Code aus deiner Authenticator-App.'}</p>
             <form onSubmit={submit2fa} style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 24 }}>
               {useRecovery
-                ? <input autoFocus value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXX-XXXX" autoCapitalize="characters"
+                ? <input autoFocus value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} aria-label="XXXX-XXXX" placeholder="XXXX-XXXX" autoCapitalize="characters"
                     style={{ height: 56, textAlign: 'center', letterSpacing: 4, fontSize: 20, fontFamily: 'var(--font-mono)', padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', color: 'var(--fg)' }}/>
                 : <input autoFocus inputMode="numeric" maxLength={6} value={code}
-                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="000000"
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} aria-label="000000" placeholder="000000"
                     style={{ height: 56, textAlign: 'center', letterSpacing: 8, fontSize: 24, fontFamily: 'var(--font-mono)', padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', color: 'var(--fg)' }}/>}
               <Btn variant="primary" size="lg" full type="submit" disabled={busy || (useRecovery ? code.trim().length < 6 : code.length !== 6)} icon={busy ? Ic.loader(16) : null}>
                 {busy ? 'Prüfe…' : 'Anmelden'}
@@ -727,7 +741,7 @@ function SecuritySection({ user, onChanged, onChangePassword }) {
   const [logins, setLogins] = useState(null);
   const [recoveryCodes, setRecoveryCodes] = useState(null);
 
-  useEffect(() => { API.loginHistory().then((d) => setLogins(d.logins || [])).catch(() => setLogins([])); }, []);
+  useEffect(() => { API.loginHistory().then((d) => setLogins(d.logins || [])).catch(loadFail(setLogins)); }, []);
 
   const startSetup = async () => {
     setBusy(true);
@@ -772,7 +786,7 @@ function SecuritySection({ user, onChanged, onChangePassword }) {
                 <code style={{ fontSize: 12, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '6px 8px', borderRadius: 6, display: 'block' }}>{setup.secret}</code>
               </div>
             </div>
-            <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="000000"
+            <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} aria-label="000000" placeholder="000000"
               style={{ ...inp, height: 48, textAlign: 'center', letterSpacing: 6, fontSize: 20, fontFamily: 'var(--font-mono)' }}/>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <Btn variant="ghost" onClick={() => { setSetup(null); setCode(''); }}>Abbrechen</Btn>
@@ -784,8 +798,8 @@ function SecuritySection({ user, onChanged, onChangePassword }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <p style={{ fontSize: 12.5, color: 'var(--fg-3)', margin: 0 }}>Zum Deaktivieren Passwort und aktuellen Code eingeben.</p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <input type="password" value={disablePw} onChange={(e) => setDisablePw(e.target.value)} placeholder="Aktuelles Passwort" style={{ ...inp, flex: '2 1 180px' }}/>
-              <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="Code" style={{ ...inp, flex: '1 1 100px', fontFamily: 'var(--font-mono)' }}/>
+              <input type="password" value={disablePw} onChange={(e) => setDisablePw(e.target.value)} aria-label="Aktuelles Passwort" placeholder="Aktuelles Passwort" style={{ ...inp, flex: '2 1 180px' }}/>
+              <input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} aria-label="Code" placeholder="Code" style={{ ...inp, flex: '1 1 100px', fontFamily: 'var(--font-mono)' }}/>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
               <Btn variant="glass" size="sm" disabled={busy} icon={Ic.rotate(13)} onClick={regenCodes}>Recovery-Codes neu</Btn>
@@ -938,9 +952,9 @@ function FolderTemplateSettings() {
         <div key={t.id} style={{ borderRadius: 'var(--r-sm)', border: '1px solid var(--border)', overflow: 'hidden' }}>
           {editId === t.id ? (
             <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <input value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Vorlagenname"
+              <input value={editName} onChange={(e) => setEditName(e.target.value)} aria-label="Vorlagenname" placeholder="Vorlagenname"
                 style={{ height: 36, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)' }}/>
-              <input value={editFolders} onChange={(e) => setEditFolders(e.target.value)} placeholder="Unterordner kommagetrennt: Planung, Assets, Deliverables"
+              <input value={editFolders} onChange={(e) => setEditFolders(e.target.value)} aria-label="Unterordner kommagetrennt: Planung, Assets, Deliverables" placeholder="Unterordner kommagetrennt: Planung, Assets, Deliverables"
                 style={{ height: 36, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)' }}/>
               <div style={{ display: 'flex', gap: 6 }}>
                 <Btn variant="primary" size="sm" onClick={save}>Speichern</Btn>
@@ -1231,7 +1245,9 @@ function StorageSection({ user, onSaved }) {
   const [quotaGb, setQuotaGb] = useState(Math.round((user.storage_quota || 200 * GB) / GB));
   const [used, setUsed] = useState(user.storage_used || 0);
   const [busy, setBusy] = useState(false);
+  const [stats, setStats] = useState(null);
   useEffect(() => { API.me().then((d) => { setUsed(d.user.storage_used || 0); setQuotaGb(Math.round((d.user.storage_quota || 200 * GB) / GB)); }).catch(() => {}); }, []);
+  useEffect(() => { API.stats().then(setStats).catch(() => {}); }, []);
   const pct = Math.min(100, Math.round((used / Math.max(1, quotaGb * GB)) * 100));
   const save = async () => {
     setBusy(true);
@@ -1250,6 +1266,7 @@ function StorageSection({ user, onSaved }) {
           <div style={{ width: pct + '%', height: '100%', background: 'var(--accent-grad)' }}/>
         </div>
       </SettingsCard>
+      {stats?.by_kind && stats.storage_used > 0 && <StorageBreakdown stats={stats}/>}
       <SettingsCard title="Kontingent" desc="Begrenzt nur die Anzeige. Der echte Platz ist die Festplatte des Servers.">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <input type="number" min={1} value={quotaGb} onChange={(e) => setQuotaGb(e.target.value)}
@@ -1362,7 +1379,7 @@ function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, on
       borderRight: '1px solid var(--border)', borderTop: 0, borderLeft: 0, borderBottom: 0,
       display: 'flex', flexDirection: 'column', flexShrink: 0, padding: '20px 14px',
     }}>
-      <div style={{ padding: '4px 10px 22px', cursor: 'pointer' }} onClick={() => onNavigate({ name: 'files' })}>
+      <div role="link" tabIndex={0} aria-label="Meine Dateien" onKeyDown={pressKey} style={{ padding: '4px 10px 22px', cursor: 'pointer' }} onClick={() => onNavigate({ name: 'files' })}>
         {user?.has_logo
           ? <img src={API.logoUrl(user.id, user.logo_v)} alt="Logo" style={{ maxHeight: 30, maxWidth: 160, objectFit: 'contain' }}/>
           : <NyzaWordmark size={16}/>}
@@ -1383,7 +1400,7 @@ function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, on
         {items.map((it) => {
           const isActive = it.id === active;
           return (
-            <div key={it.id} onClick={() => onNavigate({ name: it.id })} style={{
+            <div key={it.id} role="link" tabIndex={0} aria-current={isActive ? 'page' : undefined} onKeyDown={pressKey} onClick={() => onNavigate({ name: it.id })} style={{
               display: 'flex', alignItems: 'center', gap: 12, padding: '9px 12px',
               borderRadius: 'var(--r-sm)', cursor: 'pointer',
               background: isActive ? 'var(--surface-hi)' : 'transparent',
@@ -1569,7 +1586,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
           width: 280, color: 'var(--fg-3)',
         }}>
           <span>{Ic.search(15)}</span>
-          <input value={search || ''} onChange={(e) => onSearch(e.target.value)} placeholder="Suchen…" style={{
+          <input value={search || ''} onChange={(e) => onSearch(e.target.value)} aria-label="Suchen" placeholder="Suchen…" style={{
             flex: 1, border: 0, outline: 0, background: 'transparent', color: 'var(--fg)', fontSize: 13.5, fontFamily: 'inherit',
           }}/>
         </div>
@@ -1755,7 +1772,7 @@ function TagPickerModal({ title = 'Tags', tags, selectedIds, onToggle, onCreate,
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
           <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 8 }}>Neuen Tag anlegen</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} placeholder="Tag-Name"
+            <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && create()} aria-label="Tag-Name" placeholder="Tag-Name"
               style={{ flex: 1, height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)' }}/>
             <Btn variant="primary" size="md" disabled={busy || !name.trim()} onClick={create} icon={busy ? Ic.loader(14) : Ic.plus(14)}>Anlegen</Btn>
           </div>
@@ -1852,7 +1869,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
   const cc = t.c;
   const [dropOver, setDropOver] = useState(false);
   return (
-    <div data-folder-card onClick={selecting && onToggleSelect ? () => onToggleSelect(folder.id) : onClick} onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined} style={{
+    <div data-folder-card role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} onClick={selecting && onToggleSelect ? () => onToggleSelect(folder.id) : onClick} onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined} style={{
       borderRadius: 'var(--r-lg)', background: 'var(--surface)', position: 'relative',
       border: '1px solid ' + (dropOver ? 'var(--accent)' : 'var(--border)'),
       outline: selected ? '3px solid var(--accent)' : 'none', outlineOffset: -2,
@@ -1869,24 +1886,23 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
     } : undefined}
     onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
     onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
-      <div className="nyza-folder-head" style={{ height: 132, position: 'relative', overflow: 'hidden' }}>
+      <div className="nyza-folder-head" style={{ height: 84, position: 'relative', overflow: 'hidden' }}>
         <div style={{
           position: 'absolute', inset: 0,
           background: `linear-gradient(135deg, oklch(0.4 ${0.12 * cc} ${tones[0]} / 0.5), oklch(0.3 ${0.08 * cc} ${tones[1]} / 0.7))`,
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}>
           <div style={{
-            width: 64, height: 64, borderRadius: 'var(--r-md)',
+            width: 46, height: 46, borderRadius: 14,
             background: `linear-gradient(135deg, oklch(0.7 ${0.18 * cc} ${tones[0]}), oklch(0.55 ${0.2 * cc} ${tones[1]}))`,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             boxShadow: '0 1px 0 rgba(255,255,255,0.3) inset, 0 8px 24px -8px oklch(0.65 ' + (0.2 * cc) + ' ' + tones[0] + ' / 0.6)', color: '#fff',
-          }}>{folder.kind === 'gallery' ? Ic.fileImg(28) : Ic.folder(28)}</div>
+          }}>{folder.kind === 'gallery' ? Ic.fileImg(22) : Ic.folder(22)}</div>
         </div>
-        <div style={{
-          position: 'absolute', top: 10, right: 10, padding: '4px 8px', borderRadius: 999,
-          fontSize: 10, fontWeight: 600, letterSpacing: 0.4, background: 'rgba(0,0,0,0.5)', color: '#fff',
-          backdropFilter: 'blur(10px)', textTransform: 'uppercase',
-        }}>{folder.kind === 'gallery' ? '◇ Galerie' : '◇ Dateien'}</div>
+        {folder.kind === 'gallery' && <div style={{
+          position: 'absolute', top: 8, right: 8, padding: '3px 8px', borderRadius: 999,
+          fontSize: 10.5, fontWeight: 600, background: 'rgba(0,0,0,0.5)', color: '#fff', backdropFilter: 'blur(10px)',
+        }}>Galerie</div>}
         {!!folder.pinned && !selecting && (
           <div style={{ position: 'absolute', top: 10, left: 10, color: 'var(--accent)', background: 'rgba(0,0,0,0.45)', borderRadius: 999, width: 26, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(6px)' }}
             title="Angepinnt">{Ic.pin(13)}</div>
@@ -1921,7 +1937,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
           <div style={{ flex: 1, fontSize: 14, fontWeight: 540, lineHeight: 1.3, letterSpacing: -0.1 }}>{folder.name}</div>
           {onContext ? (
-            <span title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext(folder, { clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
+            <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext(folder, { clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
               style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.more(16)}</span>
           ) : (onShare || onDelete || onRename || onMove) && (
             <KebabMenu items={[
@@ -1932,12 +1948,10 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
             ]}/>
           )}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11.5, color: 'var(--fg-3)' }}>
-          <span>{folder.item_count || 0} Dateien</span>
-          <span style={{ width: 2, height: 2, borderRadius: 1, background: 'var(--fg-4)' }}/>
-          <span>{humanSize(folder.total_size || 0)}</span>
-          <span style={{ width: 2, height: 2, borderRadius: 1, background: 'var(--fg-4)' }}/>
-          <span>{timeAgo(folder.updated_at)}</span>
+        <div style={{ fontSize: 11.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {(folder.item_count || 0) === 1 ? '1 Datei' : (folder.item_count || 0) + ' Dateien'}
+          {folder.total_size > 0 && ' · ' + humanSize(folder.total_size)}
+          {' · ' + timeAgo(folder.updated_at)}
         </div>
       </div>
     </div>
@@ -1951,7 +1965,7 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
   const isNew = !!file.uploader_name;
   const starred = !!file.starred;
   return (
-    <div className="nyza-tile" style={{
+    <div className="nyza-tile" role="button" tabIndex={0} onKeyDown={pressKey} aria-label={file.name} style={{
       borderRadius: 'var(--r-md)', background: 'var(--surface)',
       border: '1px solid ' + (selected ? 'var(--accent)' : 'var(--border)'),
       overflow: 'hidden', cursor: 'pointer', position: 'relative',
@@ -2027,7 +2041,7 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ flex: 1, fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.name}</div>
           {onContext && (
-            <span className="file-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext({ clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
+            <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="file-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext({ clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
               style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.more(16)}</span>
           )}
         </div>
@@ -2184,7 +2198,7 @@ function StorageBreakdown({ stats }) {
 function SimpleFileView({ title, fetcher, refreshTick, onOpenFile, onToggleStar, emptyIcon, emptyTitle, emptyDesc }) {
   const [files, setFiles] = useState(null);
   const [selected, setSelected] = useState(new Set());
-  const load = useCallback(() => { fetcher().then((d) => setFiles(d.files || [])).catch(() => setFiles([])); }, [fetcher]);
+  const load = useCallback(() => { fetcher().then((d) => setFiles(d.files || [])).catch(loadFail(setFiles)); }, [fetcher]);
   useEffect(() => { load(); }, [refreshTick]);
   const toggleSelect = (id) => {
     if (id === '__all__') { setSelected((s) => s.size === (files?.length || 0) ? new Set() : new Set((files || []).map((f) => f.id))); return; }
@@ -2292,7 +2306,7 @@ function FileList({ files, selected, onOpen, onToggleSelect, onDragSelect, onSha
                 background: sel ? 'var(--accent-grad)' : 'transparent', color: '#fff',
               }}>{sel && Ic.check(11)}</span>
             </span>
-            <div onClick={(e) => activate(r, i, e)} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <div role="button" tabIndex={0} onKeyDown={pressKey} onClick={(e) => activate(r, i, e)} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <FileIcon kind={r.kind} size={15} tint={r.hue}/>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
               {r.uploader_name && <span style={{ fontSize: 10.5, color: 'var(--accent)', flexShrink: 0 }}>· {r.uploader_name}</span>}
@@ -2649,7 +2663,7 @@ export function UploadRow({ file, onCancel }) {
         {isUp && <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>{pct}%</div>}
         {!isDone && !isError && !isUp && !isCanceled && <span style={{ fontSize: 11, color: 'var(--fg-4)' }}>wartet</span>}
         {(isUp || (!isDone && !isError && !isCanceled)) && onCancel && (
-          <span title="Upload abbrechen" onClick={doCancel} style={{ cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex' }}>{Ic.close(14)}</span>
+          <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Upload abbrechen" title="Upload abbrechen" onClick={doCancel} style={{ cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex' }}>{Ic.close(14)}</span>
         )}
       </div>
     </div>
@@ -2679,7 +2693,7 @@ function InternalShareModal({ folder, file, onClose }) {
   const [shares, setShares] = useState(null);
   const [sel, setSel] = useState('');
   const opts = folder ? { folder_id: folder.id } : { file_id: file.id };
-  const load = () => API.internalShares(opts).then((d) => setShares(d.shares || [])).catch(() => setShares([]));
+  const load = () => API.internalShares(opts).then((d) => setShares(d.shares || [])).catch(loadFail(setShares));
   useEffect(() => { API.users().then((d) => setUsers(d.users || [])).catch(() => {}); load(); }, []);
   const add = async () => { if (!sel) return; try { await API.shareInternal({ ...opts, target_user_id: Number(sel) }); setSel(''); load(); } catch (e) { toast(e.message, 'error'); } };
   const rm = async (id) => { try { await API.unshareInternal(id); load(); } catch (e) { toast(e.message, 'error'); } };
@@ -2739,7 +2753,7 @@ function SharedWithMeView({ onOpenFolder, onOpenFile }) {
               {folders.length > 0 && <><SectionHeader title="Ordner" count={folders.length}/>
                 <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 820, marginBottom: 28 }}>
                   {folders.map((f) => (
-                    <div key={'f' + f.id} className="nyza-listrow" onClick={() => onOpenFolder(f)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                    <div key={'f' + f.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => onOpenFolder(f)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                       <span style={{ color: 'var(--accent)' }}>{Ic.folder(18)}</span>
                       <span style={{ flex: 1, fontSize: 14, fontWeight: 540 }}>{f.name}</span>
                       <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>von {f.owner_name || '—'}</span>
@@ -2749,7 +2763,7 @@ function SharedWithMeView({ onOpenFolder, onOpenFile }) {
               {files.length > 0 && <><SectionHeader title="Dateien" count={files.length}/>
                 <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 820 }}>
                   {files.map((f) => (
-                    <div key={'x' + f.id} className="nyza-listrow" onClick={() => onOpenFile(f, files)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                    <div key={'x' + f.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => onOpenFile(f, files)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                       <FileIcon kind={(f.mime_type || '').startsWith('image/') ? 'image' : (f.mime_type || '').startsWith('video/') ? 'video' : (f.mime_type === 'application/pdf') ? 'pdf' : 'doc'} size={16}/>
                       <span style={{ flex: 1, fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</span>
                       <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>{humanSize(f.size)} · von {f.owner_name || '—'}</span>
@@ -2853,7 +2867,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   ) : null;
   const selectionToggle = (folder && galleryMode) ? (<>
     <ShareToggleRow icon={Ic.heart} title="Kunde wählt aus" desc={selection ? (selMax ? 'Herz pro Bild, max. ' + selMax : 'Herz pro Bild, beliebig viele') : 'Kunde markiert Favoriten und schickt sie ab'} on={selection} onToggle={() => setSelection(!selection)}/>
-    {selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8, fontFamily: 'inherit' }}/>}
+    {selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} aria-label="Maximale Anzahl (leer = unbegrenzt)" placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8, fontFamily: 'inherit' }}/>}
   </>) : null;
   const url = created ? location.origin + (basePath || '') + '/s/' + created.token : '';
   const delShare = async () => {
@@ -2918,7 +2932,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
               {coverPicker}
               {selectionToggle}
               <ShareToggleRow icon={Ic.lock} title="Mit Passwort schützen" desc={withPassword ? 'Aktiv' : 'Kein Schutz'} on={withPassword} onToggle={() => setWithPassword(!withPassword)}/>
-              {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Passwort eingeben" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8 }}/>}
+              {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Passwort eingeben" placeholder="Passwort eingeben" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8 }}/>}
               <ShareToggleRow icon={Ic.clock} title="Ablaufdatum" desc={withExpiry ? expiresAt : 'Nie'} on={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}/>
               {withExpiry && (
                 <div style={{ marginTop: 8 }}>
@@ -2941,9 +2955,9 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
               <ShareToggleRow icon={Ic.users} title="Per E-Mail einladen" desc={withInvite ? 'Empfänger bekommen den Link' : 'Nur Link erstellen'} on={withInvite} onToggle={() => setWithInvite(!withInvite)}/>
               {withInvite && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                  <input value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="E-Mails, durch Komma getrennt"
+                  <input value={emails} onChange={(e) => setEmails(e.target.value)} aria-label="E-Mails, durch Komma getrennt" placeholder="E-Mails, durch Komma getrennt"
                     style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)' }}/>
-                  <textarea value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Nachricht (optional)"
+                  <textarea value={message} onChange={(e) => setMessage(e.target.value)} aria-label="Nachricht (optional)" placeholder="Nachricht (optional)"
                     style={{ width: '100%', minHeight: 56, padding: '10px 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg-2)', resize: 'vertical' }}/>
                 </div>
               )}
@@ -3057,7 +3071,7 @@ export function UploadLinkModal({ allFolders, defaultFolderId, onClose, onCreate
                 <input value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: '100%', height: 40, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
               </Field>
               <Field label="Beschreibung (optional)">
-                <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Hi! Bitte alle Rohdaten hier ablegen." style={{ width: '100%', minHeight: 64, padding: '12px 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg-2)', lineHeight: 1.5, resize: 'vertical' }}/>
+                <textarea value={description} onChange={(e) => setDescription(e.target.value)} aria-label="Hi! Bitte alle Rohdaten hier ablegen" placeholder="Hi! Bitte alle Rohdaten hier ablegen." style={{ width: '100%', minHeight: 64, padding: '12px 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg-2)', lineHeight: 1.5, resize: 'vertical' }}/>
               </Field>
               {allFolders && allFolders.length > 0 && (
                 <Field label="Zielordner" hint="Ordner, in den hochgeladene Dateien landen">
@@ -3086,7 +3100,7 @@ export function UploadLinkModal({ allFolders, defaultFolderId, onClose, onCreate
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <ConstraintBox icon={Ic.lock} title="Passwort" enabled={withPassword} onToggle={() => setWithPassword(!withPassword)}>
-                  {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" style={{ width: '100%', marginTop: 6, height: 32, padding: '0 10px', borderRadius: 'var(--r-xs)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 12, color: 'var(--fg)' }}/>}
+                  {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="••••••••" placeholder="••••••••" style={{ width: '100%', marginTop: 6, height: 32, padding: '0 10px', borderRadius: 'var(--r-xs)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 12, color: 'var(--fg)' }}/>}
                 </ConstraintBox>
                 <ConstraintBox icon={Ic.clock} title="Ablauf" enabled={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}>
                   {withExpiry && <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} style={{ width: '100%', marginTop: 6, height: 32, padding: '0 10px', borderRadius: 'var(--r-xs)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 12, color: 'var(--fg)', fontFamily: 'inherit' }}/>}
@@ -3222,7 +3236,7 @@ function FolderLockModal({ folder, mode, onClose, onDone }) {
         <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginBottom: 14 }}>{remove ? 'Aktuelles Passwort eingeben, um die Sperre zu entfernen.' : `„${folder.name}" verlangt künftig dieses Passwort, bevor der Inhalt sichtbar wird.`}</div>
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} placeholder={remove ? 'Passwort' : 'Neues Passwort'} style={fld}/>
-          {!remove && <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="Passwort wiederholen" style={fld}/>}
+          {!remove && <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} aria-label="Passwort wiederholen" placeholder="Passwort wiederholen" style={fld}/>}
           <Btn variant="primary" full type="submit" disabled={busy || !pw} icon={busy ? Ic.loader(15) : Ic.lock(15)}>{remove ? 'Entfernen' : 'Sperren'}</Btn>
         </form>
       </Glass>
@@ -3266,7 +3280,7 @@ export function MoveModal({ title = 'Verschieben nach', allFolders, excludeId, a
         <div style={{ padding: '0 20px 10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', height: 38, borderRadius: 'var(--r-sm)', border: '1px solid var(--border)', background: 'var(--surface-hi)', color: 'var(--fg-3)' }}>
             {Ic.search(15)}
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ordner suchen …"
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Ordner suchen" placeholder="Ordner suchen …"
               style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', color: 'var(--fg)', fontFamily: 'inherit', fontSize: 14 }}/>
             {q && <IconBtn size={24} onClick={() => setQ('')}>{Ic.close(12)}</IconBtn>}
           </div>
@@ -3487,7 +3501,7 @@ function NewFolderModal({ title = 'Neuer Ordner', onCreate, onCancel, onClose })
           </div>
           <input ref={inputRef} value={name} onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') onCancel(); }}
-            placeholder="Ordnername"
+            aria-label="Ordnername" placeholder="Ordnername"
             style={{ width: '100%', height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', marginBottom: 18 }}
             onFocus={(e) => { e.target.style.borderColor = 'var(--accent)'; }} onBlur={(e) => { e.target.style.borderColor = 'var(--border)'; }}
           />
@@ -3623,7 +3637,7 @@ function GlobalSearch({ onClose, onPickFile, onPickFolder, onGoto }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px', borderBottom: '1px solid var(--border)' }}>
           <span style={{ color: 'var(--fg-3)', display: 'flex' }}>{loading ? Ic.loader(18) : Ic.search(18)}</span>
           <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && onClose()}
-            placeholder="Dateien, Rechnungen, Ausgaben, Kontakte…"
+            aria-label="Dateien, Rechnungen, Ausgaben, Kontakte" placeholder="Dateien, Rechnungen, Ausgaben, Kontakte…"
             style={{ flex: 1, height: 32, border: 'none', outline: 'none', background: 'transparent', fontSize: 16, color: 'var(--fg)' }}/>
           <kbd style={{ fontSize: 11, color: 'var(--fg-3)', border: '1px solid var(--border)', borderRadius: 6, padding: '2px 6px' }}>Esc</kbd>
         </div>
@@ -4331,14 +4345,14 @@ function FilesView({
   const [zipBusy, setZipBusy] = useState(false);
 
   useEffect(() => {
-    API.recentFiles().then((d) => setRecent(d.files || [])).catch(() => setRecent([]));
+    API.recentFiles().then((d) => setRecent(d.files || [])).catch(loadFail(setRecent));
   }, [refreshTick]);
 
   // Folders other members shared with me — shown alongside my own so they
   // don't hide behind the separate "Mit mir geteilt" page.
   const [sharedFolders, setSharedFolders] = useState([]);
   useEffect(() => {
-    API.sharedWithMe().then((d) => setSharedFolders(d.folders || [])).catch(() => setSharedFolders([]));
+    API.sharedWithMe().then((d) => setSharedFolders(d.folders || [])).catch(loadFail(setSharedFolders));
   }, [refreshTick]);
 
   // Listen for preference changes from ProfileModal
@@ -4405,31 +4419,14 @@ function FilesView({
       <TopBar crumbs={['Meine Dateien']} view={view} onView={setView} search={search} onSearch={setSearch} sort={sort} onSort={setSort}
         selectMode={selectMode} onSelectMode={(v) => { setSelectMode(v); if (!v) { setSelected(new Set()); setSelectedFolders(new Set()); } }}/>
       <div data-scroll onContextMenu={bgCtx} style={{ flex: 1, overflow: 'auto', padding: '28px 32px 80px' }}>
-        <div className="nyza-hero-actions" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginBottom: 24 }}>
+        {/* Upload lives in the sidebar (desktop) and the + button (phone); the numbers are one quiet line, so files start right away. */}
+        <div className="nyza-hero-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 22 }}>
+          <div style={{ flex: '1 1 260px', fontSize: 12.5, color: 'var(--fg-3)', minWidth: 0 }}>
+            {stats ? <>{stats.files || 0} Dateien in {stats.folders || 0} Ordnern · {humanSize(stats.storage_used || 0)} belegt{stats.week_uploads ? ' · +' + stats.week_uploads + ' diese Woche' : ''}{(stats.shares || stats.upload_links) ? ' · ' + ((stats.shares || 0) + (stats.upload_links || 0)) + ' aktive Links' : ''}</> : null}
+          </div>
           <Btn variant="glass" size="md" icon={Ic.fileGen(15)} onClick={onNewText}>Notiz</Btn>
           <Btn variant="glass" size="md" icon={Ic.link(15)} onClick={onUploadLink}>Upload-Link</Btn>
-          <Btn variant="primary" size="md" icon={Ic.upload(15)} onClick={onUpload}>Hochladen</Btn>
         </div>
-
-        <div className="nyza-stat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 12, marginBottom: 32 }}>
-          {[
-            { label: 'Gespeichert', v: humanSize(stats?.storage_used || 0), sub: 'von ' + humanSize(stats?.quota || 0), accent: true },
-            { label: 'Dateien gesamt', v: stats?.files || 0, sub: 'in ' + (stats?.folders || 0) + ' Ordnern' },
-            { label: 'Aktive Links', v: stats?.upload_links || 0, sub: (stats?.shares || 0) + ' Share-Links' },
-            { label: 'Letzte 7 Tage', v: '+' + (stats?.week_uploads || 0), sub: 'Hochgeladen' },
-          ].map((s, i) => (
-            <div key={i} style={{ padding: '14px 18px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', position: 'relative', overflow: 'hidden' }}>
-              {s.accent && <div style={{ position: 'absolute', inset: 0, background: 'var(--accent-grad)', opacity: 0.08 }}/>}
-              <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 4, position: 'relative' }}>{s.label}</div>
-              <div style={{ fontSize: 22, fontFamily: 'var(--font-display)', fontWeight: 600, letterSpacing: -0.6, position: 'relative' }}>{s.v}</div>
-              <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 2, position: 'relative' }}>{s.sub}</div>
-            </div>
-          ))}
-        </div>
-
-        {!searching && stats?.by_kind && (stats.storage_used > 0) && (
-          <StorageBreakdown stats={stats}/>
-        )}
 
         {!searching && showRecentPref && recent.length > 0 && (
           <>
@@ -4461,7 +4458,7 @@ function FilesView({
             ) : (
               <>
                 {results.folders.length > 0 && (
-                  <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 14, marginBottom: 28 }}>
+                  <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 28 }}>
                     {sortFolders(results.folders, sort).map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)}
                       selecting={selecting} selected={selectedFolders.has(f.id)} onToggleSelect={toggleFolderSelect}/>)}
                   </div>
@@ -4479,7 +4476,7 @@ function FilesView({
             {foldersLoading ? (
               <SkeletonGrid count={4}/>
             ) : fFolders.length > 0 ? (
-              <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 14, marginBottom: 36 }}>
+              <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 36 }}>
                 {fFolders.map((f) => <FolderCard key={f.id} folder={f}
                   onClick={() => onOpenFolder(f)} onShare={() => onShareFolder(f)}
                   onRename={() => onRenameFolder(f)} onMove={() => onMoveFolder(f)}
@@ -4495,7 +4492,7 @@ function FilesView({
             {sharedFolders.length > 0 && (
               <>
                 <SectionHeader title="Mit mir geteilt" count={sharedFolders.length}/>
-                <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 14, marginBottom: 36 }}>
+                <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 36 }}>
                   {sharedFolders.map((f) => <FolderCard key={'s' + f.id} folder={f} sharedBy={f.owner_name || '—'}
                     onClick={() => onOpenFolder(f)}/>)}
                 </div>
@@ -4608,7 +4605,7 @@ function GalleryOwnerView({ files, onOpen, onLabel, onContext, selected, selectM
                   }}>{sel && Ic.check(13)}</div>
                 )}
                 {onContext && (
-                  <span className="gallery-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext(f, { clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
+                  <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="gallery-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext(f, { clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
                     style={{ position: 'absolute', top: 8, left: 8, width: 28, height: 28, borderRadius: 999, background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(8px)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.more(16)}</span>
                 )}
                 {!!f.pinned && (
@@ -4713,7 +4710,7 @@ function FolderView({
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 600, margin: 0 }}>Gesperrter Ordner</h2>
             <p style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: 8 }}>Bitte Ordner-Passwort eingeben.</p>
             <form onSubmit={(e) => { e.preventDefault(); submitPin(); }} style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} placeholder="Passwort"
+              <input type="password" autoFocus value={pin} onChange={(e) => setPin(e.target.value)} aria-label="Passwort" placeholder="Passwort"
                 style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', textAlign: 'center' }}/>
               <Btn variant="primary" size="lg" full type="submit" disabled={!pin} icon={Ic.lock(15)}>Entsperren</Btn>
               <Btn variant="ghost" size="sm" onClick={onBack}>Zurück</Btn>
@@ -4822,7 +4819,7 @@ function FolderView({
         <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>
         {creatingSubfolder && <NewFolderModal title="Neuer Unterordner" onCreate={async (n, k, t) => { try { await API.newFolder({ name: n, kind: k, tone: t, parent_id: folderId }); toast('Unterordner erstellt', 'success'); setCreatingSubfolder(false); load(); } catch (e) { toast(e.message, 'error'); } }} onCancel={() => setCreatingSubfolder(false)}/>}
         {subfolders.length > 0 && (
-          <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 14, marginBottom: 32 }}>
+          <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 32 }}>
             {subfolders.map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)} onDropFiles={onDropFiles} onContext={folderCtx}
               selecting={selectMode || selected.size > 0 || selectedFolders.size > 0} selected={selectedFolders.has(f.id)} onToggleSelect={toggleFolderSelect}/>)}
           </div>
@@ -4939,7 +4936,7 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
   const [editTarget, setEditTarget] = useState(null);
   const [histId, setHistId] = useState(null);
   const [histData, setHistData] = useState(null);
-  const load = useCallback(() => { API.shares().then((d) => setShares(d.shares || [])).catch(() => setShares([])); }, []);
+  const load = useCallback(() => { API.shares().then((d) => setShares(d.shares || [])).catch(loadFail(setShares)); }, []);
   useEffect(() => { load(); }, [load, refreshTick]);
   const toggleHist = async (id) => {
     if (histId === id) { setHistId(null); setHistData(null); return; }
@@ -5027,7 +5024,7 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
 // ───── Upload-Links view ───────────────────────────────────────────────────
 function LinksView({ refreshTick, basePath, onCreate, afterChange, embedded }) {
   const [links, setLinks] = useState(null);
-  const load = useCallback(() => { API.uploadLinks().then((d) => setLinks(d.upload_links || [])).catch(() => setLinks([])); }, []);
+  const load = useCallback(() => { API.uploadLinks().then((d) => setLinks(d.upload_links || [])).catch(loadFail(setLinks)); }, []);
   useEffect(() => { load(); }, [load, refreshTick]);
 
   const del = async (id) => { if (!await confirmDialog({ title: 'Upload-Link löschen?', message: 'Externe können über diesen Link dann keine Dateien mehr hochladen.', confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteUploadLink(id); toast('Gelöscht', 'success'); load(); afterChange && afterChange(); } catch (e) { toast(e.message, 'error'); } };
@@ -5232,7 +5229,7 @@ function AppsView({ user, onOpenApp }) {
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, maxWidth: 420, height: 42, padding: '0 14px', marginBottom: 26, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-3)' }}>
           {Ic.search(16)}
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="App suchen …" onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) onOpenApp(found[0].id); }}
+          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="App suchen" placeholder="App suchen …" onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) onOpenApp(found[0].id); }}
             style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', color: 'var(--fg)', fontFamily: 'inherit', fontSize: 14 }}/>
           {q && <IconBtn size={26} onClick={() => setQ('')}>{Ic.close(12)}</IconBtn>}
         </div>
@@ -5622,7 +5619,7 @@ function SnippetsApp({ onBack }) {
   const [editing, setEditing] = useState(null);
   const load = useCallback(() => {
     const params = {}; if (q.trim()) params.q = q.trim(); if (cat) params.category = cat;
-    API.snippets(params).then((d) => setItems(d.snippets || [])).catch(() => setItems([]));
+    API.snippets(params).then((d) => setItems(d.snippets || [])).catch(loadFail(setItems));
   }, [q, cat]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
 
@@ -5643,7 +5640,7 @@ function SnippetsApp({ onBack }) {
         <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 38, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', minWidth: 220 }}>
             <span style={{ color: 'var(--fg-3)' }}>{Ic.search(14)}</span>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Suchen…" style={{ flex: 1, border: 0, outline: 0, background: 'transparent', color: 'var(--fg)', fontSize: 13.5, fontFamily: 'inherit' }}/>
+            <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Suchen" placeholder="Suchen…" style={{ flex: 1, border: 0, outline: 0, background: 'transparent', color: 'var(--fg)', fontSize: 13.5, fontFamily: 'inherit' }}/>
           </div>
           {categories.length > 0 && (
             <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ height: 38, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg)', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer' }}>
@@ -5659,7 +5656,7 @@ function SnippetsApp({ onBack }) {
           : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 760 }}>
               {items.map((s) => (
-                <div key={s.id} className="nyza-listrow" onClick={() => setEditing(s)} style={{ display: 'flex', alignItems: 'flex-start', gap: 14, padding: '13px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                <div key={s.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setEditing(s)} style={{ display: 'flex', alignItems: 'flex-start', gap: 14, padding: '13px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{Ic.fileGen(15)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -5703,8 +5700,8 @@ function SnippetEditModal({ snippet, onSaved, onClose }) {
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <div style={{ display: 'flex', gap: 10 }}>
-            <label style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="z. B. Zahlungsbedingungen" style={fld}/></label>
-            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kategorie</span><input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="optional" style={fld}/></label>
+            <label style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="z. B. Zahlungsbedingungen" placeholder="z. B. Zahlungsbedingungen" style={fld}/></label>
+            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kategorie</span><input value={category} onChange={(e) => setCategory(e.target.value)} aria-label="optional" placeholder="optional" style={fld}/></label>
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Text</span>
             <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={8} style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
@@ -5730,7 +5727,7 @@ function SnippetPicker({ textareaRef, onInsert, fillFn }) {
 
   useEffect(() => {
     if (!open) return;
-    API.snippets().then((d) => setItems(d.snippets || [])).catch(() => setItems([]));
+    API.snippets().then((d) => setItems(d.snippets || [])).catch(loadFail(setItems));
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -5763,7 +5760,7 @@ function SnippetPicker({ textareaRef, onInsert, fillFn }) {
       {open && (
         <div style={{ position: 'absolute', top: '110%', right: 0, zIndex: 50, width: 320, maxHeight: 360, display: 'flex', flexDirection: 'column', borderRadius: 14, border: '1px solid var(--border-hi)', background: 'var(--surface-2)', boxShadow: '0 20px 44px -14px rgba(0,0,0,0.5)', overflow: 'hidden' }}>
           <div style={{ padding: 10, borderBottom: '1px solid var(--border)' }}>
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Textbaustein suchen…" style={{ width: '100%', height: 34, padding: '0 10px', borderRadius: 9, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit', boxSizing: 'border-box' }}/>
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="Textbaustein suchen" placeholder="Textbaustein suchen…" style={{ width: '100%', height: 34, padding: '0 10px', borderRadius: 9, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit', boxSizing: 'border-box' }}/>
           </div>
           <div style={{ overflowY: 'auto', flex: 1 }}>
             {items === null ? <div style={{ padding: 16, textAlign: 'center', color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>
@@ -5827,10 +5824,10 @@ function TasksApp({ onBack }) {
   useEffect(() => { API.users().then((d) => setUsers(d.users || [])).catch(() => {}); }, []);
   const load = useCallback(() => {
     const opts = filter === 'mine' ? { mine: 1 } : (filter !== 'all' ? { assignee: filter } : {});
-    API.tasks(opts).then((d) => setTasks(d.tasks || [])).catch(() => setTasks([]));
+    API.tasks(opts).then((d) => setTasks(d.tasks || [])).catch(loadFail(setTasks));
   }, [filter]);
   const loadArchive = useCallback(() => {
-    API.tasksArchived().then((d) => setArchived(d.tasks || [])).catch(() => setArchived([]));
+    API.tasksArchived().then((d) => setArchived(d.tasks || [])).catch(loadFail(setArchived));
   }, []);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (showArchive) loadArchive(); }, [showArchive, loadArchive]);
@@ -5900,7 +5897,7 @@ function TasksApp({ onBack }) {
             <IconBtn size={30} title="Löschen" onClick={(e) => { e.stopPropagation?.(); del(t); }}>{Ic.trash(14)}</IconBtn>
           </div>
         ) : (
-          <span className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+          <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
             { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => setEditing(t) },
             { label: 'Erledigt', icon: Ic.check(15), onClick: () => complete(t) },
             { separator: true },
@@ -5991,13 +5988,13 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span>
-            <input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} placeholder="Was ist zu tun?"
+            <input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="Was ist zu tun?" placeholder="Was ist zu tun?"
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) submit(); }}
               style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span>
-            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Details (optional)" rows={3}
+            <textarea value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Details (optional)" placeholder="Details (optional)" rows={3}
               style={{ padding: '10px 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', resize: 'vertical' }}/>
           </label>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -6051,7 +6048,7 @@ function ContactsApp({ onBack }) {
 
   const load = useCallback(() => {
     API.contacts({ customers: filter === 'customers', q: search.trim() || undefined })
-      .then((d) => setContacts(d.contacts || [])).catch(() => setContacts([]));
+      .then((d) => setContacts(d.contacts || [])).catch(loadFail(setContacts));
   }, [filter, search]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
 
@@ -6105,7 +6102,7 @@ function ContactsApp({ onBack }) {
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
             {contacts.map((c) => (
-              <div key={c.id} className="nyza-listrow" onClick={() => setEditing(c)}
+              <div key={c.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setEditing(c)}
                 style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                 <div style={{ width: 40, height: 40, borderRadius: c.kind === 'company' ? 'var(--r-sm)' : '50%', flexShrink: 0, background: c.is_customer ? 'var(--accent-grad)' : 'var(--surface-hi)', color: c.is_customer ? '#fff' : 'var(--fg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600, border: c.is_customer ? 'none' : '1px solid var(--border)' }}>
                   {c.kind === 'company' ? Ic.folder(18) : initials(c.name)}
@@ -6117,7 +6114,7 @@ function ContactsApp({ onBack }) {
                   </div>
                   {sub(c) && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub(c)}</div>}
                 </div>
-                <span className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
                   { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => setEditing(c) },
                   { label: c.is_customer ? 'Kundenstatus entfernen' : 'Als Kunde markieren', icon: Ic.star(15), onClick: () => toggleCustomer(c) },
                   { separator: true },
@@ -6306,7 +6303,7 @@ function ContactEditModal({ contact, onSave, onClose }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>USt-IdNr / UID</span>{input('vat_id', 'ATU…')}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span>
-            <textarea value={f.notes} onChange={(e) => set('notes', e.target.value)} rows={2} placeholder="Notiz (optional)"
+            <textarea value={f.notes} onChange={(e) => set('notes', e.target.value)} rows={2} aria-label="Notiz (optional)" placeholder="Notiz (optional)"
               style={{ padding: '10px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', resize: 'vertical' }}/>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
@@ -6364,19 +6361,19 @@ function ContentApp({ onBack }) {
     API.contentAccounts().then((d) => {
       setAccounts(d.accounts || []);
       if (!accountId && d.accounts?.[0]) setAccountId(String(d.accounts[0].id));
-    }).catch(() => setAccounts([]));
+    }).catch(loadFail(setAccounts));
   }, []);
 
   const loadIdeas = useCallback(() => {
     if (!accountId) { setIdeas([]); return; }
     const opts = {}; if (statusFilter) opts.status = statusFilter; if (catFilter) opts.category_id = catFilter; if (q.trim()) opts.q = q.trim();
-    API.contentIdeas(accountId, opts).then((d) => setIdeas(d.ideas || [])).catch(() => setIdeas([]));
+    API.contentIdeas(accountId, opts).then((d) => setIdeas(d.ideas || [])).catch(loadFail(setIdeas));
   }, [accountId, statusFilter, catFilter, q]);
   useEffect(() => { const t = setTimeout(loadIdeas, 150); return () => clearTimeout(t); }, [loadIdeas]);
   useEffect(() => {
     if (!accountId) return;
-    API.contentCategories(accountId).then((d) => setCategories(d.categories || [])).catch(() => setCategories([]));
-    API.contentHashtags(accountId).then((d) => setHashtags(d.hashtags || [])).catch(() => setHashtags([]));
+    API.contentCategories(accountId).then((d) => setCategories(d.categories || [])).catch(loadFail(setCategories));
+    API.contentHashtags(accountId).then((d) => setHashtags(d.hashtags || [])).catch(loadFail(setHashtags));
   }, [accountId]);
 
   const activeAccount = (accounts || []).find((a) => String(a.id) === String(accountId));
@@ -6612,7 +6609,7 @@ function ContentAccountModal({ onCreate, onClose }) {
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>Neuer Content-Account</h2>
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Arcade Room" onKeyDown={(e) => e.key === 'Enter' && submit()}
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label="z. B. Arcade Room" placeholder="z. B. Arcade Room" onKeyDown={(e) => e.key === 'Enter' && submit()}
           style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box', marginBottom: 12 }}/>
         <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', marginBottom: 18 }}>
           <input type="checkbox" checked={seed} onChange={(e) => setSeed(e.target.checked)} style={{ width: 16, height: 16, marginTop: 2, accentColor: 'var(--accent)', cursor: 'pointer' }}/>
@@ -6647,7 +6644,7 @@ function ContentCategoriesModal({ accountId, categories, onClose, onChanged }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '16px 24px', display: 'flex', gap: 8 }}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Neue Kategorie" onKeyDown={(e) => e.key === 'Enter' && add()}
+          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Neue Kategorie" placeholder="Neue Kategorie" onKeyDown={(e) => e.key === 'Enter' && add()}
             style={{ flex: 1, height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', fontFamily: 'inherit' }}/>
           <Btn variant="primary" size="sm" disabled={busy} onClick={add} icon={Ic.plus(13)}>Add</Btn>
         </div>
@@ -6681,7 +6678,7 @@ function ContentHashtagsModal({ accountId, hashtags, onClose, onChanged }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '16px 24px', display: 'flex', gap: 8 }}>
-          <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="z. B. arcaderoom" onKeyDown={(e) => e.key === 'Enter' && add()}
+          <input value={tag} onChange={(e) => setTag(e.target.value)} aria-label="z. B. arcaderoom" placeholder="z. B. arcaderoom" onKeyDown={(e) => e.key === 'Enter' && add()}
             style={{ flex: 1, height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', fontFamily: 'inherit' }}/>
           <Btn variant="primary" size="sm" disabled={busy} onClick={add} icon={Ic.plus(13)}>Add</Btn>
         </div>
@@ -6702,7 +6699,7 @@ function ContentMembersModal({ accountId, accountName, onClose }) {
   const [members, setMembers] = useState(null);
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = () => API.contentMembers(accountId).then((d) => setMembers(d.members || [])).catch(() => setMembers([]));
+  const load = () => API.contentMembers(accountId).then((d) => setMembers(d.members || [])).catch(loadFail(setMembers));
   useEffect(() => { load(); }, [accountId]);
   const add = async () => {
     if (!email.trim()) return;
@@ -6724,7 +6721,7 @@ function ContentMembersModal({ accountId, accountName, onClose }) {
         <div style={{ padding: '16px 24px 8px' }}>
           <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 10 }}>Andere Nyza-Cloud-Nutzer per E-Mail einladen — sie sehen dann diesen Account mit allen Ideen, Kategorien und Dateien.</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="mail@beispiel.at" onKeyDown={(e) => e.key === 'Enter' && add()}
+            <input value={email} onChange={(e) => setEmail(e.target.value)} aria-label="mail@beispiel.at" placeholder="mail@beispiel.at" onKeyDown={(e) => e.key === 'Enter' && add()}
               style={{ flex: 1, height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', fontFamily: 'inherit' }}/>
             <Btn variant="primary" size="sm" disabled={busy} onClick={add} icon={Ic.plus(13)}>Einladen</Btn>
           </div>
@@ -6813,7 +6810,7 @@ function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onCh
     <div className="nyza-modal-backdrop" onClick={onClose}>
       <Glass style={{ width: '100%', maxWidth: 820, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
-          <input value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="Titel der Idee"
+          <input value={f.title} onChange={(e) => set('title', e.target.value)} aria-label="Titel der Idee" placeholder="Titel der Idee"
             style={{ flex: 1, height: 38, padding: '0 4px', border: 'none', outline: 'none', background: 'none', fontSize: 18, fontWeight: 600, fontFamily: 'var(--font-display)', color: 'var(--fg)' }}/>
           {full?.id && <IconBtn size={32} title="Duplizieren" onClick={() => { onDuplicate(full); onClose(); }}>{Ic.copy(15)}</IconBtn>}
           {full?.id && <IconBtn size={32} title="Löschen" onClick={() => { onDelete(full); onClose(); }}>{Ic.trash(15)}</IconBtn>}
@@ -6837,7 +6834,7 @@ function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onCh
                 <option value="">— keine —</option>
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
-              <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="+ neue Kategorie" onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addCategory())} style={{ ...fld, width: 150 }}/>
+              <input value={newCat} onChange={(e) => setNewCat(e.target.value)} aria-label="+ neue Kategorie" placeholder="+ neue Kategorie" onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addCategory())} style={{ ...fld, width: 150 }}/>
             </div>
           ))}
 
@@ -6855,14 +6852,14 @@ function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onCh
             </div>
           ))}
 
-          {field('Beschreibung', <textarea value={f.description} onChange={(e) => set('description', e.target.value)} rows={2} placeholder="Worum geht's?" style={ta}/>)}
-          {field('Hook (erste 3 Sekunden)', <textarea value={f.hook} onChange={(e) => set('hook', e.target.value)} rows={2} placeholder="Wie startet das Video?" style={ta}/>)}
-          {field('Script', <textarea value={f.script} onChange={(e) => set('script', e.target.value)} rows={4} placeholder="Kompletter Sprechertext" style={ta}/>)}
+          {field('Beschreibung', <textarea value={f.description} onChange={(e) => set('description', e.target.value)} rows={2} aria-label="Worum geht's?" placeholder="Worum geht's?" style={ta}/>)}
+          {field('Hook (erste 3 Sekunden)', <textarea value={f.hook} onChange={(e) => set('hook', e.target.value)} rows={2} aria-label="Wie startet das Video?" placeholder="Wie startet das Video?" style={ta}/>)}
+          {field('Script', <textarea value={f.script} onChange={(e) => set('script', e.target.value)} rows={4} aria-label="Kompletter Sprechertext" placeholder="Kompletter Sprechertext" style={ta}/>)}
           {field('Shotlist', <textarea value={f.shotlist} onChange={(e) => set('shotlist', e.target.value)} rows={3} placeholder={'Shot 1: …\nShot 2: …'} style={ta}/>)}
 
           {field('Hashtags', (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <textarea value={f.hashtags} onChange={(e) => set('hashtags', e.target.value)} rows={2} placeholder="#tag1 #tag2 …" style={ta}/>
+              <textarea value={f.hashtags} onChange={(e) => set('hashtags', e.target.value)} rows={2} aria-label="#tag1 #tag2" placeholder="#tag1 #tag2 …" style={ta}/>
               {hashtags.length > 0 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {hashtags.map((h) => <span key={h.id} onClick={() => addHashtagFromLib(h.tag)} style={{ cursor: 'pointer', fontSize: 11.5, padding: '3px 9px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-2)' }}>#{h.tag}</span>)}
@@ -6872,10 +6869,10 @@ function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onCh
           ))}
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-            {field('Musik', <input value={f.music} onChange={(e) => set('music', e.target.value)} placeholder="Songtitel / Sound-Link (optional)" style={fld}/>)}
-            {field('Soundideen', <input value={f.sound_ideas} onChange={(e) => set('sound_ideas', e.target.value)} placeholder="natürliche Sounds, Voiceover, Trend, eigene Musik" style={fld}/>)}
+            {field('Musik', <input value={f.music} onChange={(e) => set('music', e.target.value)} aria-label="Songtitel / Sound-Link (optional)" placeholder="Songtitel / Sound-Link (optional)" style={fld}/>)}
+            {field('Soundideen', <input value={f.sound_ideas} onChange={(e) => set('sound_ideas', e.target.value)} aria-label="natürliche Sounds, Voiceover, Trend, eigene Musik" placeholder="natürliche Sounds, Voiceover, Trend, eigene Musik" style={fld}/>)}
           </div>
-          {field('Notizen', <textarea value={f.notes} onChange={(e) => set('notes', e.target.value)} rows={2} placeholder="Freitext" style={ta}/>)}
+          {field('Notizen', <textarea value={f.notes} onChange={(e) => set('notes', e.target.value)} rows={2} aria-label="Freitext" placeholder="Freitext" style={ta}/>)}
 
           {/* Dateien */}
           <div>
@@ -6995,7 +6992,7 @@ function ContentCalendarView({ ideas, onOpenIdea, onReschedule }) {
 function ContentMediaView({ accountId, onOpenIdea }) {
   const [files, setFiles] = useState(null);
   const [type, setType] = useState('');
-  useEffect(() => { setFiles(null); API.contentMedia(accountId, type).then((d) => setFiles(d.files || [])).catch(() => setFiles([])); }, [accountId, type]);
+  useEffect(() => { setFiles(null); API.contentMedia(accountId, type).then((d) => setFiles(d.files || [])).catch(loadFail(setFiles)); }, [accountId, type]);
   const fmtSize = (n) => n > 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
   return (
     <div>
@@ -7040,7 +7037,7 @@ function ContentInspirationView({ accountId }) {
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const fileRef = useRef(null);
-  const load = () => API.contentInspiration(accountId).then((d) => setItems(d.items || [])).catch(() => setItems([]));
+  const load = () => API.contentInspiration(accountId).then((d) => setItems(d.items || [])).catch(loadFail(setItems));
   useEffect(() => { load(); }, [accountId]);
 
   const addLink = async () => {
@@ -7063,9 +7060,9 @@ function ContentInspirationView({ accountId }) {
   return (
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
-        <input value={urlInput} onChange={(e) => setUrlInput(e.target.value)} placeholder="TikTok-/Reels-/YouTube-/Pinterest-Link einfügen…" onKeyDown={(e) => e.key === 'Enter' && addLink()}
+        <input value={urlInput} onChange={(e) => setUrlInput(e.target.value)} aria-label="TikTok-/Reels-/YouTube-/Pinterest-Link einfügen" placeholder="TikTok-/Reels-/YouTube-/Pinterest-Link einfügen…" onKeyDown={(e) => e.key === 'Enter' && addLink()}
           style={{ flex: '2 1 260px', height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit' }}/>
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Notiz (optional)" onKeyDown={(e) => e.key === 'Enter' && addLink()}
+        <input value={note} onChange={(e) => setNote(e.target.value)} aria-label="Notiz (optional)" placeholder="Notiz (optional)" onKeyDown={(e) => e.key === 'Enter' && addLink()}
           style={{ flex: '1 1 160px', height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit' }}/>
         <Btn variant="primary" size="sm" disabled={busy} onClick={addLink} icon={Ic.link(13)}>Link speichern</Btn>
       </div>
@@ -7159,7 +7156,7 @@ function ZeitenApp({ onBack }) {
 
   const load = useCallback(() => {
     const from = ymdOf(weekStart), to = ymdOf(addDays(weekStart, 6));
-    API.timeEntries({ from, to, user_id: viewUser || undefined }).then((d) => setEntries(d.entries || [])).catch(() => setEntries([]));
+    API.timeEntries({ from, to, user_id: viewUser || undefined }).then((d) => setEntries(d.entries || [])).catch(loadFail(setEntries));
     if (viewUser) { setRunning(null); return; }
     API.timeRunning().then((d) => setRunning(d.entry || null)).catch(() => {});
   }, [weekStart, viewUser]);
@@ -7231,7 +7228,7 @@ function ZeitenApp({ onBack }) {
             </div>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <input value={task} onChange={(e) => setTask(e.target.value)} placeholder="Woran arbeitest du?"
+              <input value={task} onChange={(e) => setTask(e.target.value)} aria-label="Woran arbeitest du?" placeholder="Woran arbeitest du?"
                 onKeyDown={(e) => { if (e.key === 'Enter') start(); }}
                 style={{ flex: 1, minWidth: 180, height: 48, padding: '0 16px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 15, color: 'var(--fg)', fontFamily: 'inherit' }}/>
               <select value={contactId} onChange={(e) => setContactId(e.target.value)}
@@ -7274,7 +7271,7 @@ function ZeitenApp({ onBack }) {
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
                   {g.items.map((en) => (
-                    <div key={en.id} className="nyza-listrow" onClick={() => { if (!readOnly) setModal(en); }}
+                    <div key={en.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => { if (!readOnly) setModal(en); }}
                       style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: readOnly ? 'default' : 'pointer' }}>
                       <div style={{ fontSize: 12, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0, width: 96 }}>{fmtHM(en.started_at)}–{fmtHM(en.ended_at)}</div>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -7282,7 +7279,7 @@ function ZeitenApp({ onBack }) {
                         {(en.contact_name || en.note) && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[en.contact_name, en.note].filter(Boolean).join(' · ')}</div>}
                       </div>
                       <div style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{fmtDur(en.duration)}</div>
-                      {!readOnly && <span className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                      {!readOnly && <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
                         { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => setModal(en) },
                         { label: 'Löschen', icon: Ic.trash(15), danger: true, onClick: () => del(en) },
                       ]); }}
@@ -7312,7 +7309,7 @@ function TimeInvoiceModal({ contacts, onClose, onDone }) {
   useEffect(() => {
     if (!contactId) { setEntries(null); setSel(new Set()); return; }
     setEntries(null); setSel(new Set());
-    API.timeBillable(contactId).then((d) => setEntries(d.entries || [])).catch(() => setEntries([]));
+    API.timeBillable(contactId).then((d) => setEntries(d.entries || [])).catch(loadFail(setEntries));
   }, [contactId]);
 
   const toggle = (id) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -7436,7 +7433,7 @@ function TimeEntryModal({ entry, contacts, onSave, onClose }) {
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Aufgabe</span>
-            <input value={task} autoFocus onChange={(e) => setTask(e.target.value)} placeholder="Woran gearbeitet?" style={fld}/>
+            <input value={task} autoFocus onChange={(e) => setTask(e.target.value)} aria-label="Woran gearbeitet?" placeholder="Woran gearbeitet?" style={fld}/>
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ flex: '1 1 140px', display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Tag</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={fld}/></div>
@@ -7452,7 +7449,7 @@ function TimeEntryModal({ entry, contacts, onSave, onClose }) {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Notiz (optional)" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Notiz (optional)" placeholder="Notiz (optional)" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
           </div>
         </div>
         <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -7471,7 +7468,7 @@ function RoadmapApp({ onBack }) {
   const [adding, setAdding] = useState(null); // step id with open add-task input
   const [addText, setAddText] = useState('');
 
-  const load = useCallback(() => { API.roadmap().then((d) => setSteps(d.steps || [])).catch(() => setSteps([])); }, []);
+  const load = useCallback(() => { API.roadmap().then((d) => setSteps(d.steps || [])).catch(loadFail(setSteps)); }, []);
   useEffect(() => { load(); }, [load]);
 
   const save = async (data) => {
@@ -7571,7 +7568,7 @@ function RoadmapApp({ onBack }) {
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
                               <input autoFocus value={addText} onChange={(e) => setAddText(e.target.value)}
                                 onKeyDown={(e) => { if (e.key === 'Enter') addTask(s); if (e.key === 'Escape') { setAdding(null); setAddText(''); } }}
-                                onBlur={() => addTask(s)} placeholder="Aufgabe…"
+                                onBlur={() => addTask(s)} aria-label="Aufgabe" placeholder="Aufgabe…"
                                 style={{ flex: 1, height: 32, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit' }}/>
                             </div>
                           ) : (
@@ -7579,7 +7576,7 @@ function RoadmapApp({ onBack }) {
                           )}
                         </div>
                       </div>
-                      <span className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                      <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
                         { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => setEditing(s) },
                         { label: s.completed ? 'Wieder offen' : 'Abschließen', icon: Ic.check(15), onClick: () => toggleStep(s) },
                         { separator: true },
@@ -7622,11 +7619,11 @@ function RoadmapStepModal({ step, onSave, onClose }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} placeholder="Phase / Meilenstein" style={fld}/></div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="Phase / Meilenstein" placeholder="Phase / Meilenstein" style={fld}/></div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} aria-label="Optional" placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></div>
           <div style={{ display: 'flex', gap: 12 }}>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Datum</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={fld}/></div>
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Labels</span><input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="Web, Design" style={fld}/></div>
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Labels</span><input value={labels} onChange={(e) => setLabels(e.target.value)} aria-label="Web, Design" placeholder="Web, Design" style={fld}/></div>
           </div>
           <div>
             <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)', marginBottom: 8 }}>Farbe</div>
@@ -7762,7 +7759,7 @@ function CompaniesAdminSection({ onChanged }) {
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
   const [membersFor, setMembersFor] = useState(null);
-  const load = () => API.companies().then((d) => setList(d.companies || [])).catch(() => setList([]));
+  const load = () => API.companies().then((d) => setList(d.companies || [])).catch(loadFail(setList));
   useEffect(() => { load(); }, []);
   const create = async () => { if (!name.trim()) return; try { await API.createCompany(name.trim()); setName(''); load(); onChanged && onChanged(); } catch (e) { toast(e.message, 'error'); } };
   const rename = async (co) => { const n = window.prompt('Firma umbenennen', co.name); if (!n || !n.trim()) return; try { await API.renameCompany(co.id, n.trim()); load(); onChanged && onChanged(); } catch (e) { toast(e.message, 'error'); } };
@@ -7771,7 +7768,7 @@ function CompaniesAdminSection({ onChanged }) {
   return (
     <div style={{ borderRadius: 'var(--r-lg)', background: 'var(--surface)', border: '1px solid var(--border)', padding: '16px 18px' }}>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Neue Firma (z. B. Globify GmbH)" onKeyDown={(e) => { if (e.key === 'Enter') create(); }} style={fld}/>
+        <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Neue Firma (z. B. Globify GmbH)" placeholder="Neue Firma (z. B. Globify GmbH)" onKeyDown={(e) => { if (e.key === 'Enter') create(); }} style={fld}/>
         <Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={create}>Anlegen</Btn>
       </div>
       {list === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div> : (
@@ -7795,7 +7792,7 @@ function CompanyMembersModal({ company, onClose }) {
   const [members, setMembers] = useState(null);
   const [users, setUsers] = useState([]);
   const [sel, setSel] = useState('');
-  const load = () => API.companyMembers(company.id).then((d) => setMembers(d.members || [])).catch(() => setMembers([]));
+  const load = () => API.companyMembers(company.id).then((d) => setMembers(d.members || [])).catch(loadFail(setMembers));
   useEffect(() => { load(); API.users().then((d) => setUsers(d.users || [])).catch(() => {}); }, []);
   const add = async () => { if (!sel) return; try { await API.addCompanyMember(company.id, Number(sel)); setSel(''); load(); } catch (e) { toast(e.message, 'error'); } };
   const rm = async (uid) => { try { await API.removeCompanyMember(company.id, uid); load(); } catch (e) { toast(e.message, 'error'); } };
@@ -7838,7 +7835,7 @@ function CompanyMembersModal({ company, onClose }) {
 function WorkspacesAdminSection({ onChanged }) {
   const [list, setList] = useState(null);
   const [name, setName] = useState('');
-  const load = () => API.workspaces().then((d) => setList(d.workspaces || [])).catch(() => setList([]));
+  const load = () => API.workspaces().then((d) => setList(d.workspaces || [])).catch(loadFail(setList));
   useEffect(() => { load(); }, []);
   const create = async () => {
     if (!name.trim()) return;
@@ -7863,7 +7860,7 @@ function WorkspacesAdminSection({ onChanged }) {
         Die Gruppe eines Benutzers legst du unten in der Benutzerverwaltung fest.
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Neue Kontogruppe (z. B. Team Müller)" onKeyDown={(e) => { if (e.key === 'Enter') create(); }} style={fld}/>
+        <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Neue Kontogruppe (z. B. Team Müller)" placeholder="Neue Kontogruppe (z. B. Team Müller)" onKeyDown={(e) => { if (e.key === 'Enter') create(); }} style={fld}/>
         <Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={create}>Anlegen</Btn>
       </div>
       {list === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div> : (
@@ -7940,7 +7937,7 @@ function UserAdminSection({ currentUser }) {
           {groupUsers(users, workspaces).map(({ head, u }) => head ? (
             <div key={'h' + head} style={{ fontSize: 11, fontWeight: 650, letterSpacing: 0.8, textTransform: 'uppercase', color: 'var(--fg-4)', margin: '10px 4px 0' }}>{head}</div>
           ) : (
-            <div key={u.id} className="nyza-listrow" onClick={() => setEditing(u)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer', opacity: u.active ? 1 : 0.55 }}>
+            <div key={u.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setEditing(u)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer', opacity: u.active ? 1 : 0.55 }}>
               <div style={{ width: 34, height: 34, borderRadius: '50%', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{(u.name || u.email || '?').slice(0, 1).toUpperCase()}</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name || u.email}{u.id === currentUser?.id ? ' (du)' : ''}</div>
@@ -7950,7 +7947,7 @@ function UserAdminSection({ currentUser }) {
               {u.is_primary && <span title="Kann nicht gelöscht oder herabgestuft werden" style={{ fontSize: 9.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: 'color-mix(in oklab, #eab308 20%, transparent)', color: '#eab308' }}>HAUPTADMIN</span>}
               {u.role === 'admin' && <span style={{ fontSize: 9.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: 'color-mix(in oklab, var(--accent) 18%, transparent)', color: 'var(--accent)' }}>ADMIN</span>}
               {!u.active && <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--fg-4)' }}>GESPERRT</span>}
-              {u.id !== currentUser?.id && !u.is_primary && <span className="task-kebab" title="Löschen" onClick={(e) => { e.stopPropagation(); del(u); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex' }}>{Ic.trash(15)}</span>}
+              {u.id !== currentUser?.id && !u.is_primary && <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Löschen" className="task-kebab" title="Löschen" onClick={(e) => { e.stopPropagation(); del(u); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex' }}>{Ic.trash(15)}</span>}
             </div>
           ))}
         </div>
@@ -7991,8 +7988,8 @@ function UserModal({ u, self, workspaces = [], onSave, onClose }) {
           <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Voller Name" style={fld}/></label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>E-Mail {u.id && <span style={{ color: 'var(--fg-4)' }}>(nicht änderbar)</span>}</span><input type="email" value={email} disabled={!!u.id} onChange={(e) => setEmail(e.target.value)} placeholder="name@firma.at" style={{ ...fld, opacity: u.id ? 0.6 : 1 }}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} aria-label="Voller Name" placeholder="Voller Name" style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>E-Mail {u.id && <span style={{ color: 'var(--fg-4)' }}>(nicht änderbar)</span>}</span><input type="email" value={email} disabled={!!u.id} onChange={(e) => setEmail(e.target.value)} aria-label="name@firma.at" placeholder="name@firma.at" style={{ ...fld, opacity: u.id ? 0.6 : 1 }}/></label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>{u.id ? 'Neues Passwort (optional)' : 'Passwort'}</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={u.id ? 'leer = unverändert' : 'min. 8 Zeichen'} style={fld}/></label>
           {workspaces.length > 0 && (
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -8090,16 +8087,16 @@ function BrandingSection() {
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <label style={{ flex: '2 1 220px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span>
-              <input value={siteName} onChange={(e) => setSiteName(e.target.value)} placeholder="Nyza Cloud" style={f}/>
+              <input value={siteName} onChange={(e) => setSiteName(e.target.value)} aria-label="Nyza Cloud" placeholder="Nyza Cloud" style={f}/>
             </label>
             <label style={{ flex: '1 1 140px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kurzname (Handy-Icon)</span>
-              <input value={shortName} onChange={(e) => setShortName(e.target.value)} placeholder="automatisch" style={f}/>
+              <input value={shortName} onChange={(e) => setShortName(e.target.value)} aria-label="automatisch" placeholder="automatisch" style={f}/>
             </label>
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span>
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Kurzer Satz unter dem Namen in der Vorschau" style={f}/>
+            <input value={desc} onChange={(e) => setDesc(e.target.value)} aria-label="Kurzer Satz unter dem Namen in der Vorschau" placeholder="Kurzer Satz unter dem Namen in der Vorschau" style={f}/>
           </label>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>App-Icon (Startbildschirm am Handy)</span>
@@ -8452,12 +8449,12 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
   const signUpDocId = useRef(null);
 
   const load = useCallback(() => {
-    if (tab === 'products') { API.products().then((d) => setProducts(d.products || [])).catch(() => setProducts([])); return; }
-    if (tab === 'subscriptions') { setSubs(null); API.subscriptions().then((d) => setSubs(d.subscriptions || [])).catch(() => setSubs([])); return; }
-    if (tab === 'expenses') { setExps(null); API.expenses().then((d) => setExps(d.expenses || [])).catch(() => setExps([])); return; }
+    if (tab === 'products') { API.products().then((d) => setProducts(d.products || [])).catch(loadFail(setProducts)); return; }
+    if (tab === 'subscriptions') { setSubs(null); API.subscriptions().then((d) => setSubs(d.subscriptions || [])).catch(loadFail(setSubs)); return; }
+    if (tab === 'expenses') { setExps(null); API.expenses().then((d) => setExps(d.expenses || [])).catch(loadFail(setExps)); return; }
     if (tab === 'reports') { setRep(null); API.report(repYear, periodOpts(repPeriod)).then((d) => setRep(d)).catch((e) => { setRep(null); toast(e.message || 'Auswertung konnte nicht geladen werden', 'error'); }); return; }
     setDocs(null);
-    API.documents(tab).then((d) => setDocs(d.documents || [])).catch(() => setDocs([]));
+    API.documents(tab).then((d) => setDocs(d.documents || [])).catch(loadFail(setDocs));
   }, [tab, repYear, repPeriod, activeCompany]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -8533,7 +8530,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 760 }}>
               {products.map((p) => (
-                <div key={p.id} className="nyza-listrow" onClick={() => setProdEditing(p)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                <div key={p.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setProdEditing(p)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 540 }}>{p.name}</div>
                     {p.description && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.description}</div>}
@@ -8557,7 +8554,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
               {exps.map((x) => (
-                <div key={x.id} className="nyza-listrow" onClick={() => setExpEditing(x)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                <div key={x.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setExpEditing(x)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ fontSize: 12, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums', width: 78, flexShrink: 0 }}>{fmtDateShort(x.exp_date)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -8569,7 +8566,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                   </div>
                   <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: x.paid_at ? 'color-mix(in oklab, #22c55e 18%, transparent)' : 'var(--surface-hi)', color: x.paid_at ? '#22c55e' : 'var(--fg-3)', textTransform: 'uppercase', flexShrink: 0 }}>{x.paid_at ? 'Bezahlt' : 'Offen'}</span>
                   <div style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', width: 110, textAlign: 'right', flexShrink: 0 }}>{fmtEUR(x.gross)}</div>
-                  <span className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                  <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
                     ...(x.has_receipt ? [{ label: 'Beleg ansehen', icon: Ic.eye(15), onClick: () => window.open(API.expenseReceiptUrl(x.id, false), '_blank', 'noopener') }] : []),
                     { label: x.paid_at ? 'Als offen markieren' : 'Als bezahlt markieren', icon: Ic.check(15), onClick: () => toggleExpPaid(x) },
                     { label: 'Tags…', icon: Ic.bolt(15), onClick: () => setTagTarget({ type: 'expense', id: x.id, name: x.vendor || x.category }) },
@@ -8595,7 +8592,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                 const cp = s.current_period;
                 const pst = cp ? (DOC_STATUS[cp.status] || { label: cp.status, color: 'var(--fg-3)' }) : null;
                 return (
-                  <div key={s.id} className="nyza-listrow" onClick={() => setSubEditing(s)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer', opacity: s.active ? 1 : 0.55 }}>
+                  <div key={s.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setSubEditing(s)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer', opacity: s.active ? 1 : 0.55 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.name}</span>
@@ -8608,7 +8605,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                     </div>
                     {pst && <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: 'color-mix(in oklab, ' + pst.color + ' 18%, transparent)', color: pst.color, textTransform: 'uppercase', flexShrink: 0 }}>{pst.label}</span>}
                     <div style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', width: 120, textAlign: 'right', flexShrink: 0 }}>{fmtEUR(s.gross_price)}<span style={{ fontSize: 10.5, color: 'var(--fg-3)', fontWeight: 400 }}> brutto</span></div>
-                    <span className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                    <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
                       ...(cp ? [{ label: 'Periode als bezahlt', icon: Ic.check(15), onClick: () => payPeriod(s) }, { label: 'Rechnung erstellen', icon: Ic.fileGen(15), onClick: () => invoicePeriod(s) }] : []),
                       { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => setSubEditing(s) },
                       { label: s.active ? 'Pausieren' : 'Aktivieren', icon: Ic.clock(15), onClick: () => toggleActive(s) },
@@ -8657,7 +8654,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                 { label: 'Löschen', icon: Ic.trash(15), danger: true, onClick: () => delDoc(d) },
               ];
               const kebab = (
-                <span className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, docKebabItems()); }}
+                <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, docKebabItems()); }}
                   style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.more(16)}</span>
               );
               const badges = (
@@ -8670,7 +8667,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
               );
               if (isMobile) {
                 return (
-                  <div key={d.id} className="nyza-listrow" onClick={() => openDoc(d.id)} style={{ padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                  <div key={d.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => openDoc(d.id)} style={{ padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.contact_name || d.client_snapshot?.name || 'Ohne Kunde'}</div>
@@ -8685,7 +8682,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                 );
               }
               return (
-                <div key={d.id} className="nyza-listrow" onClick={() => openDoc(d.id)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                <div key={d.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => openDoc(d.id)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', width: 92, flexShrink: 0 }}>{d.number}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.contact_name || d.client_snapshot?.name || 'Ohne Kunde'}</div>
@@ -8694,8 +8691,8 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                   </div>
                   {badges}
                   <div style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', width: 110, textAlign: 'right', flexShrink: 0 }}>{fmtEUR(d.gross)}</div>
-                  <span title="PDF öffnen" onClick={(e) => { e.stopPropagation(); window.open(API.docPdfUrl(d.id, false), '_blank', 'noopener'); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.eye(16)}</span>
-                  <span title="PDF herunterladen" onClick={(e) => { e.stopPropagation(); window.location.href = API.docPdfUrl(d.id, true); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.download(16)}</span>
+                  <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="PDF öffnen" title="PDF öffnen" onClick={(e) => { e.stopPropagation(); window.open(API.docPdfUrl(d.id, false), '_blank', 'noopener'); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.eye(16)}</span>
+                  <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="PDF herunterladen" title="PDF herunterladen" onClick={(e) => { e.stopPropagation(); window.location.href = API.docPdfUrl(d.id, true); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.download(16)}</span>
                   {kebab}
                 </div>
               );
@@ -8772,11 +8769,11 @@ function DocEmailModal({ doc, companyName, onClose }) {
             : <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Absender-Postfach</span>
                 <select value={mbId} onChange={(e) => setMbId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>{boxes.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.email}</option>)}</select>
               </label>}
-          <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="An (E-Mail)" style={fld}/>
-          <input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc (optional)" style={fld}/>
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Betreff" style={fld}/>
+          <input value={to} onChange={(e) => setTo(e.target.value)} aria-label="An (E-Mail)" placeholder="An (E-Mail)" style={fld}/>
+          <input value={cc} onChange={(e) => setCc(e.target.value)} aria-label="Cc (optional)" placeholder="Cc (optional)" style={fld}/>
+          <input value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Betreff" placeholder="Betreff" style={fld}/>
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-            <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} rows={7} placeholder="Nachricht…" style={{ ...fld, flex: 1, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
+            <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} rows={7} aria-label="Nachricht" placeholder="Nachricht…" style={{ ...fld, flex: 1, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
             <SnippetPicker textareaRef={bodyRef} onInsert={setBody} fillFn={fill}/>
           </div>
           <div style={{ fontSize: 11, color: 'var(--fg-4)' }}>Das PDF wird automatisch angehängt. Platzhalter: {'{number} {kunde} {betrag} {datum} {faellig} {firma}'}</div>
@@ -9116,7 +9113,7 @@ function ImportModal({ onClose, onDone }) {
                 {map.kind === 'column' && (
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 5, flex: 1, minWidth: 130 }}>
                     <span style={{ fontSize: 11.5, fontWeight: 540, color: 'var(--fg-2)' }}>= Einnahme, wenn enthält</span>
-                    <input value={map.incomeMatch} onChange={(e) => setMap({ ...map, incomeMatch: e.target.value })} placeholder="einnahme" style={{ ...sel, cursor: 'text' }}/>
+                    <input value={map.incomeMatch} onChange={(e) => setMap({ ...map, incomeMatch: e.target.value })} aria-label="einnahme" placeholder="einnahme" style={{ ...sel, cursor: 'text' }}/>
                   </label>
                 )}
               </div>
@@ -9769,12 +9766,12 @@ function LedgerAccountModal({ onClose, onSaved }) {
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', gap: 10 }}>
-            <input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="Nr. (z. B. 7500)" style={{ ...fld, width: 130 }}/>
+            <input value={number} onChange={(e) => setNumber(e.target.value)} aria-label="Nr. (z. B. 7500)" placeholder="Nr. (z. B. 7500)" style={{ ...fld, width: 130 }}/>
             <select value={type} onChange={(e) => setType(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>
               <option value="asset">Aktiva</option><option value="liability">Passiva</option><option value="equity">Eigenkapital</option><option value="income">Erlös</option><option value="expense">Aufwand</option>
             </select>
           </div>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Bezeichnung" style={fld}/>
+          <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Bezeichnung" placeholder="Bezeichnung" style={fld}/>
         </div>
         <div style={{ padding: '14px 22px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
@@ -9816,7 +9813,7 @@ function LedgerEntryModal({ accounts, onClose, onSaved }) {
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <div style={{ display: 'flex', gap: 10 }}>
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ ...fld, height: 42, width: 160 }}/>
-            <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Buchungstext" style={{ ...fld, height: 42, flex: 1 }}/>
+            <input value={desc} onChange={(e) => setDesc(e.target.value)} aria-label="Buchungstext" placeholder="Buchungstext" style={{ ...fld, height: 42, flex: 1 }}/>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {lines.map((l, i) => (
@@ -9825,8 +9822,8 @@ function LedgerEntryModal({ accounts, onClose, onSaved }) {
                   <option value="">Konto…</option>
                   {accounts.map((a) => <option key={a.number} value={a.number}>{a.number} {a.name}</option>)}
                 </select>
-                <input type="number" step="0.01" value={l.debit} onChange={(e) => setLine(i, 'debit', e.target.value)} placeholder="Soll" style={{ ...fld, width: 90, textAlign: 'right' }}/>
-                <input type="number" step="0.01" value={l.credit} onChange={(e) => setLine(i, 'credit', e.target.value)} placeholder="Haben" style={{ ...fld, width: 90, textAlign: 'right' }}/>
+                <input type="number" step="0.01" value={l.debit} onChange={(e) => setLine(i, 'debit', e.target.value)} aria-label="Soll" placeholder="Soll" style={{ ...fld, width: 90, textAlign: 'right' }}/>
+                <input type="number" step="0.01" value={l.credit} onChange={(e) => setLine(i, 'credit', e.target.value)} aria-label="Haben" placeholder="Haben" style={{ ...fld, width: 90, textAlign: 'right' }}/>
                 <span onClick={() => rmLine(i)} style={{ cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex' }}>{Ic.close(13)}</span>
               </div>
             ))}
@@ -9866,7 +9863,7 @@ function DmsFilePicker({ onPick, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 460, borderRadius: 'var(--r-xl)', padding: 0, overflow: 'hidden', maxHeight: '76vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
           <span style={{ color: 'var(--fg-3)', display: 'flex' }}>{Ic.search(16)}</span>
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="DMS-Datei suchen…"
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="DMS-Datei suchen" placeholder="DMS-Datei suchen…"
             style={{ flex: 1, height: 30, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: 'var(--fg)' }}/>
           <IconBtn size={28} onClick={onClose}>{Ic.close(15)}</IconBtn>
         </div>
@@ -9997,7 +9994,7 @@ function ExpenseModal({ exp, contacts, onSave, onClose, onChanged }) {
               <select value={category} onChange={(e) => setCategory(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>{EXP_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
             </label>
           </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Lieferant / Wofür</span><input value={vendor} onChange={(e) => setVendor(e.target.value)} placeholder="z. B. Amazon, Hosting…" style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Lieferant / Wofür</span><input value={vendor} onChange={(e) => setVendor(e.target.value)} aria-label="z. B. Amazon, Hosting" placeholder="z. B. Amazon, Hosting…" style={fld}/></label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kunde (optional, weiterverrechenbar)</span>
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}><option value="">— keiner —</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           </label>
@@ -10080,7 +10077,7 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Bezeichnung</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="z. B. Website-Wartung" style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Bezeichnung</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="z. B. Website-Wartung" placeholder="z. B. Website-Wartung" style={fld}/></label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kunde</span>
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}><option value="">— Kunde wählen —</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           </label>
@@ -10096,7 +10093,7 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
               <select value={taxRate} onChange={(e) => setTaxRate(e.target.value)} style={{ ...fld, cursor: 'pointer' }}><option value={20}>20</option><option value={13}>13</option><option value={10}>10</option><option value={0}>0</option></select>
             </label>
           </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} aria-label="Optional" placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 13.5 }}>
             <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}/> Aktiv (erzeugt fällige Perioden)
           </label>
@@ -10225,7 +10222,7 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>z. Hd. (optional)</span>
-            <input value={attnName} onChange={(e) => setAttnName(e.target.value)} placeholder="Name der Ansprechperson beim Kunden" style={fld}/>
+            <input value={attnName} onChange={(e) => setAttnName(e.target.value)} aria-label="Name der Ansprechperson beim Kunden" placeholder="Name der Ansprechperson beim Kunden" style={fld}/>
           </label>
 
           <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', padding: '10px 12px', borderRadius: 'var(--r-sm)', background: reverseCharge ? 'color-mix(in oklab, var(--accent) 10%, transparent)' : 'var(--surface-hi)', border: '1px solid ' + (reverseCharge ? 'var(--accent)' : 'var(--border)') }}>
@@ -10244,7 +10241,7 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
                 {Ic.bolt(11)} Vorlage einfügen
               </button>
             </div>
-            <textarea value={intro} onChange={(e) => setIntro(e.target.value)} rows={2} placeholder="Sehr geehrte Damen und Herren, …" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/>
+            <textarea value={intro} onChange={(e) => setIntro(e.target.value)} rows={2} aria-label="Sehr geehrte Damen und Herren," placeholder="Sehr geehrte Damen und Herren, …" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/>
           </div>
 
           {/* Items */}
@@ -10263,7 +10260,7 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
                 <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   {/* Wraps: on a phone the description gets its own full row instead of being squeezed to a sliver by the number fields. */}
                   <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                    <textarea value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} placeholder="Beschreibung, z. B. Animation"
+                    <textarea value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} aria-label="Beschreibung, z. B. Animation" placeholder="Beschreibung, z. B. Animation"
                       rows={Math.min(6, String(it.description || '').split('\n').length)}
                       style={{ ...fld, flex: '1 1 240px', minWidth: 0, height: 'auto', minHeight: 40, padding: '9px 10px', resize: 'vertical', lineHeight: 1.45 }}/>
                     <input type="number" inputMode="decimal" step="0.01" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} title="Menge" aria-label="Menge" placeholder="Menge" style={{ ...numIn, width: 64 }}/>
@@ -10275,7 +10272,7 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
                     <div style={{ width: 84, textAlign: 'right', fontSize: 13, fontVariantNumeric: 'tabular-nums', flexShrink: 0, lineHeight: '40px' }}>{fmtEUR(lineNet(it))}</div>
                     <button type="button" onClick={() => rmRow(i)} title="Position entfernen" aria-label="Position entfernen" style={{ background: 'none', border: 'none', padding: 6, cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex', flexShrink: 0, marginTop: 7 }}>{Ic.close(14)}</button>
                   </div>
-                  <textarea value={it.note} onChange={(e) => setItem(i, 'note', e.target.value)} placeholder="Zusatzinfo (optional, erscheint klein unter der Position)"
+                  <textarea value={it.note} onChange={(e) => setItem(i, 'note', e.target.value)} aria-label="Zusatzinfo (optional, erscheint klein unter der Position)" placeholder="Zusatzinfo (optional, erscheint klein unter der Position)"
                     rows={Math.min(6, String(it.note || '').split('\n').length)}
                     style={{ ...fld, height: 'auto', minHeight: 30, padding: '6px 10px', fontSize: 12, color: 'var(--fg-3)', resize: 'vertical', lineHeight: 1.45 }}/>
                 </div>
@@ -10292,8 +10289,8 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
           </div>
 
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Fußtext</span><textarea value={footer} onChange={(e) => setFooter(e.target.value)} rows={2} placeholder="Zahlbar innerhalb 14 Tagen …" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/></label>
-            <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Interne Notiz</span><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Nicht auf dem PDF" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/></label>
+            <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Fußtext</span><textarea value={footer} onChange={(e) => setFooter(e.target.value)} rows={2} aria-label="Zahlbar innerhalb 14 Tagen" placeholder="Zahlbar innerhalb 14 Tagen …" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/></label>
+            <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Interne Notiz</span><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} aria-label="Nicht auf dem PDF" placeholder="Nicht auf dem PDF" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/></label>
           </div>
         </div>
         <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -10328,10 +10325,10 @@ function ProductModal({ product, onSave, onClose }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Leistung / Produkt" style={fld}/></label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="Leistung / Produkt" placeholder="Leistung / Produkt" style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} aria-label="Optional" placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
           <div style={{ display: 'flex', gap: 12 }}>
-            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Einheit</span><input value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="Stk" style={fld}/></label>
+            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Einheit</span><input value={unit} onChange={(e) => setUnit(e.target.value)} aria-label="Stk" placeholder="Stk" style={fld}/></label>
             <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Preis netto</span><input type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} style={fld}/></label>
             <label style={{ width: 90, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>USt %</span>
               <select value={taxRate} onChange={(e) => setTaxRate(e.target.value)} style={{ ...fld, cursor: 'pointer' }}><option value={20}>20</option><option value={13}>13</option><option value={10}>10</option><option value={0}>0</option></select>
@@ -10372,7 +10369,7 @@ function KalenderApp({ onBack }) {
   else { const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1); rangeStart = mondayOf(first); rangeEnd = addDays(rangeStart, 41); days = Array.from({ length: 42 }, (_, i) => addDays(rangeStart, i)); }
 
   const load = useCallback(() => {
-    API.calendarEvents(ymdOf(rangeStart), ymdOf(rangeEnd)).then((d) => setEvents(d.events || [])).catch(() => setEvents([]));
+    API.calendarEvents(ymdOf(rangeStart), ymdOf(rangeEnd)).then((d) => setEvents(d.events || [])).catch(loadFail(setEvents));
   }, [ymdOf(rangeStart), ymdOf(rangeEnd)]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { API.tasks().then((d) => setTasks(d.tasks || [])).catch(() => {}); API.contacts({}).then((d) => setContacts(d.contacts || [])).catch(() => {}); }, []);
@@ -10416,7 +10413,7 @@ function KalenderApp({ onBack }) {
         </div>
         <div style={{ marginBottom: 14, position: 'relative', maxWidth: 360 }}>
           <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--fg-3)' }}>{Ic.search(15)}</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Termine, Tasks, Urlaube durchsuchen…" style={{ width: '100%', height: 38, padding: '0 12px 0 36px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', fontFamily: 'inherit' }}/>
+          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Termine, Tasks, Urlaube durchsuchen" placeholder="Termine, Tasks, Urlaube durchsuchen…" style={{ width: '100%', height: 38, padding: '0 12px 0 36px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', fontFamily: 'inherit' }}/>
         </div>
 
         {view === 'month'
@@ -10617,9 +10614,9 @@ function EventModal({ ev, contacts, onSave, onDelete, onClose }) {
             {!fullDay && <label style={{ width: 110, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Ende</span><input type="time" value={eTime} onChange={(e) => setETime(e.target.value)} style={fld}/></label>}
           </div>
           {isAbsence
-            ? <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Person</span><input value={person} onChange={(e) => setPerson(e.target.value)} placeholder="Name" style={fld}/></label>
+            ? <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Person</span><input value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Name" placeholder="Name" style={fld}/></label>
             : <>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Ort</span><input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Ort (optional)" style={fld}/></label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Ort</span><input value={location} onChange={(e) => setLocation(e.target.value)} aria-label="Ort (optional)" placeholder="Ort (optional)" style={fld}/></label>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kunde</span>
                   <select value={contactId} onChange={(e) => setContactId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}><option value="">— keiner —</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
                 </label>
@@ -10630,7 +10627,7 @@ function EventModal({ ev, contacts, onSave, onDelete, onClose }) {
               {FOLDER_SWATCHES.map((sw) => <button key={sw.key} onClick={() => setColor(sw.key)} style={{ width: 26, height: 26, borderRadius: '50%', cursor: 'pointer', background: sw.dot, border: color === sw.key ? '2px solid var(--fg)' : '2px solid transparent' }}/>)}
             </div>
           </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Optional" placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
           {ev.id && <EventComments eventId={ev.id}/>}
         </div>
         <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -10672,7 +10669,7 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
     if (preBound) return;
     if (company) setCompany(company);
     setDocs(null); setChosen(null);
-    API.documents(docType).then((d) => setDocs(d.documents || [])).catch(() => setDocs([]));
+    API.documents(docType).then((d) => setDocs(d.documents || [])).catch(loadFail(setDocs));
   }, [company, docType]);
 
   const create = async () => {
@@ -10728,7 +10725,7 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
               <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name (optional)</span><input value={signerName} onChange={(e) => setSignerName(e.target.value)} style={fld}/></label>
               <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>E-Mail (optional)</span><input value={signerEmail} onChange={(e) => setSignerEmail(e.target.value)} style={fld}/></label>
             </div>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Nachricht (optional)</span><textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} placeholder="Kurzer Hinweis für den Unterzeichner" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Nachricht (optional)</span><textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} aria-label="Kurzer Hinweis für den Unterzeichner" placeholder="Kurzer Hinweis für den Unterzeichner" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
             <Btn variant="primary" full disabled={busy || !chosen} onClick={create} icon={busy ? Ic.loader(15) : Ic.check(15)}>Signatur-Link erstellen</Btn>
           </div>
         )}
@@ -10740,7 +10737,7 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
 function SignaturesApp({ onBack }) {
   const [items, setItems] = useState(null);
   const [creating, setCreating] = useState(false);
-  const load = () => API.signatures().then((d) => setItems(d.requests || [])).catch(() => setItems([]));
+  const load = () => API.signatures().then((d) => setItems(d.requests || [])).catch(loadFail(setItems));
   useEffect(() => { load(); }, []);
   const del = async (s) => { if (!await confirmDialog({ title: 'Löschen?', message: `„${s.title}" wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteSignature(s.id); load(); } catch (e) { toast(e.message, 'error'); } };
   return (
@@ -10789,7 +10786,7 @@ function FormsApp({ onBack }) {
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null); // form object or {} for new
   const [subsFor, setSubsFor] = useState(null);
-  const load = () => API.forms().then((d) => setItems(d.forms || [])).catch(() => setItems([]));
+  const load = () => API.forms().then((d) => setItems(d.forms || [])).catch(loadFail(setItems));
   useEffect(() => { load(); }, []);
   const del = async (f) => { if (!await confirmDialog({ title: 'Formular löschen?', message: `„${f.title}" inkl. Einreichungen wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteForm(f.id); load(); } catch (e) { toast(e.message, 'error'); } };
   const toggleActive = async (f) => { try { await API.updateForm(f.id, { active: f.active ? 0 : 1 }); load(); } catch (e) { toast(e.message, 'error'); } };
@@ -10851,8 +10848,8 @@ function FormBuilderModal({ form, onSaved, onClose }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="z. B. Neukunden-Onboarding" style={{ ...fld, height: 42 }}/></label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="Optionaler Einleitungstext" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="z. B. Neukunden-Onboarding" placeholder="z. B. Neukunden-Onboarding" style={{ ...fld, height: 42 }}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} aria-label="Optionaler Einleitungstext" placeholder="Optionaler Einleitungstext" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 13.5 }}><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}/> Aktiv (öffentlich erreichbar)</label>
 
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
@@ -10862,11 +10859,11 @@ function FormBuilderModal({ form, onSaved, onClose }) {
               {fields.map((f, i) => (
                 <div key={f.key} style={{ borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', padding: 12 }}>
                   <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                    <input value={f.label} onChange={(e) => upd(i, { label: e.target.value })} placeholder="Feldbezeichnung" style={{ ...fld, flex: 1 }}/>
+                    <input value={f.label} onChange={(e) => upd(i, { label: e.target.value })} aria-label="Feldbezeichnung" placeholder="Feldbezeichnung" style={{ ...fld, flex: 1 }}/>
                     <select value={f.type} onChange={(e) => upd(i, { type: e.target.value })} style={{ ...fld, width: 160, cursor: 'pointer' }}>{FIELD_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
                   </div>
                   {f.type === 'select' && (
-                    <input value={(f.options || []).join(', ')} onChange={(e) => upd(i, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} placeholder="Optionen, durch Komma getrennt" style={{ ...fld, marginBottom: 8 }}/>
+                    <input value={(f.options || []).join(', ')} onChange={(e) => upd(i, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} aria-label="Optionen, durch Komma getrennt" placeholder="Optionen, durch Komma getrennt" style={{ ...fld, marginBottom: 8 }}/>
                   )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, cursor: 'pointer', color: 'var(--fg-2)' }}><input type="checkbox" checked={!!f.required} onChange={(e) => upd(i, { required: e.target.checked })} style={{ width: 15, height: 15, accentColor: 'var(--accent)' }}/> Pflichtfeld</label>
@@ -10891,7 +10888,7 @@ function FormBuilderModal({ form, onSaved, onClose }) {
 
 function FormSubmissionsModal({ form, onClose }) {
   const [subs, setSubs] = useState(null);
-  useEffect(() => { API.formSubmissions(form.id).then((d) => setSubs(d.submissions || [])).catch(() => setSubs([])); }, [form.id]);
+  useEffect(() => { API.formSubmissions(form.id).then((d) => setSubs(d.submissions || [])).catch(loadFail(setSubs)); }, [form.id]);
   const labelFor = (k) => (form.fields.find((f) => f.key === k)?.label) || k;
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
@@ -10954,7 +10951,7 @@ function VaultApp({ onBack }) {
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
-  const load = () => API.vault().then((d) => setItems(d.entries || [])).catch(() => setItems([]));
+  const load = () => API.vault().then((d) => setItems(d.entries || [])).catch(loadFail(setItems));
   useEffect(() => { load(); }, []);
   const del = async (e) => { if (!await confirmDialog({ title: 'Zugang löschen?', message: `„${e.title}" wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteVault(e.id); load(); } catch (err) { toast(err.message, 'error'); } };
   const open = async (e) => { try { const d = await API.vaultEntry(e.id); setViewing(d.entry); } catch (err) { toast(err.message, 'error'); } };
@@ -10968,13 +10965,13 @@ function VaultApp({ onBack }) {
           : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 720 }}>
               {items.map((e) => (
-                <div key={e.id} className="nyza-listrow" onClick={() => open(e)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                <div key={e.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => open(e)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{Ic.lock(15)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.title}</div>
                     {(e.username || e.email) && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{e.username || e.email}</div>}
                   </div>
-                  <span className="task-kebab" title="Bearbeiten" onClick={(ev) => { ev.stopPropagation(); open(e); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex' }}>{Ic.more(16)}</span>
+                  <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Bearbeiten" className="task-kebab" title="Bearbeiten" onClick={(ev) => { ev.stopPropagation(); open(e); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex' }}>{Ic.more(16)}</span>
                 </div>
               ))}
             </div>
@@ -11048,7 +11045,7 @@ function VaultEntryModal({ entry, onSaved, onClose }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="z. B. Hosting-Account" style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="z. B. Hosting-Account" placeholder="z. B. Hosting-Account" style={fld}/></label>
           <div style={{ display: 'flex', gap: 10 }}>
             <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Benutzer</span><input value={username} onChange={(e) => setUsername(e.target.value)} style={fld}/></label>
             <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>E-Mail</span><input value={email} onChange={(e) => setEmail(e.target.value)} style={fld}/></label>
@@ -11060,13 +11057,13 @@ function VaultEntryModal({ entry, onSaved, onClose }) {
               <IconBtn size={42} title="Generieren" onClick={gen} style={{ border: '1px solid var(--border)', borderRadius: 'var(--r-sm)' }}>{Ic.bolt(15)}</IconBtn>
             </div>
           </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Link</span><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Link</span><input value={url} onChange={(e) => setUrl(e.target.value)} aria-label="https://" placeholder="https://…" style={fld}/></label>
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10 }}>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 8 }}><span style={{ flex: 1, fontSize: 12.5, fontWeight: 600 }}>Weitere Felder</span><Btn variant="glass" size="sm" icon={Ic.plus(12)} onClick={() => setFields((s) => [...s, { label: '', value: '', secret: false }])}>Feld</Btn></div>
             {fields.map((f, i) => (
               <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
-                <input value={f.label} onChange={(e) => setFields((s) => s.map((x, idx) => idx === i ? { ...x, label: e.target.value } : x))} placeholder="Bezeichnung" style={{ ...fld, width: 130 }}/>
-                <input value={f.value} onChange={(e) => setFields((s) => s.map((x, idx) => idx === i ? { ...x, value: e.target.value } : x))} placeholder="Wert" style={{ ...fld, flex: 1 }}/>
+                <input value={f.label} onChange={(e) => setFields((s) => s.map((x, idx) => idx === i ? { ...x, label: e.target.value } : x))} aria-label="Bezeichnung" placeholder="Bezeichnung" style={{ ...fld, width: 130 }}/>
+                <input value={f.value} onChange={(e) => setFields((s) => s.map((x, idx) => idx === i ? { ...x, value: e.target.value } : x))} aria-label="Wert" placeholder="Wert" style={{ ...fld, flex: 1 }}/>
                 <IconBtn size={32} title={f.secret ? 'Geheim' : 'Sichtbar'} onClick={() => setFields((s) => s.map((x, idx) => idx === i ? { ...x, secret: !x.secret } : x))} style={{ color: f.secret ? 'var(--accent)' : undefined }}>{Ic.lock(14)}</IconBtn>
                 <IconBtn size={32} title="Entfernen" onClick={() => setFields((s) => s.filter((_, idx) => idx !== i))}>{Ic.trash(13)}</IconBtn>
               </div>
@@ -11094,7 +11091,7 @@ function MailApp({ onBack }) {
   const [editing, setEditing] = useState(null);
   const [fetching, setFetching] = useState(false);
 
-  const loadBoxes = () => API.mailboxes().then((d) => { setBoxes(d.mailboxes || []); setImapAvail(!!d.imap_available); setActive((a) => a || (d.mailboxes?.[0]?.id ?? null)); }).catch(() => setBoxes([]));
+  const loadBoxes = () => API.mailboxes().then((d) => { setBoxes(d.mailboxes || []); setImapAvail(!!d.imap_available); setActive((a) => a || (d.mailboxes?.[0]?.id ?? null)); }).catch(loadFail(setBoxes));
   useEffect(() => { loadBoxes(); }, []);
   const box = (boxes || []).find((b) => b.id === active) || null;
   const loadMsgs = () => { if (!box || !box.imap_host) { setMsgs([]); return; } setMsgs(null); API.mailMessages(box.id).then((d) => setMsgs(d.messages || [])).catch((e) => { setMsgs([]); toast(e.message, 'error'); }); };
@@ -11217,23 +11214,23 @@ function MailboxModal({ mailbox, onSaved, onDeleted, onClose }) {
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <div style={{ display: 'flex', gap: 10 }}>
-            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Anzeigename</span><input value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="z. B. Büro" style={fld}/></label>
-            <label style={{ flex: 1.4, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>E-Mail</span><input value={f.email} onChange={(e) => set('email', e.target.value)} placeholder="name@firma.at" style={fld}/></label>
+            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Anzeigename</span><input value={f.name} onChange={(e) => set('name', e.target.value)} aria-label="z. B. Büro" placeholder="z. B. Büro" style={fld}/></label>
+            <label style={{ flex: 1.4, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>E-Mail</span><input value={f.email} onChange={(e) => set('email', e.target.value)} aria-label="name@firma.at" placeholder="name@firma.at" style={fld}/></label>
           </div>
           <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--fg-3)', marginTop: 4 }}>Empfang (IMAP)</div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <label style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>IMAP-Server</span><input value={f.imap_host} onChange={(e) => set('imap_host', e.target.value)} placeholder="imap.firma.at" style={fld}/></label>
+            <label style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>IMAP-Server</span><input value={f.imap_host} onChange={(e) => set('imap_host', e.target.value)} aria-label="imap.firma.at" placeholder="imap.firma.at" style={fld}/></label>
             <label style={{ width: 80, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Port</span><input type="number" value={f.imap_port} onChange={(e) => set('imap_port', e.target.value)} style={fld}/></label>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Benutzer</span><input value={f.imap_user} onChange={(e) => set('imap_user', e.target.value)} placeholder="(meist E-Mail)" style={fld}/></label>
+            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Benutzer</span><input value={f.imap_user} onChange={(e) => set('imap_user', e.target.value)} aria-label="(meist E-Mail)" placeholder="(meist E-Mail)" style={fld}/></label>
             <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Passwort</span><input type="password" value={f.imap_pass} onChange={(e) => set('imap_pass', e.target.value)} placeholder={mailbox.has_imap_pass ? '•••••••• (unverändert)' : ''} style={fld}/></label>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}><input type="checkbox" checked={f.imap_ssl} onChange={(e) => set('imap_ssl', e.target.checked)} style={{ width: 16, height: 16, accentColor: 'var(--accent)' }}/> SSL/TLS (Port 993)</label>
 
           <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.4, textTransform: 'uppercase', color: 'var(--fg-3)', marginTop: 4 }}>Versand (SMTP)</div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <label style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>SMTP-Server</span><input value={f.smtp_host} onChange={(e) => set('smtp_host', e.target.value)} placeholder="smtp.firma.at" style={fld}/></label>
+            <label style={{ flex: 2, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>SMTP-Server</span><input value={f.smtp_host} onChange={(e) => set('smtp_host', e.target.value)} aria-label="smtp.firma.at" placeholder="smtp.firma.at" style={fld}/></label>
             <label style={{ width: 80, display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Port</span><input type="number" value={f.smtp_port} onChange={(e) => set('smtp_port', e.target.value)} style={fld}/></label>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -11281,11 +11278,11 @@ function ComposeModal({ mailbox, initial, onClose }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
-          <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="An (Komma-getrennt)" style={fld}/>
-          <input value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Cc (optional)" style={fld}/>
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Betreff" style={fld}/>
+          <input value={to} onChange={(e) => setTo(e.target.value)} aria-label="An (Komma-getrennt)" placeholder="An (Komma-getrennt)" style={fld}/>
+          <input value={cc} onChange={(e) => setCc(e.target.value)} aria-label="Cc (optional)" placeholder="Cc (optional)" style={fld}/>
+          <input value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Betreff" placeholder="Betreff" style={fld}/>
           <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-            <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} rows={8} placeholder="Nachricht…" style={{ ...fld, flex: 1, resize: 'vertical' }}/>
+            <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} rows={8} aria-label="Nachricht" placeholder="Nachricht…" style={{ ...fld, flex: 1, resize: 'vertical' }}/>
             <SnippetPicker textareaRef={bodyRef} onInsert={setBody}/>
           </div>
         </div>
@@ -11304,7 +11301,7 @@ const portalLink = (token) => location.origin + (BASE || '') + '/portal/' + toke
 function KundenportalApp({ onBack }) {
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null);
-  const load = () => API.portals().then((d) => setItems(d.portals || [])).catch(() => setItems([]));
+  const load = () => API.portals().then((d) => setItems(d.portals || [])).catch(loadFail(setItems));
   useEffect(() => { load(); }, []);
   const del = async (p) => { if (!await confirmDialog({ title: 'Portal löschen?', message: `„${p.name}" wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deletePortal(p.id); load(); } catch (e) { toast(e.message, 'error'); } };
   const open = async (p) => { try { const d = await API.portal(p.id); setEditing(d.portal); } catch (e) { toast(e.message, 'error'); } };
@@ -11318,7 +11315,7 @@ function KundenportalApp({ onBack }) {
           : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 760 }}>
               {items.map((p) => (
-                <div key={p.id} className="nyza-listrow" onClick={() => open(p)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                <div key={p.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => open(p)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{Ic.users(15)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</div>
@@ -11419,7 +11416,7 @@ function PortalEditModal({ portal, onSaved, onClose }) {
               <Btn variant="primary" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(link); toast('Link kopiert', 'success'); }}>Kopieren</Btn>
             </div>
           )}
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Familie Müller" style={fld}/></label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} aria-label="z. B. Familie Müller" placeholder="z. B. Familie Müller" style={fld}/></label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kunde (Rechnungen/Angebote erscheinen automatisch)</span>
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}><option value="">— keiner —</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           </label>
@@ -11450,7 +11447,7 @@ function PortalEditModal({ portal, onSaved, onClose }) {
                 <option value="">Neuer Unterordner in: Hauptebene</option>
                 {folders.map((f) => <option key={f.id} value={f.id}>in „{f.name}"</option>)}
               </select>
-              <input value={newSubName} onChange={(e) => setNewSubName(e.target.value)} placeholder="z. B. Video Juli 2026" style={{ ...fld, flex: '1 1 140px', height: 36 }}/>
+              <input value={newSubName} onChange={(e) => setNewSubName(e.target.value)} aria-label="z. B. Video Juli 2026" placeholder="z. B. Video Juli 2026" style={{ ...fld, flex: '1 1 140px', height: 36 }}/>
               <Btn variant="glass" size="sm" disabled={!newSubName.trim()} onClick={createSubfolder} icon={Ic.plus(13)}>Erstellen & freigeben</Btn>
             </div>
           </div>
@@ -11495,7 +11492,7 @@ function PortalEditModal({ portal, onSaved, onClose }) {
 // ───── Activity view (upload history) ──────────────────────────────────────
 function ActivityView({ refreshTick }) {
   const [items, setItems] = useState(null);
-  useEffect(() => { API.activity().then((d) => setItems(d.activity || [])).catch(() => setItems([])); }, [refreshTick]);
+  useEffect(() => { API.activity().then((d) => setItems(d.activity || [])).catch(loadFail(setItems)); }, [refreshTick]);
 
   const meta = (kind) => ({
     file_uploaded:       { icon: Ic.upload,  label: 'Datei hochgeladen', color: 'var(--accent)' },
@@ -11544,7 +11541,7 @@ function ActivityView({ refreshTick }) {
 // ───── Papierkorb / Trash view ─────────────────────────────────────────────
 function TrashView({ refreshTick, onOpenFile, afterChange }) {
   const [files, setFiles] = useState(null);
-  const load = useCallback(() => { API.trash().then((d) => setFiles(d.files || [])).catch(() => setFiles([])); }, []);
+  const load = useCallback(() => { API.trash().then((d) => setFiles(d.files || [])).catch(loadFail(setFiles)); }, []);
   useEffect(() => { load(); }, [load, refreshTick]);
 
   const restore = async (f) => { try { await API.restoreFile(f.id); toast('Wiederhergestellt', 'success'); load(); afterChange && afterChange(); } catch (e) { toast(e.message, 'error'); } };
