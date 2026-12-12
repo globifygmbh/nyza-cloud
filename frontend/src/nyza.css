@@ -278,6 +278,12 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 .nyza-sidenav-item:focus-visible, .nyza-sidenav-sub:focus-visible, .nyza-kpi:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .nyza-pdf-card { transition: border-color .15s, transform .15s; }
 .nyza-pdf-card:hover { border-color: var(--border-hi) !important; transform: translateY(-2px); }
+/* Kontogruppe logo: light/dark version follows the app theme */
+.nyza-logo-for-dark { display: none !important; }
+[data-theme="dark"] .nyza-logo-for-light { display: none !important; }
+[data-theme="dark"] .nyza-logo-for-dark { display: block !important; }
+[data-theme="dark"] .nyza-logo-chip-dark { background: #fff; padding: 3px 8px; }
+:root:not([data-theme="dark"]) .nyza-logo-chip-light { background: #15161d; padding: 3px 8px; }
 .nyza-phonebar { display: none; }
 @media (max-width: 760px) {
   .nyza-hide-phone { display: none !important; }

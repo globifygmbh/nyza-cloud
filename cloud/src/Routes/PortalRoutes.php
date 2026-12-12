@@ -765,7 +765,8 @@ final class PortalRoutes
         $base = \Nyza\Mailer::kv('app_url');
         if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$base) return Json::err($res, 'Für dieses Portal ist keine E-Mail hinterlegt — bitte das Passwort verwenden.', 422, 'no_email');
         $link = rtrim($base, '/') . '/portal/' . $p['token'] . '#k=' . self::magicKey($p, time() + 86400);
-        $html = \Nyza\Mailer::html(['title' => 'Dein Zugang zu „' . $p['name'] . '“', 'intro' => 'Mit diesem Link kommst du ohne Passwort in dein Kundenportal. Er gilt 24 Stunden.',
+        $pb = \Nyza\Brand::forUser((int)$p['user_id']);
+        $html = \Nyza\Mailer::html(['brand' => $pb['custom'] ? $pb : null, 'title' => 'Dein Zugang zu „' . $p['name'] . '“', 'intro' => 'Mit diesem Link kommst du ohne Passwort in dein Kundenportal. Er gilt 24 Stunden.',
             'cta_label' => 'Portal öffnen', 'cta_url' => $link, 'note' => 'Du hast den Link nicht angefordert? Dann kannst du diese Mail ignorieren.']);
         if (!\Nyza\Mailer::send($email, 'Zugang zu „' . $p['name'] . '“', "Portal öffnen (24 h gültig): $link", null, null, $html)) return Json::err($res, 'Mail konnte nicht verschickt werden', 502);
         $masked = preg_replace('/^(.).*(@.*)$/', '$1•••$2', $email);

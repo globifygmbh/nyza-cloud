@@ -392,10 +392,12 @@ final class ShareRoutes
         $owner = $pdo->prepare('SELECT name, email FROM users WHERE id = ?');
         $owner->execute([$uid]);
         $o = $owner->fetch() ?: ['name' => 'Jemand', 'email' => null];
+        $brand = \Nyza\Brand::forUser($uid); // the sharer's Kontogruppe: own name/logo when set
 
-        $title = 'Dateien'; $count = null; $images = [];
+        $title = 'Dateien'; $count = null; $images = []; $kind = 'files';
         if ($share) {
             if ($share['folder_id']) {
+                $kind = 'folder';
                 $f = $pdo->prepare('SELECT name FROM folders WHERE id = ?'); $f->execute([(int)$share['folder_id']]);
                 $title = (string)($f->fetchColumn() ?: 'Ordner');
                 $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
@@ -410,33 +412,38 @@ final class ShareRoutes
                 }
             } elseif ($share['file_id']) {
                 $f = $pdo->prepare('SELECT name FROM files WHERE id = ?'); $f->execute([(int)$share['file_id']]);
-                $title = (string)($f->fetchColumn() ?: 'Datei'); $count = 1;
+                $title = (string)($f->fetchColumn() ?: 'Datei'); $count = 1; $kind = 'file';
             }
         }
         $expires = !empty($share['expires_at']) ? date('d.m.Y', strtotime((string)$share['expires_at'])) : null;
         $rows = [];
-        if ($count !== null) $rows[] = ['Inhalt', $count === 1 ? '1 Datei' : $count . ' Dateien'];
+        if ($kind !== 'files') $rows[] = [$kind === 'folder' ? 'Ordner' : 'Datei', $title];
+        if ($count !== null && $kind === 'folder') $rows[] = ['Inhalt', $count === 1 ? '1 Datei' : $count . ' Dateien'];
         $rows[] = ['Gültig bis', $expires ?: 'unbegrenzt'];
         if ($share && empty($share['allow_download'])) $rows[] = ['Download', 'nur ansehen'];
         if ($password) $rows[] = ['Passwort', $password];
 
         $isUpdate = $newFiles !== null;
+        $what = $kind === 'folder' ? 'einen Ordner' : ($kind === 'file' ? 'eine Datei' : 'Dateien');
         $subject = $isUpdate ? "Neu in „{$title}“" : "{$o['name']} hat „{$title}“ mit dir geteilt";
-        $intro = $isUpdate
-            ? (count($newFiles) ? (count($newFiles) === 1 ? '1 neue Datei ist online:' : count($newFiles) . ' neue Dateien sind online:') . "\n" . implode("\n", array_map(fn($n) => '• ' . $n, array_slice($newFiles, 0, 12))) . (count($newFiles) > 12 ? "\n… und " . (count($newFiles) - 12) . ' weitere' : '')
-               : "Es gibt neue Versionen in „{$title}“.")
-            : "{$o['name']} hat Dateien mit dir geteilt.";
-        $text = $subject . "\n\n" . $intro . "\n\n" . (trim($message) !== '' ? trim($message) . "\n\n" : '')
-              . "Öffnen: $url\n" . ($expires ? "Gültig bis $expires\n" : '') . ($password ? "Passwort: $password\n" : '') . "\n— " . \Nyza\Brand::name();
+        $headline = $isUpdate
+            ? (count($newFiles) ? "{$o['name']} hat " . (count($newFiles) === 1 ? 'eine neue Datei' : count($newFiles) . ' neue Dateien') . " hochgeladen" : "Neue Versionen in „{$title}“")
+            : "{$o['name']} hat {$what} mit dir geteilt";
+        $intro = $isUpdate && count($newFiles)
+            ? implode("\n", array_map(fn($n) => '• ' . $n, array_slice($newFiles, 0, 12))) . (count($newFiles) > 12 ? "\n… und " . (count($newFiles) - 12) . ' weitere' : '')
+            : '';
+        $text = $headline . "\n\n" . ($intro !== '' ? $intro . "\n\n" : '') . (trim($message) !== '' ? $o['name'] . ': ' . trim($message) . "\n\n" : '')
+              . "Öffnen: $url\n" . ($expires ? "Gültig bis $expires\n" : '') . ($password ? "Passwort: $password\n" : '') . "\n— " . $brand['name'];
         $html = \Nyza\Mailer::html([
-            'title' => $isUpdate ? "Neu in „{$title}“" : $title,
+            'title' => $headline,
             'intro' => $intro,
+            'message' => trim($message) !== '' ? ['from' => $o['name'], 'text' => trim($message)] : null,
             'images' => $images,
             'rows' => $rows,
-            'note' => trim($message) !== '' ? $o['name'] . ":\n" . trim($message) : null,
-            'cta_label' => $isUpdate ? 'Neue Dateien ansehen' : 'Dateien öffnen',
+            'cta_label' => $isUpdate ? 'Neue Dateien ansehen' : ($kind === 'folder' ? 'Ordner öffnen' : ($kind === 'file' ? 'Datei öffnen' : 'Dateien öffnen')),
             'cta_url' => $url,
-            'footer' => 'Geteilt von ' . $o['name'] . ' über ' . \Nyza\Brand::name(),
+            'footer' => 'Geteilt von ' . $o['name'] . ' über ' . $brand['name'],
+            'brand' => $brand['custom'] ? $brand : null,
         ]);
         $sent = 0;
         foreach ($emails as $to) {
@@ -670,6 +677,7 @@ final class ShareRoutes
                 'id' => (int)$ownerRow['id'], 'name' => $ownerRow['name'], 'email' => $ownerRow['email'],
                 'accent' => $ownerRow['accent'] ?? null, 'has_logo' => !empty($ownerRow['logo_path']),
             ] : null,
+            'brand' => $ownerRow ? (function ($b) { return $b['custom'] ? ['name' => $b['name'], 'logo' => $b['logo'], 'logo_dark' => $b['logo_dark']] : null; })(\Nyza\Brand::forUser((int)$ownerRow['id'])) : null,
         ];
 
         if ($share['folder_id']) {

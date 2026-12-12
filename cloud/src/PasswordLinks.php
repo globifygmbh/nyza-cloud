@@ -39,8 +39,9 @@ final class PasswordLinks
         if ($purpose === 'invite') {
             $subject = ($inviterName ? $inviterName . ' lädt dich' : 'Du wurdest') . " zu {$brand} ein";
             $html = Mailer::html([
-                'title' => 'Willkommen bei ' . $brand,
-                'intro' => ($inviterName ? $inviterName . ' hat' : 'Es wurde') . " ein Konto für dich angelegt. Leg jetzt dein Passwort fest, dann kannst du loslegen.",
+                'title' => $inviterName ? $inviterName . ' hat dich zu ' . $brand . ' eingeladen' : 'Willkommen bei ' . $brand,
+                'intro' => 'Dein Konto ist angelegt. Leg jetzt ein Passwort fest, dann kannst du direkt loslegen.',
+                'footer' => $brand . ' · Einladung für ' . $user['email'],
                 'rows' => [['Login', $user['email']], ['Link gültig', '7 Tage']],
                 'cta_label' => 'Passwort festlegen', 'cta_url' => $link,
             ]);
@@ -51,7 +52,8 @@ final class PasswordLinks
                 'title' => 'Neues Passwort festlegen',
                 'intro' => "Jemand (hoffentlich du) möchte das Passwort für {$user['email']} zurücksetzen. Der Link gilt 1 Stunde und nur einmal.",
                 'cta_label' => 'Neues Passwort festlegen', 'cta_url' => $link,
-                'note' => 'Warst du das nicht? Dann ignorier diese Mail einfach — dein Passwort bleibt, wie es ist.',
+                'note' => 'Warst du das nicht? Dann ignorier diese Mail einfach, dein Passwort bleibt, wie es ist.',
+                'footer' => $brand . ' · Sicherheit',
             ]);
             $text = "Neues Passwort festlegen (1 Stunde gültig): $link\n\nWarst du das nicht? Dann ignorier diese Mail.";
         }

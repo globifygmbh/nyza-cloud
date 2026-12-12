@@ -111,38 +111,108 @@ final class Mailer
     // ───── HTML template ────────────────────────────────────────────────────
 
     /**
-     * Branded, mail-client-safe HTML (tables + inline styles).
-     * $o: title, intro (plain text, newlines kept), cta_label, cta_url,
-     *     rows ([[label, value], …]), images ([url, …]), note, footer
+     * Branded, mail-client-safe HTML (tables + inline styles, light by default,
+     * a real dark version for Apple Mail/iOS via prefers-color-scheme).
+     * $o: title (the headline, said plainly: "Nic hat einen Ordner mit dir geteilt"),
+     *     intro (plain text, newlines kept), message ['from' => name, 'text' => …] (personal note),
+     *     images ([url, …]), cta_label, cta_url, rows ([[label, value], …], shown after the button),
+     *     note, footer, preheader (inbox preview text),
+     *     brand ['name' => …, 'logo' => public url|null] (a Kontogruppe's or company's own brand)
      */
     public static function html(array $o): string
     {
         $e = static fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
-        $brand = $e(Brand::name());
-        $accent = '#6d5efc';
-        $rows = '';
-        foreach ($o['rows'] ?? [] as [$k, $v]) {
-            $rows .= '<tr><td style="padding:6px 0;color:#7a7a86;font-size:13px;width:38%">' . $e($k) . '</td>'
-                   . '<td style="padding:6px 0;color:#16161d;font-size:13px;font-weight:600">' . $e($v) . '</td></tr>';
+        $brandName = trim((string)($o['brand']['name'] ?? '')) ?: Brand::name();
+        $brand = $e($brandName);
+        $accent = '#6a5cff';
+        $base = rtrim((string)(self::kv('app_url') ?? ''), '/');
+        $icon = Brand::icon();
+        // Own logo (Kontogruppe) first, else the uploaded app icon when there is a public address for it,
+        // else a lettered mark (SVG is unreliable in mail).
+        $abs = static fn($u) => is_string($u) && preg_match('~^https?://~', $u) ? $u : '';
+        $bl = $abs($o['brand']['logo'] ?? null);      // own logo for light backgrounds
+        $bd = $abs($o['brand']['logo_dark'] ?? null); // own logo for dark backgrounds
+        $own = $bl !== '' || $bd !== '';
+        $img = static fn($u, $cls = '', $extra = '') => '<img src="' . $e($u) . '" height="34" alt="' . $brand . '" class="' . $cls . '" style="display:block;height:34px;width:auto;max-width:200px;border:0' . $extra . '">';
+        $logoUrl = '';
+        if ($own && $bl !== '' && $bd !== '') {
+            // both versions: the mail app's light/dark mode picks one (Gmail always shows the light one)
+            $logo = $img($bl, 'nz-logo-l') . '<div class="nz-logo-d" style="display:none;max-height:0;overflow:hidden;mso-hide:all">' . $img($bd) . '</div>';
+        } elseif ($own) {
+            // one version only: give it a backing so it stays readable on the other background
+            $logo = '<table role="presentation" cellpadding="0" cellspacing="0"><tr><td class="' . ($bl !== '' ? 'nz-chip-l' : 'nz-chip-d') . '" style="border-radius:10px;' . ($bd !== '' ? 'background:#15161d;padding:6px 10px' : '') . '">' . $img($bl ?: $bd) . '</td></tr></table>';
+        } else {
+            $logoUrl = empty($o['brand']['name']) && $icon && $base !== '' && $icon['mime'] !== 'image/svg+xml' ? $base . '/api/branding/icon?v=' . rawurlencode($icon['v']) : '';
+            $logo = '';
+        }
+        $logo = $logo !== '' ? $logo : (!empty($logoUrl)
+            ? '<img src="' . $e($logoUrl) . '" width="32" height="32" alt="" style="display:block;width:32px;height:32px;border-radius:9px">'
+            : '<table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="32" height="32" align="center" bgcolor="' . $accent . '" style="width:32px;height:32px;border-radius:9px;background:' . $accent . ';background-image:linear-gradient(135deg,#7c6cff,#4f7dff);color:#ffffff;font-size:16px;font-weight:800;line-height:32px;text-align:center">' . $e(mb_strtoupper(mb_substr($brandName, 0, 1))) . '</td></tr></table>');
+
+        $initials = static function (string $n) { $p = preg_split('/\s+/', trim($n)) ?: []; return mb_strtoupper(mb_substr($p[0] ?? '?', 0, 1) . (isset($p[1]) ? mb_substr($p[1], 0, 1) : '')); };
+        $msg = '';
+        if (!empty($o['message']['text'])) {
+            $from = (string)($o['message']['from'] ?? '');
+            $msg = '<tr><td style="padding:24px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+                 . '<td width="40" valign="top" style="padding-top:2px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="36" height="36" align="center" bgcolor="#ece9ff" class="nz-avatar" style="width:36px;height:36px;border-radius:18px;background:#ece9ff;color:' . $accent . ';font-size:13px;font-weight:800;line-height:36px;text-align:center">' . $e($initials($from)) . '</td></tr></table></td>'
+                 . '<td style="padding-left:12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="nz-bubble" style="background:#f4f5f9;border-radius:4px 18px 18px 18px;padding:14px 18px">'
+                 . ($from !== '' ? '<div class="nz-strong" style="font-size:13px;font-weight:700;color:#11121a;padding-bottom:4px">' . $e($from) . '</div>' : '')
+                 . '<div class="nz-text" style="font-size:15px;line-height:1.55;color:#2b2d38">' . nl2br($e(trim((string)$o['message']['text']))) . '</div>'
+                 . '</td></tr></table></td></tr></table></td></tr>';
         }
         $imgs = '';
         foreach (array_slice($o['images'] ?? [], 0, 4) as $src) {
-            $imgs .= '<td style="padding:3px" width="25%"><img src="' . $e($src) . '" width="128" style="display:block;width:100%;height:96px;object-fit:cover;border-radius:8px;background:#eee" alt=""></td>';
+            $imgs .= '<td style="padding:0 3px" width="25%"><img src="' . $e($src) . '" alt="" style="display:block;width:100%;max-width:100%;height:92px;object-fit:cover;border-radius:12px;background:#eceef3"></td>';
         }
-        return '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
-            . '<body style="margin:0;background:#f3f3f6;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif">'
-            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f3f6;padding:32px 12px"><tr><td align="center">'
-            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 8px 30px rgba(20,20,40,.08)">'
-            . '<tr><td style="height:6px;background:linear-gradient(90deg,#7c6cff,#4aa3ff)"></td></tr>'
-            . '<tr><td style="padding:28px 32px 8px;font-size:13px;font-weight:700;color:' . $accent . ';letter-spacing:.2px">' . $brand . '</td></tr>'
-            . '<tr><td style="padding:0 32px;font-size:24px;line-height:1.25;font-weight:700;color:#16161d">' . $e($o['title'] ?? '') . '</td></tr>'
-            . (!empty($o['intro']) ? '<tr><td style="padding:14px 32px 0;font-size:15px;line-height:1.6;color:#3b3b47">' . nl2br($e($o['intro'])) . '</td></tr>' : '')
-            . ($imgs !== '' ? '<tr><td style="padding:20px 29px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' . $imgs . '</tr></table></td></tr>' : '')
-            . ($rows !== '' ? '<tr><td style="padding:20px 32px 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #ececf1;border-bottom:1px solid #ececf1;padding:6px 0">' . $rows . '</table></td></tr>' : '')
-            . (!empty($o['cta_url']) ? '<tr><td style="padding:26px 32px 4px"><a href="' . $e($o['cta_url']) . '" style="display:inline-block;background:' . $accent . ';color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:14px 26px;border-radius:12px">' . $e($o['cta_label'] ?? 'Öffnen') . '</a></td></tr>'
-                . '<tr><td style="padding:10px 32px 0;font-size:12px;color:#9a9aa5;word-break:break-all">' . $e($o['cta_url']) . '</td></tr>' : '')
-            . (!empty($o['note']) ? '<tr><td style="padding:18px 32px 0;font-size:13px;line-height:1.55;color:#5b5b66">' . nl2br($e($o['note'])) . '</td></tr>' : '')
-            . '<tr><td style="padding:28px 32px 28px;font-size:12px;color:#a0a0aa">' . $e($o['footer'] ?? ('Gesendet über ' . Brand::name())) . '</td></tr>'
+        $rows = '';
+        $rowList = $o['rows'] ?? [];
+        foreach ($rowList as $i => [$k, $v]) {
+            $line = $i > 0 ? 'border-top:1px solid #eceef3;' : '';
+            $rows .= '<tr><td class="nz-muted nz-line" style="' . $line . 'padding:11px 0;font-size:13.5px;color:#7a7e8c;white-space:nowrap;vertical-align:top">' . $e($k) . '</td>'
+                   . '<td align="right" class="nz-strong nz-line" style="' . $line . 'padding:11px 0 11px 16px;font-size:13.5px;font-weight:650;color:#11121a;text-align:right;word-break:break-word">' . $e($v) . '</td></tr>';
+        }
+        $pre = trim((string)($o['preheader'] ?? (!empty($o['message']['text']) ? $o['message']['text'] : ($o['intro'] ?? ''))));
+
+        return '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            . '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">'
+            . '<style>'
+            . ':root{color-scheme:light dark;supported-color-schemes:light dark}'
+            . '@media (max-width:520px){.nz-card{padding:28px 22px 26px !important;border-radius:20px !important}.nz-h1{font-size:23px !important}.nz-btn,.nz-btn a{display:block !important;width:100% !important;text-align:center !important;box-sizing:border-box}}'
+            . '@media (prefers-color-scheme:dark){'
+            . '.nz-bg{background:#0b0b10 !important}.nz-card{background:#15161d !important;border-color:#262833 !important}'
+            . '.nz-h1,.nz-strong{color:#f2f3f7 !important}.nz-text{color:#d7d9e2 !important}.nz-intro{color:#a8acba !important}.nz-muted{color:#8a8fa0 !important}'
+            . '.nz-bubble{background:#1e2029 !important}.nz-avatar{background:#2a2550 !important;color:#b3aaff !important}.nz-line{border-color:#262833 !important}'
+            . '.nz-link{color:#a79dff !important}.nz-foot{color:#6f7384 !important}.nz-brand{color:#f2f3f7 !important}'
+            . '.nz-logo-l{display:none !important}.nz-logo-d{display:block !important;max-height:none !important;overflow:visible !important}'
+            . '.nz-chip-l{background:#ffffff !important;padding:6px 10px !important}.nz-chip-d{background:transparent !important;padding:0 !important}}'
+            . '</style></head>'
+            . '<body class="nz-bg" style="margin:0;padding:0;background:#eef0f5;-webkit-font-smoothing:antialiased;font-family:-apple-system,BlinkMacSystemFont,\'SF Pro Text\',\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif">'
+            . ($pre !== '' ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">' . $e(mb_substr($pre, 0, 140)) . '</div>' : '')
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="nz-bg" style="background:#eef0f5"><tr><td align="center" style="padding:36px 14px 40px">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">'
+            // brand
+            . '<tr><td style="padding:0 6px 18px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td>' . $logo . '</td>'
+            // an own logo usually carries the name already, so it stands alone
+            . (!$own ? '<td class="nz-brand" style="padding-left:10px;font-size:15px;font-weight:700;color:#11121a;letter-spacing:-.2px">' . $brand . '</td>' : '')
+            . '</tr></table></td></tr>'
+            // card
+            . '<tr><td class="nz-card" style="background:#ffffff;border:1px solid #e3e6ee;border-radius:24px;padding:36px 36px 32px">'
+            . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'
+            . '<tr><td class="nz-h1" style="font-size:26px;line-height:1.25;font-weight:750;letter-spacing:-.5px;color:#0e0f15">' . $e($o['title'] ?? '') . '</td></tr>'
+            . (!empty($o['intro']) ? '<tr><td class="nz-intro" style="padding-top:10px;font-size:15.5px;line-height:1.6;color:#4a4e5c">' . nl2br($e($o['intro'])) . '</td></tr>' : '')
+            . $msg
+            . ($imgs !== '' ? '<tr><td style="padding:22px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>' . $imgs . '</tr></table></td></tr>' : '')
+            . (!empty($o['cta_url'])
+                ? '<tr><td style="padding:28px 0 0"><table role="presentation" cellpadding="0" cellspacing="0" class="nz-btn"><tr><td align="center" bgcolor="' . $accent . '" style="border-radius:14px;background:' . $accent . ';background-image:linear-gradient(135deg,#7c6cff,#4f7dff)">'
+                  . '<a href="' . $e($o['cta_url']) . '" style="display:inline-block;padding:15px 30px;font-size:15.5px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:14px;letter-spacing:-.1px">' . $e($o['cta_label'] ?? 'Öffnen') . '&nbsp;&rarr;</a>'
+                  . '</td></tr></table></td></tr>'
+                  . '<tr><td class="nz-muted" style="padding-top:12px;font-size:12.5px;line-height:1.5;color:#8b8f9c">Oder diesen Link öffnen:<br><a href="' . $e($o['cta_url']) . '" class="nz-link" style="color:' . $accent . ';text-decoration:none;word-break:break-all">' . $e($o['cta_url']) . '</a></td></tr>'
+                : '')
+            . ($rows !== '' ? '<tr><td style="padding-top:26px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="nz-line" style="border-top:1px solid #eceef3">' . $rows . '</table></td></tr>' : '')
+            . (!empty($o['note']) ? '<tr><td class="nz-muted" style="padding-top:20px;font-size:13px;line-height:1.55;color:#7a7e8c">' . nl2br($e($o['note'])) . '</td></tr>' : '')
+            . '</table></td></tr>'
+            // footer
+            . '<tr><td align="center" class="nz-foot" style="padding:22px 12px 0;font-size:12.5px;line-height:1.5;color:#8b8f9c">' . $e($o['footer'] ?? ('Gesendet über ' . $brandName)) . '</td></tr>'
             . '</table></td></tr></table></body></html>';
     }
 

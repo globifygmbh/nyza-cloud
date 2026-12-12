@@ -190,8 +190,9 @@ final class Notify
             $until = date('d.m.Y', strtotime((string)$sh['expires_at']));
             $subject = "Erinnerung: „{$title}“ ist nur noch bis {$until} verfügbar";
             $intro = "Der Link zu „{$title}“ läuft am {$until} ab. Lade dir die Dateien am besten jetzt herunter.";
-            $html = Mailer::html(['title' => "Nur noch bis {$until}", 'intro' => $intro, 'rows' => [['Freigabe', $title], ['Gültig bis', $until]],
-                'cta_label' => 'Jetzt öffnen', 'cta_url' => $url, 'footer' => 'Geteilt von ' . $o['name'] . ' über ' . Brand::name()]);
+            $html = Mailer::html(['title' => "„{$title}“ ist nur noch bis {$until} verfügbar", 'intro' => 'Lade dir die Dateien am besten jetzt herunter, danach ist der Link nicht mehr erreichbar.', 'rows' => [['Freigabe', $title], ['Gültig bis', $until]],
+                'cta_label' => 'Jetzt öffnen', 'cta_url' => $url, 'footer' => 'Geteilt von ' . $o['name'] . ' über ' . Brand::forUser((int)$sh['user_id'])['name'],
+                'brand' => Brand::forUser((int)$sh['user_id'])['custom'] ? Brand::forUser((int)$sh['user_id']) : null]);
             foreach (array_slice(array_filter(array_map('trim', explode(',', (string)$sh['notify_emails']))), 0, 20) as $to) {
                 if (filter_var($to, FILTER_VALIDATE_EMAIL) && Mailer::send($to, $subject, $intro . "\n\n" . $url, $o['email'], $o['name'], $html)) $sent++;
             }

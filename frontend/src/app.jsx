@@ -7,7 +7,7 @@ import { ContentPlanApp } from './contentplan.jsx';
 import { ListsApp } from './lists.jsx';
 import {
   Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, FileIcon, PhotoPlaceholder,
-  Toggle, CircularProgress, humanSize, timeAgo, ACCENTS, applyAccent, AppSideNav,
+  Toggle, CircularProgress, humanSize, timeAgo, ACCENTS, applyAccent, AppSideNav, loadMine, BrandLogo,
 } from './system.jsx';
 import { toast } from './toast.jsx';
 import { confirmDialog, openContextMenu } from './overlays.jsx';
@@ -1411,6 +1411,66 @@ function SaveBar({ dirty, busy, onSave, label = 'Speichern' }) {
   );
 }
 
+// Own name + logo (light/dark version) per Kontogruppe: mails to clients, share pages, app header.
+function GroupBrandCard() {
+  const [list, setList] = useState(null);
+  const [sel, setSel] = useState(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState('');
+  useEffect(() => { API.brandWorkspaces().then((d) => { const l = d.workspaces || []; setList(l); const first = l.find((w) => w.id === d.mine) || l[0]; if (first) { setSel(first.id); setName(first.brand_name || ''); } }).catch(() => setList([])); }, []);
+  if (!list || !list.length) return null;
+  const ws = list.find((w) => w.id === sel) || list[0];
+  const put = (w) => { setList((l) => l.map((x) => (x.id === w.id ? w : x))); loadMine(true).then(() => window.dispatchEvent(new Event('nyza-brand'))); };
+  const saveName = async () => { setBusy('name'); try { const d = await API.brandRename(ws.id, name.trim()); put(d.workspace); toast('Name gespeichert', 'success'); } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); } };
+  const pick = (variant) => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/webp';
+    inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; setBusy(variant); try { const d = await API.brandUpload(ws.id, variant, f); put(d.workspace); toast('Logo gespeichert', 'success'); } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); } };
+    inp.click();
+  };
+  const remove = async (variant) => { setBusy(variant); try { const d = await API.brandRemove(ws.id, variant); put(d.workspace); } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); } };
+  const base = (window.NYZA_BASE || '');
+  const src = (u) => (u && !/^https?:/.test(u) ? base + u : u);
+  const slot = (variant, label, bg, fg) => {
+    const url = variant === 'dark' ? ws.logo_dark : variant === 'icon' ? ws.icon : ws.logo;
+    return (
+      <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{label}</div>
+        <div style={{ height: 92, borderRadius: 'var(--r-md)', background: bg, border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 14 }}>
+          {url ? <img src={src(url)} alt={label} style={{ maxHeight: 52, maxWidth: '100%', objectFit: 'contain', borderRadius: variant === 'icon' ? 12 : 0 }}/> : <span style={{ fontSize: 12.5, color: fg }}>{variant === 'icon' ? 'Kein Icon' : 'Noch kein Logo'}</span>}
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <Btn variant="glass" size="sm" icon={busy === variant ? Ic.loader(13) : Ic.upload(13)} disabled={!!busy} onClick={() => pick(variant)}>{url ? 'Ersetzen' : 'Hochladen'}</Btn>
+          {url && <Btn variant="ghost" size="sm" disabled={!!busy} onClick={() => remove(variant)}>Entfernen</Btn>}
+        </div>
+      </div>
+    );
+  };
+  return (
+    <SettingsCard title="Logo & Name für Kunden" desc="Erscheint in allen Mails an Kunden, auf deinen Teilen-Seiten und oben in der Cloud. Mails zeigen automatisch die passende Version: helles Design bei Geräten im hellen Modus (und in Gmail), dunkles bei Geräten im dunklen Modus. Gibt es nur eine Version, wird sie für beide verwendet.">
+      {list.length > 1 && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, fontSize: 13, color: 'var(--fg-2)' }}>
+          Kontogruppe
+          <select value={ws.id} onChange={(e) => { const w = list.find((x) => x.id === Number(e.target.value)); setSel(w.id); setName(w.brand_name || ''); }}
+            style={{ height: 36, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg)', fontFamily: 'inherit', fontSize: 13.5 }}>
+            {list.map((w) => <option key={w.id} value={w.id}>{w.group}</option>)}
+          </select>
+        </label>
+      )}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 18, flexWrap: 'wrap' }}>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, z. B. Nyza Studio" aria-label="Name für Kunden"
+          style={{ flex: '1 1 220px', height: 40, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' }}/>
+        <Btn variant="primary" size="sm" disabled={busy === 'name' || name.trim() === (ws.brand_name || '')} icon={busy === 'name' ? Ic.loader(13) : Ic.check(13)} onClick={saveName}>Speichern</Btn>
+      </div>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+        {slot('light', 'Logo für helles Design', '#ffffff', '#8b8f9c')}
+        {slot('dark', 'Logo für dunkles Design', '#15161d', '#6f7384')}
+        {slot('icon', 'Icon (optional, quadratisch)', 'var(--surface-hi)', 'var(--fg-3)')}
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.5 }}>PNG, JPG oder WebP, max. 2 MB, am besten mit transparentem Hintergrund. Das Icon ersetzt das „N“ oben in der Seitenleiste und wird am iPhone zum Homescreen-Symbol, wenn man die Cloud dort ablegt. Ohne Icon fällt das „N“ weg, sobald ein Logo da ist.</div>
+    </SettingsCard>
+  );
+}
+
 function AppearanceSection({ user, theme, onTheme, onSaved }) {
   const [accent, setAccent] = useState(user.accent || 'violet');
   const [showRecent, setShowRecent] = useState(() => { try { return localStorage.getItem('nyza.showRecent') !== '0'; } catch { return true; } });
@@ -1458,6 +1518,7 @@ function AppearanceSection({ user, theme, onTheme, onSaved }) {
           ))}
         </div>
       </SettingsCard>
+      <GroupBrandCard/>
       <SettingsCard title="„Zuletzt geöffnet“ auf der Startseite" desc="Zeigt deine zuletzt angesehenen Dateien oben auf „Meine Dateien“."
         right={<Toggle on={showRecent} onClick={() => { const v = !showRecent; setShowRecent(v); try { localStorage.setItem('nyza.showRecent', v ? '1' : '0'); } catch {} window.dispatchEvent(new Event('nyza.prefchange')); }}/>}/>
     </>
@@ -1613,6 +1674,15 @@ function RailButton({ icon, label, active, badge, onClick, children }) {
 }
 
 function SidebarRail({ active, activeApp, user, theme, onTheme, onNavigate, onAccount, onLogout, onTogglePanel, panelOpen, showPanelToggle }) {
+  const brand = useMyBrand();
+  // iOS takes the home-screen icon from the page when you add it, so the group's icon wins there too.
+  useEffect(() => {
+    if (!brand?.icon) return;
+    const el = document.querySelector('link[rel="apple-touch-icon"]');
+    if (el) el.setAttribute('href', brandSrc(brand.icon));
+  }, [brand?.icon]);
+  // Own icon replaces the "N"; with only a logo (shown in the panel) the "N" goes, so no two marks sit side by side.
+  const hideMark = !brand?.icon && !!(brand?.logo || brand?.logo_dark);
   const { pinned, allowed, apps, save } = usePinnedApps(user);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
@@ -1629,11 +1699,13 @@ function SidebarRail({ active, activeApp, user, theme, onTheme, onNavigate, onAc
       padding: '16px 0 14px', borderRight: '1px solid var(--border)', background: 'var(--surface)', position: 'relative', zIndex: 3,
       backdropFilter: 'blur(var(--blur)) saturate(180%)', WebkitBackdropFilter: 'blur(var(--blur)) saturate(180%)',
     }}>
-      <button onClick={() => onNavigate({ name: 'files' })} title="Meine Dateien" aria-label="Startseite" style={{ width: 44, height: 44, border: 'none', background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 6, padding: 0 }}>
-        {user?.has_logo
+      {!hideMark && <button onClick={() => onNavigate({ name: 'files' })} title="Meine Dateien" aria-label="Startseite" style={{ width: 44, height: 44, border: 'none', background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 6, padding: 0 }}>
+        {brand?.icon
+          ? <img src={brandSrc(brand.icon)} alt="" style={{ width: 38, height: 38, borderRadius: 12, objectFit: 'cover' }}/>
+          : user?.has_logo
           ? <img src={API.logoUrl(user.id, user.logo_v)} alt="" style={{ maxWidth: 44, maxHeight: 40, objectFit: 'contain' }}/>
           : <span style={{ width: 38, height: 38, borderRadius: 12, background: 'var(--accent-grad)', color: '#fff', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px -8px var(--accent-glow)' }}>N</span>}
-      </button>
+      </button>}
       {showPanelToggle && (
         <button onClick={onTogglePanel} title={panelOpen ? 'Ordnerspalte ausblenden' : 'Ordnerspalte einblenden'} aria-label="Ordnerspalte umschalten" style={{ width: 28, height: 22, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-hi)', color: 'var(--fg-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
           {panelOpen ? Ic.chevronL(13) : Ic.chevronR(13)}
@@ -1685,6 +1757,26 @@ function SidebarRail({ active, activeApp, user, theme, onTheme, onNavigate, onAc
 }
 
 // Folder tree with connecting lines; expanded state remembered per browser.
+// The own Kontogruppe's brand (logos + icon), refreshed when it is changed in the settings.
+function useMyBrand() {
+  const [b, setB] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => loadMine().then((d) => { if (alive) setB(d); });
+    load(); window.addEventListener('nyza-brand', load);
+    return () => { alive = false; window.removeEventListener('nyza-brand', load); };
+  }, []);
+  return b;
+}
+const brandSrc = (u) => (u && !/^https?:/.test(u) ? (window.NYZA_BASE || '') + u : u);
+
+// The own Kontogruppe's logo above the folder panel (only when one is set).
+function MyBrandRow() {
+  const b = useMyBrand();
+  if (!b || !(b.logo || b.logo_dark)) return null;
+  return <div style={{ padding: '2px 4px 16px', display: 'flex' }}><BrandLogo brand={b} height={28}/></div>;
+}
+
 function FolderPanel({ stats, allFolders, activeFolderId, active, onNavigate, onUpload, onSearch, onNewFolder }) {
   const [open, setOpen] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('nyza.tree') || '[]')); } catch { return new Set(); } });
   const byParent = useMemo(() => {
@@ -1739,6 +1831,7 @@ function FolderPanel({ stats, allFolders, activeFolderId, active, onNavigate, on
       width: 256, height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', padding: '18px 12px 14px',
       borderRight: '1px solid var(--border)', background: 'color-mix(in oklab, var(--surface) 60%, transparent)',
     }}>
+      <MyBrandRow/>
       <Btn variant="primary" size="md" icon={Ic.upload(16)} full onClick={onUpload}>Hochladen</Btn>
       <button onClick={onSearch} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginTop: 10, padding: '9px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-3)', fontSize: 13, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
         <span style={{ display: 'inline-flex' }}>{Ic.search(15)}</span><span style={{ flex: 1 }}>Suchen…</span>

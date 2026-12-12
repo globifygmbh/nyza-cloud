@@ -19,6 +19,7 @@ use Nyza\Routes\ActivityRoutes;
 use Nyza\Routes\AdminRoutes;
 use Nyza\Routes\AgbRoutes;
 use Nyza\Routes\MigrateRoutes;
+use Nyza\Routes\BrandRoutes;
 use Nyza\Routes\AuthRoutes;
 use Nyza\Routes\CalendarRoutes;
 use Nyza\Routes\CompanyRoutes;
@@ -319,6 +320,7 @@ PushRoutes::mount($app);
 WebDavRoutes::mount($app);
 AgbRoutes::mount($app);
 MigrateRoutes::mount($app);
+BrandRoutes::mount($app);
 
 /** Asset / SPA fallback for all non-API GETs. */
 $app->get('/{path:.+}', function ($req, $res, $args) use ($assetsRoot, $serveSpa, $basePath) {

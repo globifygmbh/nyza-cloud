@@ -93,7 +93,9 @@ final class SettingsRoutes
         $to = (string)$u->fetchColumn();
         try {
             \Nyza\Mailer::viaResend($rs, $to, 'Test: Mailversand funktioniert', 'Diese Testmail kam über Resend.', \Nyza\Mailer::html([
-                'title' => 'Mailversand funktioniert ✓', 'intro' => "Diese Testmail wurde über Resend verschickt.\nAb jetzt laufen alle Mails der Cloud über diesen Absender.",
+                'title' => 'Mailversand funktioniert', 'intro' => 'Diese Testmail kam über Resend. Ab jetzt verschickt die Cloud alle Mails über diesen Absender und in diesem Design.',
+                'message' => ['from' => \Nyza\Brand::name(), 'text' => "So sieht eine persönliche Nachricht aus, z. B. wenn du einen Ordner teilst.\nLG"],
+                'cta_label' => 'Cloud öffnen', 'cta_url' => (string)(\Nyza\Mailer::kv('app_url') ?: ''),
                 'rows' => [['Absender', $rs['from']], ['Empfänger', $to]],
             ]), null, [], true);
         } catch (\Throwable $e) {

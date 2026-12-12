@@ -93,6 +93,58 @@ final class Brand
         return ['rel' => $rel, 'mime' => $mime, 'sizes' => $sizes, 'v' => (string)@filemtime($abs)];
     }
 
+    /**
+     * What clients see for shares from this Kontogruppe: its own name/logo when set,
+     * else the installation's. logo = public URL (needs the saved app address), or null.
+     * custom = true only when the group set something itself.
+     */
+    public static function forWorkspace(int $wsId): array
+    {
+        static $cache = [];
+        if (isset($cache[$wsId])) return $cache[$wsId];
+        $row = null;
+        try { $s = Database::pdo()->prepare('SELECT brand_name, brand_logo, brand_logo_dark, brand_icon FROM workspaces WHERE id = ?'); $s->execute([$wsId]); $row = $s->fetch() ?: null; }
+        catch (\Throwable $e) {} // columns missing until migration 074 ran
+        $name = trim((string)($row['brand_name'] ?? ''));
+        $base = rtrim((string)(Mailer::kv('app_url') ?? ''), '/');
+        $url = function (?string $rel, string $variant) use ($wsId, $base): ?string {
+            $rel = trim((string)$rel);
+            if ($rel === '' || !is_file(Storage::abs($rel))) return null;
+            return ($base !== '' ? $base : '') . '/api/branding/ws/' . $wsId . '/logo?variant=' . $variant . '&v=' . (string)@filemtime(Storage::abs($rel));
+        };
+        $light = $url($row['brand_logo'] ?? null, 'light');
+        $dark = $url($row['brand_logo_dark'] ?? null, 'dark');
+        $icon = $url($row['brand_icon'] ?? null, 'icon');
+        return $cache[$wsId] = [
+            'name' => $name !== '' ? $name : self::name(),
+            'logo' => $light, 'logo_dark' => $dark,       // relative when no app address is saved (fine in the app, not in mails)
+            'icon' => $icon,
+            'custom' => $name !== '' || $light || $dark || $icon,
+        ];
+    }
+
+    /** Column of a brand image variant: 'light' (logo for light backgrounds), 'dark', 'icon'. */
+    public static function brandColumn(string $variant): string
+    {
+        return ['dark' => 'brand_logo_dark', 'icon' => 'brand_icon'][$variant] ?? 'brand_logo';
+    }
+
+    /** Stored path of a Kontogruppe image variant ('light'|'dark'|'icon'), or null. */
+    public static function workspaceLogoPath(int $wsId, string $variant): ?string
+    {
+        try {
+            $s = Database::pdo()->prepare('SELECT ' . self::brandColumn($variant) . ' FROM workspaces WHERE id = ?');
+            $s->execute([$wsId]);
+            $rel = trim((string)$s->fetchColumn());
+            return $rel !== '' && is_file(Storage::abs($rel)) ? $rel : null;
+        } catch (\Throwable $e) { return null; }
+    }
+
+    public static function forUser(int $uid): array
+    {
+        return self::forWorkspace(WorkspaceContext::of($uid));
+    }
+
     /** Short name for the PWA/home-screen icon; falls back to the first word. */
     public static function shortName(): string
     {

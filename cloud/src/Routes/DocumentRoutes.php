@@ -741,7 +741,8 @@ final class DocumentRoutes
         $sender = trim((string)($co['brand_name'] ?? '')) ?: trim((string)($co['legal_name'] ?? '')) ?: \Nyza\Brand::name();
         $html = \Nyza\Mailer::html([
             'title' => ($isOffer ? 'Angebot ' : 'Rechnung ') . $d['number'],
-            'intro' => $body !== '' ? $body : ($isOffer ? 'Anbei unser Angebot als PDF.' : 'Anbei die Rechnung als PDF.'),
+            'intro' => $isOffer ? 'Das Angebot liegt dieser Mail als PDF bei.' : 'Die Rechnung liegt dieser Mail als PDF bei.',
+            'message' => $body !== '' ? ['from' => $sender, 'text' => $body] : null,
             'rows' => array_values(array_filter([
                 ['Betrag', number_format((float)$d['gross'], 2, ',', '.') . ' €'],
                 $due ? ['Fällig bis', $due] : null,
@@ -749,10 +750,20 @@ final class DocumentRoutes
                 !$isOffer ? ['Verwendungszweck', $d['number']] : null,
             ])),
             'footer' => $sender . (!empty($co['email']) ? ' · ' . $co['email'] : ''),
+            'brand' => ['name' => $sender, 'logo' => self::companyLogoUrl($cid)],
         ]);
         $pdf = self::renderPdfBytes($uid, $cid, $d);
         return \Nyza\Mailer::send($to, $subject, ($body !== '' ? $body : $subject) . "\n\n— " . $sender, $co['email'] ?? null, $sender, $html,
             [['name' => $d['number'] . '.pdf', 'mime' => 'application/pdf', 'data' => $pdf]]);
+    }
+
+    /** Public URL of the company's Rechnungs-Logo for mails, or null (no logo / no saved app address). */
+    private static function companyLogoUrl(int $cid): ?string
+    {
+        $abs = CompanyRoutes::logoFile($cid);
+        $base = rtrim((string)(\Nyza\Mailer::kv('app_url') ?? ''), '/');
+        if ($abs === null || $base === '' || str_ends_with(strtolower($abs), '.svg')) return null;
+        return $base . '/api/branding/company/' . $cid . '/logo?v=' . (string)@filemtime($abs);
     }
 
     /** For automatic Abo invoices: mail to the contact's address. False if there is none or sending failed. */

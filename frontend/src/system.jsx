@@ -180,6 +180,32 @@ export function NyzaWordmark({ size = 18 }) {
 }
 
 
+// The logged-in user's Kontogruppe brand (own logo for the app header); null outside the app.
+let _mineCache = null;
+let _minePromise = null;
+export function loadMine(refresh) {
+  if (refresh) { _mineCache = null; _minePromise = null; }
+  let hasToken = false; try { hasToken = !!localStorage.getItem('nyza.token'); } catch {}
+  if (!hasToken) return Promise.resolve(null);
+  if (_minePromise) return _minePromise;
+  _minePromise = import('./api.js').then((m) => m.API.brandMine()).then((d) => (_mineCache = d.brand || null)).catch(() => null);
+  return _minePromise;
+}
+
+/**
+ * A logo with a light- and a dark-background version: shows the one that fits the
+ * current theme. With only one version it gets a soft backing on the other theme
+ * so a dark logo stays readable in dark mode (and a white one in light mode).
+ */
+export function BrandLogo({ brand, height = 30, style = {} }) {
+  const base = (typeof window !== 'undefined' && window.NYZA_BASE) || '';
+  const abs = (u) => (u && !/^https?:/.test(u) ? base + u : u);
+  const light = abs(brand.logo), dark = abs(brand.logo_dark);
+  const img = (src, cls) => <img src={src} alt={brand.name || 'Logo'} className={cls} style={{ height, maxWidth: 200, objectFit: 'contain', display: 'block', ...style }}/>;
+  if (light && dark) return <span style={{ display: 'inline-flex' }}>{img(light, 'nyza-logo-for-light')}{img(dark, 'nyza-logo-for-dark')}</span>;
+  return <span className={light ? 'nyza-logo-chip-dark' : 'nyza-logo-chip-light'} style={{ display: 'inline-flex', borderRadius: 8 }}>{img(light || dark)}</span>;
+}
+
 // Cached across mounts: every public page renders a brand mark, and they must
 // not each fire their own request.
 let _brandCache = null;
@@ -205,11 +231,16 @@ function loadBrand(uid) {
  */
 export function BrandMark({ size = 18, uid, style = {} }) {
   const [brand, setBrand] = React.useState(() => (_brandCache && _brandCache.key === (uid || 'default') ? _brandCache.value : null));
+  const [mine, setMine] = React.useState(_mineCache);
   React.useEffect(() => {
     let alive = true;
     loadBrand(uid).then((d) => { if (alive) setBrand(d); });
-    return () => { alive = false; };
+    const refreshMine = () => loadMine().then((d) => { if (alive) setMine(d); });
+    if (!uid) { refreshMine(); window.addEventListener('nyza-brand', refreshMine); } // inside the app: the own Kontogruppe's logo
+    return () => { alive = false; window.removeEventListener('nyza-brand', refreshMine); };
   }, [uid]);
+  const ws = uid ? brand?.ws : mine;
+  if (ws && (ws.logo || ws.logo_dark)) return <BrandLogo brand={ws} height={size * 1.7} style={style}/>;
 
   if (brand && brand.has_logo && brand.user_id) {
     const base = (typeof window !== 'undefined' && window.NYZA_BASE) || '';

@@ -4,7 +4,7 @@
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { API, BASE, getToken } from './api.js';
 import {
-  Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, FileIcon, PhotoPlaceholder,
+  Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, BrandLogo, FileIcon, PhotoPlaceholder,
   humanSize, applyAccent,
 } from './system.jsx';
 import { Dropzone, UploadRow, MediaViewer, UploadReview, folderTone, DOC_STATUS, PdfViewer } from './app.jsx';
@@ -53,11 +53,13 @@ export function CenteredMessage({ title, desc }) {
 }
 
 // Shared top bar: owner's logo (left, if any) + "Geteilt von <name> via Nyza".
-function ShareHeader({ owner }) {
+function ShareHeader({ owner, brand }) {
   return (
     <div className="nyza-share-top" style={{ padding: '20px 24px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-        {owner?.has_logo && <img src={API.logoUrl(owner.id)} alt={owner?.name} style={{ maxHeight: 32, maxWidth: 160, objectFit: 'contain' }}/>}
+        {brand && (brand.logo || brand.logo_dark)
+          ? <BrandLogo brand={brand} height={32}/>
+          : owner?.has_logo && <img src={API.logoUrl(owner.id)} alt={owner?.name} style={{ maxHeight: 32, maxWidth: 160, objectFit: 'contain' }}/>}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', flexShrink: 0 }}>
         {owner?.name ? <>Geteilt von <b style={{ color: 'var(--fg-2)', fontWeight: 600 }}>{owner.name}</b> · via</> : 'via'} <NyzaWordmark size={11}/>
@@ -324,7 +326,7 @@ export function PublicSharePage({ token }) {
   if (galleryMode) {
     return (
       <div style={{ height: '100%', overflow: 'auto', position: 'relative', zIndex: 1 }}>
-        <ShareHeader owner={data.owner}/>
+        <ShareHeader owner={data.owner} brand={data.brand}/>
 
         {(() => { const cv = data.cover_file_id && mediaAll.find((m) => m.id === data.cover_file_id); return cv ? (
           <div style={{ maxWidth: 1400, margin: '0 auto', padding: '24px 28px 0' }}>
@@ -523,7 +525,9 @@ export function PublicSharePage({ token }) {
           borderBottom: '1px solid var(--border)', background: 'var(--surface)', flexShrink: 0,
           backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)',
         }}>
-          {data.owner?.has_logo
+          {data.brand && (data.brand.logo || data.brand.logo_dark)
+            ? <BrandLogo brand={data.brand} height={28}/>
+            : data.owner?.has_logo
             ? <img src={API.logoUrl(data.owner.id)} alt={data.owner?.name} style={{ maxHeight: 28, maxWidth: 110, objectFit: 'contain', flexShrink: 0 }}/>
             : <span style={{ color: 'var(--accent)', display: 'inline-flex', flexShrink: 0 }}>{Ic.filePdf(20)}</span>}
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -544,7 +548,7 @@ export function PublicSharePage({ token }) {
 
   return (
     <div style={{ height: '100%', overflow: 'auto', position: 'relative', zIndex: 1 }}>
-      <ShareHeader owner={data.owner}/>
+      <ShareHeader owner={data.owner} brand={data.brand}/>
 
       <div className="nyza-share-hero" style={{ padding: '40px 40px 60px', display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 60, alignItems: 'center' }}>
         <div style={{ minWidth: 0 }}>
@@ -1494,7 +1498,7 @@ export function PublicPortalPage({ token }) {
   const ext = (kind, token) => location.origin + base + '/' + kind + '/' + token;
   return (
     <div style={{ height: '100%', overflow: 'auto', position: 'relative', zIndex: 1 }}>
-      <ShareHeader owner={data.owner}/>
+      <ShareHeader owner={data.owner} brand={data.brand}/>
       <div style={{ maxWidth: 1100, margin: '0 auto', padding: '24px 28px 70px' }}>
         <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 40, fontWeight: 600, letterSpacing: -1.2, margin: 0 }}>{data.name}</h1>
         {data.intro && <p style={{ fontSize: 14.5, color: 'var(--fg-2)', marginTop: 12, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{data.intro}</p>}

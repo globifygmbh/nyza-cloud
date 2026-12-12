@@ -517,6 +517,8 @@ final class AuthRoutes
             'is_default'  => \Nyza\Brand::name() === \Nyza\Brand::DEFAULT_NAME,
             'short_name'  => \Nyza\Brand::shortName(),
             'icon'        => \Nyza\Brand::icon(),
+            // that owner's Kontogruppe brand (light/dark logo) when the page asked for a specific owner
+            'ws'          => $uid > 0 ? (function ($b) { return $b['custom'] ? ['name' => $b['name'], 'logo' => $b['logo'], 'logo_dark' => $b['logo_dark']] : null; })(\Nyza\Brand::forUser((int)$row['id'])) : null,
         ]);
     }
 
