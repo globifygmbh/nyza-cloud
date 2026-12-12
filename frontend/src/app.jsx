@@ -3004,43 +3004,106 @@ function FolderLockModal({ folder, mode, onClose, onDone }) {
 // ───── Move modal (folder picker) ───────────────────────────────────────────
 // `excludeId` removes a folder + its descendants from the targets (moving a
 // folder into its own subtree is invalid). `allowRoot` adds a top-level target.
-export function MoveModal({ title = 'Verschieben nach', allFolders, excludeId, allowRoot = true, onMove, onClose }) {
+export function MoveModal({ title = 'Verschieben nach', allFolders, excludeId, allowRoot = true, startId = null, onMove, onClose }) {
   const [busy, setBusy] = useState(false);
-  const rows = folderTreeRows(allFolders, excludeId);
+  const [q, setQ] = useState('');
+  // Allowed targets: everything except the moved folders and their subtrees.
+  const allowed = useMemo(() => folderTreeRows(allFolders, excludeId).map((r) => r.f), [allFolders, excludeId]);
+  const byId = useMemo(() => Object.fromEntries(allowed.map((f) => [f.id, f])), [allowed]);
+  const [cur, setCur] = useState(() => (startId && byId[startId] ? startId : null));
+  const subCount = useMemo(() => { const c = {}; allowed.forEach((f) => { if (f.parent_id) c[f.parent_id] = (c[f.parent_id] || 0) + 1; }); return c; }, [allowed]);
+  const pathOf = (id) => { const p = []; for (let f = byId[id]; f; f = byId[f.parent_id]) p.unshift(f); return p; };
+  const crumbs = cur ? pathOf(cur) : [];
+  const needle = q.trim().toLowerCase();
+  const list = needle
+    ? allowed.filter((f) => f.name.toLowerCase().includes(needle)).slice(0, 60)
+    : allowed.filter((f) => (f.parent_id || null) === cur);
+  const canPick = cur != null || allowRoot;
 
   const pick = async (target) => {
     setBusy(true);
     try { await onMove(target); } finally { setBusy(false); }
   };
+  const open = (id) => { setCur(id); setQ(''); };
 
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
-      <Glass style={{ width: '100%', maxWidth: 480, borderRadius: 'var(--r-xl)', padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: '80vh' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 36, height: 36, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.folder(17)}</div>
+      <Glass style={{ width: '100%', maxWidth: 620, borderRadius: 'var(--r-xl)', padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', height: 'min(640px, 85vh)' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ padding: '18px 20px 12px', display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.folder(16)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{title}</h2>
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
-        <div style={{ overflowY: 'auto', padding: 8 }}>
-          {allowRoot && (
-            <button disabled={busy} onClick={() => pick(null)} style={moveRowStyle(0)}>
-              <span style={{ color: 'var(--fg-3)' }}>{Ic.home(15)}</span>Hauptebene (kein Ordner)
-            </button>
+        <div style={{ padding: '0 20px 10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', height: 38, borderRadius: 'var(--r-sm)', border: '1px solid var(--border)', background: 'var(--surface-hi)', color: 'var(--fg-3)' }}>
+            {Ic.search(15)}
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ordner suchen …"
+              style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', color: 'var(--fg)', fontFamily: 'inherit', fontSize: 14 }}/>
+            {q && <IconBtn size={24} onClick={() => setQ('')}>{Ic.close(12)}</IconBtn>}
+          </div>
+        </div>
+        {!needle && (
+          <div style={{ padding: '0 20px 10px', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', fontSize: 13 }}>
+            <button onClick={() => open(null)} style={crumbStyle(cur == null)}>{Ic.home(13)} Hauptebene</button>
+            {crumbs.map((f) => (
+              <React.Fragment key={f.id}>
+                <span style={{ color: 'var(--fg-4)' }}>{Ic.chevronR(12)}</span>
+                <button onClick={() => open(f.id)} style={crumbStyle(f.id === cur)}>{f.name}</button>
+              </React.Fragment>
+            ))}
+          </div>
+        )}
+        <div style={{ flex: 1, overflowY: 'auto', padding: '4px 20px 16px', borderTop: '1px solid var(--border)' }}>
+          {needle ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, paddingTop: 8 }}>
+              {list.map((f) => (
+                <button key={f.id} onClick={() => open(f.id)} style={{ ...moveRowStyle(0), alignItems: 'center' }}>
+                  <span style={{ color: 'var(--accent)' }}>{f.kind === 'gallery' ? Ic.fileImg(16) : Ic.folder(16)}</span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--fg-4)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {['Hauptebene', ...pathOf(f.parent_id).map((p) => p.name)].join(' › ')}
+                    </div>
+                  </span>
+                  <span style={{ color: 'var(--fg-4)' }}>{Ic.chevronR(13)}</span>
+                </button>
+              ))}
+              {list.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13 }}>Kein Ordner gefunden.</div>}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 10, paddingTop: 12 }}>
+              {list.map((f) => (
+                <button key={f.id} onClick={() => open(f.id)} title={f.name} style={{
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '14px 8px 10px',
+                  borderRadius: 'var(--r-md)', border: '1px solid var(--border)', background: 'var(--surface-hi)',
+                  color: 'var(--fg)', cursor: 'pointer', fontFamily: 'inherit', minWidth: 0,
+                }}>
+                  <span style={{ color: 'var(--accent)' }}>{f.kind === 'gallery' ? Ic.fileImg(34) : Ic.folder(34)}</span>
+                  <span style={{ fontSize: 12.5, fontWeight: 500, width: '100%', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                  <span style={{ fontSize: 11, color: 'var(--fg-4)' }}>{subCount[f.id] ? subCount[f.id] + ' Unterordner' : 'keine Unterordner'}</span>
+                </button>
+              ))}
+              {list.length === 0 && <div style={{ gridColumn: '1 / -1', padding: 24, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13 }}>Keine Unterordner – du kannst hierher verschieben.</div>}
+            </div>
           )}
-          {rows.map(({ f, depth }) => (
-            <button key={f.id} disabled={busy} onClick={() => pick(f.id)} style={moveRowStyle(depth)}>
-              <span style={{ color: 'var(--accent)' }}>{f.kind === 'gallery' ? Ic.fileImg(15) : Ic.folder(15)}</span>
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
-              <span style={{ fontSize: 11, color: 'var(--fg-4)' }}>{f.item_count || 0}</span>
-            </button>
-          ))}
-          {rows.length === 0 && !allowRoot && (
-            <div style={{ padding: 20, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13 }}>Keine möglichen Zielordner.</div>
-          )}
+        </div>
+        <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Ziel: <b style={{ color: 'var(--fg)' }}>{cur ? byId[cur]?.name : 'Hauptebene'}</b>
+          </div>
+          <Btn variant="glass" onClick={onClose}>Abbrechen</Btn>
+          <Btn variant="primary" disabled={busy || !canPick} icon={busy ? Ic.loader(14) : Ic.folder(14)} onClick={() => pick(cur)}>Hierher verschieben</Btn>
         </div>
       </Glass>
     </div>
   );
+}
+function crumbStyle(active) {
+  return {
+    display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 8px', borderRadius: 'var(--r-xs)',
+    border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
+    background: active ? 'var(--surface-hi)' : 'transparent', color: active ? 'var(--fg)' : 'var(--fg-3)', fontWeight: active ? 600 : 400,
+  };
 }
 function moveRowStyle(depth) {
   return {
@@ -3868,6 +3931,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
           title={moveTarget.kind === 'folder' ? 'Ordner verschieben nach' : moveTarget.kind === 'mixed' ? 'Auswahl verschieben nach' : 'Dateien verschieben nach'}
           allFolders={allFolders}
           excludeId={moveTarget.kind === 'folder' ? moveTarget.folder.id : moveTarget.kind === 'mixed' ? moveTarget.folderIds : null}
+          startId={nav.name === 'folder' ? nav.id : null}
           onMove={doMove} onClose={() => setMoveTarget(null)}/>
       )}
       {searchOpen && (
