@@ -1764,6 +1764,13 @@ function SidebarRail({ active, activeApp, user, theme, onTheme, onNavigate, onAc
 }
 
 // Folder tree with connecting lines; expanded state remembered per browser.
+// A folder-tree row (or "Meine Dateien") that accepts dragged tiles and folders.
+function DropRow({ target, name, style, className, children, disabled }) {
+  const [over, props] = useDropTarget(target, name);
+  if (disabled) return <div className={className} style={style}>{children}</div>;
+  return <div {...props} className={className} style={{ ...style, ...(over ? { background: 'color-mix(in oklab, var(--accent) 22%, transparent)', boxShadow: 'inset 0 0 0 1.5px var(--accent)' } : null) }}>{children}</div>;
+}
+
 // The own Kontogruppe's brand (logos + icon), refreshed when it is changed in the settings.
 function useMyBrand() {
   const [b, setB] = useState(null);
@@ -1818,7 +1825,7 @@ function FolderPanel({ stats, allFolders, activeFolderId, active, onNavigate, on
     const on = f.id === activeFolderId;
     return (
       <div key={f.id}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2, height: 32, borderRadius: 'var(--r-sm)', background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent', color: on ? 'var(--fg)' : 'var(--fg-2)' }} className="nyza-tree-row">
+        <DropRow target={f.id} name={f.name} style={{ display: 'flex', alignItems: 'center', gap: 2, height: 32, borderRadius: 'var(--r-sm)', background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent', color: on ? 'var(--fg)' : 'var(--fg-2)' }} className="nyza-tree-row">
           <button onClick={() => kids.length && toggle(f.id)} aria-label={'Unterordner von ' + f.name} aria-expanded={kids.length ? isOpen : undefined} aria-hidden={kids.length ? undefined : true} tabIndex={kids.length ? 0 : -1} style={{ width: 20, height: 20, flexShrink: 0, border: 'none', background: 'none', padding: 0, cursor: kids.length ? 'pointer' : 'default', color: 'var(--fg-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', visibility: kids.length ? 'visible' : 'hidden' }}>
             {isOpen ? Ic.chevronD(12) : Ic.chevronR(12)}
           </button>
@@ -1826,7 +1833,7 @@ function FolderPanel({ stats, allFolders, activeFolderId, active, onNavigate, on
             <span style={{ color: folderDot(f.tone), display: 'inline-flex', flexShrink: 0 }}>{f.kind === 'gallery' ? Ic.fileImg(15) : Ic.folder(15)}</span>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
           </button>
-        </div>
+        </DropRow>
         {isOpen && kids.length > 0 && (
           <div style={{ marginLeft: 9, paddingLeft: 9, borderLeft: '1px solid var(--border-hi)' }}>{kids.map((k) => row(k, depth + 1))}</div>
         )}
@@ -1848,11 +1855,13 @@ function FolderPanel({ stats, allFolders, activeFolderId, active, onNavigate, on
         {quick.map((q) => {
           const on = active === q.id && !activeFolderId;
           return (
-            <button key={q.id} onClick={() => onNavigate({ name: q.id })} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 34, padding: '0 10px', borderRadius: 'var(--r-sm)', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, textAlign: 'left', background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent', color: on ? 'var(--fg)' : 'var(--fg-2)', fontWeight: on ? 600 : 450 }}>
+            <DropRow key={q.id} target={null} name="Meine Dateien" disabled={q.id !== 'files'} style={{ borderRadius: 'var(--r-sm)' }}>
+            <button onClick={() => onNavigate({ name: q.id })} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', height: 34, padding: '0 10px', borderRadius: 'var(--r-sm)', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, textAlign: 'left', background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent', color: on ? 'var(--fg)' : 'var(--fg-2)', fontWeight: on ? 600 : 450 }}>
               <span style={{ color: on ? 'var(--accent)' : 'var(--fg-3)', display: 'inline-flex' }}>{q.icon(16)}</span>
               <span style={{ flex: 1 }}>{q.label}</span>
               {q.count != null && <span style={{ fontSize: 11.5, color: 'var(--fg-4)', fontVariantNumeric: 'tabular-nums' }}>{q.count}</span>}
             </button>
+            </DropRow>
           );
         })}
       </div>
@@ -2337,12 +2346,11 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
         outline: selected ? '3px solid var(--accent)' : 'none', outlineOffset: 3,
         transition: 'transform .25s cubic-bezier(.2,.8,.2,1)',
       }}
-      onDragOver={onDropFiles ? (e) => { if (e.dataTransfer.types.includes('application/x-nyza-files')) { e.preventDefault(); setDropOver(true); } } : undefined}
+      draggable={!!onDropFiles}
+      onDragStart={onDropFiles ? (e) => { e.dataTransfer.setData(DND_FOLDERS, JSON.stringify([folder.id])); e.dataTransfer.effectAllowed = 'move'; } : undefined}
+      onDragOver={onDropFiles ? (e) => { if (dndHas(e)) { e.preventDefault(); setDropOver(true); } } : undefined}
       onDragLeave={onDropFiles ? () => setDropOver(false) : undefined}
-      onDrop={onDropFiles ? (e) => {
-        e.preventDefault(); setDropOver(false);
-        try { const ids = JSON.parse(e.dataTransfer.getData('application/x-nyza-files') || '[]'); if (ids.length) onDropFiles(folder.id, ids); } catch {}
-      } : undefined}
+      onDrop={onDropFiles ? (e) => { e.preventDefault(); e.stopPropagation(); setDropOver(false); moveDropped(folder.id, dndRead(e), folder.name); } : undefined}
       onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
       <div style={{ position: 'absolute', top: 0, left: 0, width: '46%', height: 28, borderRadius: '13px 13px 0 0', background: `oklch(0.42 ${0.13 * cc} ${h0} / 0.95)` }}/>
@@ -2528,11 +2536,18 @@ function FileGrid({ files, selected, onOpen, onToggleSelect, onDragSelect, onTog
   const [rect, setRect] = useState(null); // rubber-band {l,t,w,h} in container coords
   const drag = useRef(null);
 
+  // The rubber band also starts on the empty page around the grid (the scroll area),
+  // not just in the thin gaps between tiles. Controls, tiles and folders keep their own clicks.
+  useEffect(() => {
+    const root = wrapRef.current && wrapRef.current.closest('[data-scroll]');
+    if (!root || !onDragSelect) return;
+    const fn = (e) => { if (!wrapRef.current.contains(e.target)) onPointerDown(e); };
+    root.addEventListener('pointerdown', fn);
+    return () => root.removeEventListener('pointerdown', fn);
+  });
   const onPointerDown = (e) => {
-    // Only start a rubber-band on empty grid background (not on a tile/checkbox),
-    // primary button, non-touch.
-    if (e.button !== 0 || !onDragSelect) return;
-    if (e.target.closest('[data-fid]')) return;
+    if (e.button !== 0 || !onDragSelect || e.pointerType === 'touch') return;
+    if (e.target.closest('[data-fid], [data-folder-card], button, a, input, select, textarea, label, [role="button"], [contenteditable="true"]')) return;
     e.preventDefault();
     document.body.style.userSelect = 'none';
     const box = wrapRef.current.getBoundingClientRect();
@@ -2570,8 +2585,9 @@ function FileGrid({ files, selected, onOpen, onToggleSelect, onDragSelect, onTog
               if (!onDragFiles) return;
               // drag the whole selection if this file is part of it, else just this one
               const ids = selected.has(f.id) && selected.size > 1 ? [...selected] : [f.id];
-              e.dataTransfer.setData('application/x-nyza-files', JSON.stringify(ids));
+              e.dataTransfer.setData(DND_FILES, JSON.stringify(ids));
               e.dataTransfer.effectAllowed = 'move';
+              if (ids.length > 1) dragGhost(e, ids.length + ' Dateien');
               onDragFiles(ids);
             }}>
             <FileTile file={f}
@@ -4617,13 +4633,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
     try { await API.renameFolder(folder.id, { tone }); refreshAll(); }
     catch (e) { toast(e.message, 'error'); }
   };
-  const dropToFolder = async (folderId, ids) => {
-    const dest = (allFolders.find((f) => f.id === folderId) || folders.find((f) => f.id === folderId));
-    const where = dest ? `„${dest.name}"` : 'diesen Ordner';
-    if (!await confirmDialog({ title: 'Verschieben?', message: `${ids.length} ${ids.length === 1 ? 'Datei' : 'Dateien'} nach ${where} verschieben?`, confirmLabel: 'Verschieben', icon: Ic.folder(22) })) return;
-    try { await API.moveFiles(ids, folderId); toast(ids.length + ' verschoben', 'success'); refreshAll(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
+  const dropToFolder = moveDropped; // FolderCard drops move files and folders directly (no extra confirm)
 
   // Folder panel next to the rail: only in the file areas (apps get the full width), collapsible.
   const fileArea = ['files', 'folder', 'favorites', 'shared-with-me', 'links', 'shared', 'activity', 'trash'].includes(nav.name);
@@ -4971,6 +4981,41 @@ async function duplicate(kind, item) {
   } catch (e) { toast(e.message, 'error'); }
   window.dispatchEvent(new Event('nyza-refresh'));
 }
+// ───── Drag & drop inside the cloud: tiles and folders onto folders, the folder tree, "Meine Dateien" ─────
+const DND_FILES = 'application/x-nyza-files';
+const DND_FOLDERS = 'application/x-nyza-folders';
+const dndHas = (e) => { const t = [...(e.dataTransfer?.types || [])]; return t.includes(DND_FILES) || t.includes(DND_FOLDERS); };
+const dndRead = (e) => { const p = (k) => { try { return JSON.parse(e.dataTransfer.getData(k) || '[]'); } catch { return []; } }; return { files: p(DND_FILES), folders: p(DND_FOLDERS) }; };
+async function moveDropped(target, { files, folders }, targetName) {
+  const fo = (folders || []).filter((id) => id !== target);
+  const fi = files || [];
+  if (!fi.length && !fo.length) return;
+  try {
+    if (fi.length) await API.moveFiles(fi, target);
+    for (const id of fo) await API.moveFolder(id, target);
+    toast(clipItems(fi.length + fo.length) + ' nach „' + (targetName || 'Meine Dateien') + '“ verschoben', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+  window.dispatchEvent(new Event('nyza-refresh'));
+}
+/** Small "8 Dateien" pill as the drag image when more than one item moves. */
+function dragGhost(e, label) {
+  const el = document.createElement('div');
+  el.textContent = label;
+  el.style.cssText = 'position:fixed;top:-100px;left:-100px;padding:8px 14px;border-radius:999px;background:#6a5cff;color:#fff;font:600 13px -apple-system,system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35)';
+  document.body.appendChild(el);
+  e.dataTransfer.setDragImage(el, 18, 18);
+  setTimeout(() => el.remove(), 0);
+}
+/** Props that make an element a drop target for dragged tiles/folders (with highlight state). */
+function useDropTarget(target, name) {
+  const [over, setOver] = useState(false);
+  return [over, {
+    onDragOver: (e) => { if (!dndHas(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (!over) setOver(true); },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => { if (!dndHas(e)) return; e.preventDefault(); e.stopPropagation(); setOver(false); moveDropped(target, dndRead(e), name); },
+  }];
+}
+
 /** "Einfügen" entry for a background or folder menu; null when the clipboard is empty. */
 const pasteItem = (target, label = 'Einfügen') => (_clip ? { label: label + ' (' + clipItems(clipCount(_clip)) + ')', icon: Ic.copy(15), onClick: () => pasteClip(target) } : null);
 
@@ -5220,7 +5265,7 @@ function FilesView({
             {rootFiles.length > 0 && (
               <>
                 <SectionHeader title="Dateien" count={rootFiles.length}/>
-                <FileGrid files={sortFiles(rootFiles, sort)} selected={selected} onOpen={(f) => onOpenFile(f, rootFiles)} onToggleSelect={toggleSelect} onDragSelect={setSelected} onToggleStar={onToggleStar} onContext={fileCtx} selectMode={selectMode}/>
+                <FileGrid files={sortFiles(rootFiles, sort)} selected={selected} onOpen={(f) => onOpenFile(f, rootFiles)} onToggleSelect={toggleSelect} onDragSelect={setSelected} onToggleStar={onToggleStar} onDragFiles={() => {}} onContext={fileCtx} selectMode={selectMode}/>
               </>
             )}
           </>
