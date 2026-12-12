@@ -9940,7 +9940,7 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
                 );
               })()}
               {subs.map((s) => {
-                const iv = SUB_INTERVALS[s.interval_unit] || s.interval_unit;
+                const iv = (SUB_INTERVALS[s.interval_unit] || s.interval_unit) + (s.max_periods ? ' · ' + (s.active ? 'Rate ' + Math.min(s.periods_done + 1, s.max_periods) + ' von ' + s.max_periods : s.max_periods + ' Raten, abgeschlossen') : s.end_date ? ' · bis ' + new Date(s.end_date + 'T00:00').toLocaleDateString('de-AT') : '');
                 const cp = s.current_period;
                 const pst = cp ? (DOC_STATUS[cp.status] || { label: cp.status, color: 'var(--fg-3)' }) : null;
                 return (
@@ -11605,12 +11605,15 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
   const [description, setDescription] = useState(sub.description || '');
   const [autoInvoice, setAutoInvoice] = useState(!!Number(sub.auto_invoice));
   const [autoSend, setAutoSend] = useState(!!Number(sub.auto_send));
+  const [endMode, setEndMode] = useState(sub.max_periods ? 'count' : sub.end_date ? 'date' : 'never');
+  const [maxPeriods, setMaxPeriods] = useState(sub.max_periods || 6);
+  const [endDate, setEndDate] = useState(sub.end_date || '');
   const [busy, setBusy] = useState(false);
   const contact = contacts.find((c) => String(c.id) === String(contactId));
   const submit = async () => {
     if (!name.trim()) { toast('Name erforderlich', 'error'); return; }
     setBusy(true);
-    await onSave({ id: sub.id, name: name.trim(), contact_id: contactId || null, interval_unit: interval, net_price: Number(net) || 0, tax_rate: Number(taxRate) || 0, start_date: startDate || null, active: active ? 1 : 0, description: description.trim() || null, auto_invoice: autoInvoice ? 1 : 0, auto_send: autoInvoice && autoSend ? 1 : 0 });
+    await onSave({ id: sub.id, name: name.trim(), contact_id: contactId || null, interval_unit: interval, net_price: Number(net) || 0, tax_rate: Number(taxRate) || 0, max_periods: endMode === 'count' ? Number(maxPeriods) || null : null, end_date: endMode === 'date' ? endDate || null : null, start_date: startDate || null, active: active ? 1 : 0, description: description.trim() || null, auto_invoice: autoInvoice ? 1 : 0, auto_send: autoInvoice && autoSend ? 1 : 0 });
     setBusy(false);
   };
   const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
@@ -11633,6 +11636,16 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
             </label>
             <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Start ab</span><input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} style={fld}/></label>
           </div>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end' }}>
+            <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Endet</span>
+              <select value={endMode} onChange={(e) => setEndMode(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>
+                <option value="never">nie (läuft weiter)</option><option value="count">nach Anzahl Raten</option><option value="date">an einem Datum</option>
+              </select>
+            </label>
+            {endMode === 'count' && <label style={{ width: 120, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Raten</span><input type="number" min="1" max="600" value={maxPeriods} onChange={(e) => setMaxPeriods(e.target.value)} style={fld}/></label>}
+            {endMode === 'date' && <label style={{ width: 160, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Letzte Rechnung bis</span><input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} style={fld}/></label>}
+          </div>
+          {endMode === 'count' && Number(maxPeriods) > 0 && <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: -6 }}>{maxPeriods} × {fmtEUR((Number(net) || 0) * (1 + (Number(taxRate) || 0) / 100))} brutto = {fmtEUR(maxPeriods * (Number(net) || 0) * (1 + (Number(taxRate) || 0) / 100))}. Die Rechnungen heißen „Rate 1 von {maxPeriods}“ usw.</div>}
           <div style={{ display: 'flex', gap: 12 }}>
             <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Preis netto</span><input type="number" step="0.01" value={net} onChange={(e) => setNet(e.target.value)} style={fld}/></label>
             <label style={{ width: 90, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>USt %</span>

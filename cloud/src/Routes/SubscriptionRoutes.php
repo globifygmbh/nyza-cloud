@@ -78,6 +78,7 @@ final class SubscriptionRoutes
         if (isset($f['auto_invoice']) || isset($f['auto_send'])) {
             $pdo->prepare('UPDATE subscriptions SET auto_invoice = ?, auto_send = ? WHERE id = ?')->execute([$f['auto_invoice'] ?? 0, $f['auto_send'] ?? 0, $id]);
         }
+        $pdo->prepare('UPDATE subscriptions SET max_periods = ?, end_date = ? WHERE id = ?')->execute([$f['max_periods'], $f['end_date'], $id]);
         $row = self::fetchOne($cid, $id);
         if ((int)$row['active'] === 1) self::ensureCurrentPeriod($row);
         return Json::ok($res, ['subscription' => self::shape(self::joined($cid, $id))], 201);
@@ -167,8 +168,14 @@ final class SubscriptionRoutes
     {
         $sub = self::fetchOne($cid, (int)$p['subscription_id']);
         $name = $sub ? $sub['name'] : 'Leistung';
+        $what = ' — Abrechnung ' . self::deDate($p['due_date']);
+        if ($sub && !empty($sub['max_periods'])) { // installments: "Rate 2 von 6"
+            $n = Database::pdo()->prepare('SELECT COUNT(*) FROM subscription_periods WHERE subscription_id = ? AND (due_date < ? OR (due_date = ? AND id <= ?))');
+            $n->execute([(int)$sub['id'], $p['due_date'], $p['due_date'], (int)$p['id']]);
+            $what = ' — Rate ' . (int)$n->fetchColumn() . ' von ' . (int)$sub['max_periods'];
+        }
         $docId = DocumentRoutes::createInvoice($uid, $cid, $p['contact_id'] !== null ? (int)$p['contact_id'] : null, [
-            ['description' => $name . ' — Abrechnung ' . self::deDate($p['due_date']), 'quantity' => 1, 'unit' => 'Pausch.', 'unit_price_net' => (float)$p['net_price'], 'tax_rate' => (float)$p['tax_rate']],
+            ['description' => $name . $what, 'quantity' => 1, 'unit' => 'Pausch.', 'unit_price_net' => (float)$p['net_price'], 'tax_rate' => (float)$p['tax_rate']],
         ]);
         Database::pdo()->prepare('UPDATE subscription_periods SET invoice_id = ? WHERE id = ? AND company_id = ?')
             ->execute([$docId, (int)$p['id'], $cid]);
@@ -223,6 +230,13 @@ final class SubscriptionRoutes
         // Only advance when the latest is settled — keep one open period at a time.
         if (!empty($row['paid_at'])) {
             $next = self::advance((string)$row['due_date'], (string)$sub['interval_unit']);
+            // An Abo with an end (installments): after the last rate or past the end date it is finished.
+            $n = $pdo->prepare('SELECT COUNT(*) FROM subscription_periods WHERE subscription_id = ?');
+            $n->execute([$sid]);
+            if ((!empty($sub['max_periods']) && (int)$n->fetchColumn() >= (int)$sub['max_periods']) || (!empty($sub['end_date']) && $next > (string)$sub['end_date'])) {
+                $pdo->prepare('UPDATE subscriptions SET active = 0 WHERE id = ?')->execute([$sid]);
+                return;
+            }
             self::insertPeriod($sub, $next);
         }
     }
@@ -259,6 +273,8 @@ final class SubscriptionRoutes
         if (array_key_exists('start_date', $b) || $defaults) $out['start_date'] = self::parseDate($b['start_date'] ?? null);
         if (array_key_exists('auto_invoice', $b)) $out['auto_invoice'] = !empty($b['auto_invoice']) ? 1 : 0;
         if (array_key_exists('auto_send', $b)) $out['auto_send'] = !empty($b['auto_send']) ? 1 : 0;
+        if (array_key_exists('max_periods', $b) || $defaults) { $v = (int)($b['max_periods'] ?? 0); $out['max_periods'] = $v > 0 ? min($v, 600) : null; }
+        if (array_key_exists('end_date', $b) || $defaults) $out['end_date'] = self::parseDate($b['end_date'] ?? null);
         return $out;
     }
 
@@ -323,6 +339,9 @@ final class SubscriptionRoutes
             'start_date'    => $r['start_date'],
             'auto_invoice'  => (int)($r['auto_invoice'] ?? 0),
             'auto_send'     => (int)($r['auto_send'] ?? 0),
+            'max_periods'   => isset($r['max_periods']) ? (int)$r['max_periods'] : null,
+            'end_date'      => $r['end_date'] ?? null,
+            'periods_done'  => (int)Database::pdo()->query('SELECT COUNT(*) FROM subscription_periods WHERE paid_at IS NOT NULL AND subscription_id = ' . (int)$r['id'])->fetchColumn(),
             'current_period'=> $open ? self::shapePeriod($open) : null,
             'created_at'    => $r['created_at'],
         ];
