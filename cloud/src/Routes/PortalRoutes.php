@@ -85,8 +85,8 @@ final class PortalRoutes
         $hash = !empty($b['password']) ? password_hash((string)$b['password'], PASSWORD_BCRYPT) : null;
         $uploadHash = !empty($b['upload_password']) ? password_hash((string)$b['upload_password'], PASSWORD_BCRYPT) : null;
         $homeFolderId = self::validFolderId($uid, $b['home_folder_id'] ?? null);
-        Database::pdo()->prepare('INSERT INTO portals (user_id, company_id, name, contact_id, intro, token, password_hash, upload_password_hash, home_folder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$uid, $cid, mb_substr($name, 0, 160), self::cid($b['contact_id'] ?? null), self::str($b['intro'] ?? null, 4000), $token, $hash, $uploadHash, $homeFolderId]);
+        Database::pdo()->prepare('INSERT INTO portals (user_id, company_id, name, contact_id, intro, token, password_hash, upload_password_hash, home_folder_id, lang) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$uid, $cid, mb_substr($name, 0, 160), self::cid($b['contact_id'] ?? null), self::str($b['intro'] ?? null, 4000), $token, $hash, $uploadHash, $homeFolderId, ($b['lang'] ?? '') === 'en' ? 'en' : null]);
         $id = (int)Database::pdo()->lastInsertId();
         self::setUploadFolders($uid, $id, $b['upload_folder_ids'] ?? null);
         return Json::ok($res, ['portal' => self::detail($uid, $id)], 201);
@@ -115,6 +115,7 @@ final class PortalRoutes
         if (!empty($b['clear_upload_password'])) { $sets[] = 'upload_password_hash = ?'; $vals[] = null; }
         elseif (array_key_exists('upload_password', $b) && (string)$b['upload_password'] !== '') { $sets[] = 'upload_password_hash = ?'; $vals[] = password_hash((string)$b['upload_password'], PASSWORD_BCRYPT); }
         if (array_key_exists('home_folder_id', $b)) { $sets[] = 'home_folder_id = ?'; $vals[] = self::validFolderId($uid, $b['home_folder_id']); }
+        if (array_key_exists('lang', $b)) { $sets[] = 'lang = ?'; $vals[] = ($b['lang'] ?? '') === 'en' ? 'en' : null; }
         if ($sets) { $vals[] = $id; $vals[] = $uid; Database::pdo()->prepare('UPDATE portals SET ' . implode(', ', $sets) . ' WHERE id = ? AND user_id = ?')->execute($vals); }
         if (array_key_exists('upload_folder_ids', $b)) self::setUploadFolders($uid, $id, $b['upload_folder_ids']);
         return Json::ok($res, ['portal' => self::detail($uid, $id)]);
@@ -197,6 +198,7 @@ final class PortalRoutes
         return Json::ok($res, [
             'name' => $p['name'],
             'intro' => $p['intro'],
+            'lang' => ($p['lang'] ?? null) === 'en' ? 'en' : 'de',
             'owner' => $o ? ['id' => (int)$o['id'], 'name' => $o['name'], 'has_logo' => !empty($o['logo_path'])] : null,
             'files' => array_map(static fn($f) => [
                 'id' => (int)$f['id'], 'name' => $f['name'], 'kind' => $f['kind'], 'size' => (int)$f['size'],
@@ -724,6 +726,7 @@ final class PortalRoutes
             'intro' => $p['intro'], 'has_password' => !empty($p['password_hash']),
             'has_upload_password' => !empty($p['upload_password_hash']),
             'home_folder_id' => $p['home_folder_id'] !== null ? (int)$p['home_folder_id'] : null,
+            'lang' => ($p['lang'] ?? null) === 'en' ? 'en' : 'de',
             'items' => (int)($p['items'] ?? 0), 'upload_folders' => (int)($p['upload_folders'] ?? 0), 'created_at' => $p['created_at'] ?? null,
         ];
     }
@@ -766,9 +769,13 @@ final class PortalRoutes
         if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$base) return Json::err($res, 'Für dieses Portal ist keine E-Mail hinterlegt — bitte das Passwort verwenden.', 422, 'no_email');
         $link = rtrim($base, '/') . '/portal/' . $p['token'] . '#k=' . self::magicKey($p, time() + 86400);
         $pb = \Nyza\Brand::forUser((int)$p['user_id']);
-        $html = \Nyza\Mailer::html(['brand' => $pb['custom'] ? $pb : null, 'title' => 'Dein Zugang zu „' . $p['name'] . '“', 'intro' => 'Mit diesem Link kommst du ohne Passwort in dein Kundenportal. Er gilt 24 Stunden.',
-            'cta_label' => 'Portal öffnen', 'cta_url' => $link, 'note' => 'Du hast den Link nicht angefordert? Dann kannst du diese Mail ignorieren.']);
-        if (!\Nyza\Mailer::send($email, 'Zugang zu „' . $p['name'] . '“', "Portal öffnen (24 h gültig): $link", null, null, $html)) return Json::err($res, 'Mail konnte nicht verschickt werden', 502);
+        $en = ($p['lang'] ?? null) === 'en';
+        $html = \Nyza\Mailer::html(['lang' => $en ? 'en' : 'de', 'brand' => $pb['custom'] ? $pb : null,
+            'title' => $en ? 'Your access to “' . $p['name'] . '”' : 'Dein Zugang zu „' . $p['name'] . '“',
+            'intro' => $en ? 'This link opens your client portal without a password. It works for 24 hours.' : 'Mit diesem Link kommst du ohne Passwort in dein Kundenportal. Er gilt 24 Stunden.',
+            'cta_label' => $en ? 'Open portal' : 'Portal öffnen', 'cta_url' => $link,
+            'note' => $en ? "Didn't ask for this link? Then you can ignore this mail." : 'Du hast den Link nicht angefordert? Dann kannst du diese Mail ignorieren.']);
+        if (!\Nyza\Mailer::send($email, $en ? 'Access to “' . $p['name'] . '”' : 'Zugang zu „' . $p['name'] . '“', ($en ? 'Open portal (valid 24 h): ' : 'Portal öffnen (24 h gültig): ') . $link, null, null, $html)) return Json::err($res, 'Mail konnte nicht verschickt werden', 502);
         $masked = preg_replace('/^(.).*(@.*)$/', '$1•••$2', $email);
         return Json::ok($res, ['ok' => true, 'to' => $masked]);
     }

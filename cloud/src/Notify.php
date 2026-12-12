@@ -200,11 +200,14 @@ final class Notify
             $pdo->prepare('UPDATE share_links SET expiry_reminded_at = NOW() WHERE id = ?')->execute([(int)$sh['id']]);
             if (!$o) continue;
             $title = self::shareTitle($sh);
-            $until = date('d.m.Y', strtotime((string)$sh['expires_at']));
-            $subject = "Erinnerung: „{$title}“ ist nur noch bis {$until} verfügbar";
-            $intro = "Der Link zu „{$title}“ läuft am {$until} ab. Lade dir die Dateien am besten jetzt herunter.";
-            $html = Mailer::html(['title' => "„{$title}“ ist nur noch bis {$until} verfügbar", 'intro' => 'Lade dir die Dateien am besten jetzt herunter, danach ist der Link nicht mehr erreichbar.', 'rows' => [['Freigabe', $title], ['Gültig bis', $until]],
-                'cta_label' => 'Jetzt öffnen', 'cta_url' => $url, 'footer' => 'Geteilt von ' . $o['name'] . ' über ' . Brand::forUser((int)$sh['user_id'])['name'],
+            $en = ($sh['lang'] ?? null) === 'en'; // link set to English
+            $until = date($en ? 'j M Y' : 'd.m.Y', strtotime((string)$sh['expires_at']));
+            $subject = $en ? "Reminder: “{$title}” is only available until {$until}" : "Erinnerung: „{$title}“ ist nur noch bis {$until} verfügbar";
+            $intro = $en ? "The link to “{$title}” expires on {$until}. Best download the files now." : "Der Link zu „{$title}“ läuft am {$until} ab. Lade dir die Dateien am besten jetzt herunter.";
+            $html = Mailer::html(['lang' => $en ? 'en' : 'de', 'title' => $en ? "“{$title}” is only available until {$until}" : "„{$title}“ ist nur noch bis {$until} verfügbar",
+                'intro' => $en ? 'Best download the files now, the link stops working after that.' : 'Lade dir die Dateien am besten jetzt herunter, danach ist der Link nicht mehr erreichbar.',
+                'rows' => [[$en ? 'Share' : 'Freigabe', $title], [$en ? 'Available until' : 'Gültig bis', $until]],
+                'cta_label' => $en ? 'Open now' : 'Jetzt öffnen', 'cta_url' => $url, 'footer' => ($en ? 'Shared by ' : 'Geteilt von ') . $o['name'] . ($en ? ' via ' : ' über ') . Brand::forUser((int)$sh['user_id'])['name'],
                 'brand' => Brand::forUser((int)$sh['user_id'])['custom'] ? Brand::forUser((int)$sh['user_id']) : null]);
             foreach (array_slice(array_filter(array_map('trim', explode(',', (string)$sh['notify_emails']))), 0, 20) as $to) {
                 if (filter_var($to, FILTER_VALIDATE_EMAIL) && Mailer::send($to, $subject, $intro . "\n\n" . $url, $o['email'], $o['name'], $html)) $sent++;

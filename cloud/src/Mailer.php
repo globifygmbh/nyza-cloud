@@ -173,7 +173,7 @@ final class Mailer
         }
         $pre = trim((string)($o['preheader'] ?? (!empty($o['message']['text']) ? $o['message']['text'] : ($o['intro'] ?? ''))));
 
-        return '<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        return '<!doctype html><html lang="' . (($o['lang'] ?? 'de') === 'en' ? 'en' : 'de') . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             . '<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">'
             . '<style>'
             . ':root{color-scheme:light dark;supported-color-schemes:light dark}'
@@ -206,7 +206,7 @@ final class Mailer
                 ? '<tr><td style="padding:28px 0 0"><table role="presentation" cellpadding="0" cellspacing="0" class="nz-btn"><tr><td align="center" bgcolor="' . $accent . '" style="border-radius:14px;background:' . $accent . ';background-image:linear-gradient(135deg,#7c6cff,#4f7dff)">'
                   . '<a href="' . $e($o['cta_url']) . '" style="display:inline-block;padding:15px 30px;font-size:15.5px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:14px;letter-spacing:-.1px">' . $e($o['cta_label'] ?? 'Öffnen') . '&nbsp;&rarr;</a>'
                   . '</td></tr></table></td></tr>'
-                  . '<tr><td class="nz-muted" style="padding-top:12px;font-size:12.5px;line-height:1.5;color:#8b8f9c">Oder diesen Link öffnen:<br><a href="' . $e($o['cta_url']) . '" class="nz-link" style="color:' . $accent . ';text-decoration:none;word-break:break-all">' . $e($o['cta_url']) . '</a></td></tr>'
+                  . '<tr><td class="nz-muted" style="padding-top:12px;font-size:12.5px;line-height:1.5;color:#8b8f9c">' . (($o['lang'] ?? 'de') === 'en' ? 'Or open this link:' : 'Oder diesen Link öffnen:') . '<br><a href="' . $e($o['cta_url']) . '" class="nz-link" style="color:' . $accent . ';text-decoration:none;word-break:break-all">' . $e($o['cta_url']) . '</a></td></tr>'
                 : '')
             . ($rows !== '' ? '<tr><td style="padding-top:26px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="nz-line" style="border-top:1px solid #eceef3">' . $rows . '</table></td></tr>' : '')
             . (!empty($o['note']) ? '<tr><td class="nz-muted" style="padding-top:20px;font-size:13px;line-height:1.55;color:#7a7e8c">' . nl2br($e($o['note'])) . '</td></tr>' : '')

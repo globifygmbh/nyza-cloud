@@ -17,6 +17,104 @@ import { openContextMenu } from './overlays.jsx';
 // mounting hundreds of <img> nodes at once (galleries can hold 400+ photos).
 // Resets to the first batch whenever the underlying list length changes
 // (e.g. a mark filter is toggled).
+// English for share links / portals switched to English (Teilen → "Seite & Mails auf Englisch"); German stays the default.
+let LANG = 'de';
+export function setPubLang(l) { LANG = l === 'en' ? 'en' : 'de'; }
+const LOCALE = () => (LANG === 'en' ? 'en-GB' : 'de-DE');
+const EN = {
+  'Link abgelaufen': 'Link expired',
+  'Anfrage ist raus. Sobald der Link verlängert ist, funktioniert er wieder, einfach später nochmal öffnen.': 'Request sent. Once the link has been extended it works again, just open it later.',
+  'Du brauchst die Dateien noch? Frag kurz nach, dann kann der Link verlängert werden.': 'Still need the files? Ask for more time and the link can be extended.',
+  'Dein Name': 'Your name',
+  'Nachricht (optional)': 'Message (optional)',
+  'Nachricht': 'Message',
+  'Verlängerung anfragen': 'Request extension',
+  'Geteilt von': 'Shared by',
+  'Auswahl abschicken': 'Send selection',
+  'Datei': 'file',
+  'Dateien': 'files',
+  ' ausgewählt. Du kannst danach noch ändern und erneut abschicken.': ' selected. You can still change it afterwards and send again.',
+  'Dein Name *': 'Your name *',
+  'E-Mail (optional)': 'Email (optional)',
+  'Notiz (optional), z. B. „Bild 3 bitte heller“': 'Note (optional), e.g. “please brighten photo 3”',
+  'Abbrechen': 'Cancel',
+  'Abschicken': 'Send',
+  'Du kannst maximal ': 'You can pick at most ',
+  ' auswählen': '',
+  'Danke! Deine Auswahl wurde abgeschickt': 'Thanks! Your selection has been sent',
+  'Nicht gefunden': 'Not found',
+  'Dieser Share-Link existiert nicht oder wurde gelöscht.': "This link doesn't exist or has been deleted.",
+  'Fehler': 'Error',
+  'Passwort erforderlich': 'Password required',
+  'Diese Dateien sind passwortgeschützt.': 'These files are password protected.',
+  'Passwort': 'Password',
+  'Entsperren': 'Unlock',
+  'Galerie': 'Gallery',
+  'Medium': 'item',
+  'Medien': 'items',
+  'Auswahl beenden': 'Done selecting',
+  'Auswählen': 'Select',
+  'Alle herunterladen': 'Download all',
+  'Markierung:': 'Labels:',
+  'Freigegeben': 'Approved',
+  'Auswahl': 'Shortlist',
+  'Überarbeiten': 'Needs changes',
+  'Filter aufheben': 'Clear filter',
+  'Abschnitte': 'Sections',
+  'Übersicht': 'Overview',
+  'Aus Auswahl entfernen': 'Remove from selection',
+  'Zur Auswahl hinzufügen': 'Add to selection',
+  ' ausgewählt': ' selected',
+  '· abgeschickt': '· sent',
+  'Alle zeigen': 'Show all',
+  'Nur Auswahl': 'Selection only',
+  'Erneut abschicken': 'Send again',
+  ' · geteilt von ': ' · shared by ',
+  ' · bis ': ' · until ',
+  'Herunterladen': 'Download',
+  'Alles herunterladen': 'Download everything',
+  'Inhalt': 'Contents',
+  'Kacheln': 'Tiles',
+  'Liste': 'List',
+  'Öffnen': 'Open',
+  'Upload-Passwort erforderlich': 'Upload password required',
+  'Zum Hochladen bzw. Ordner erstellen brauchst du das Upload-Passwort.': 'You need the upload password to upload files or create folders.',
+  'Upload-Passwort': 'Upload password',
+  'Weiter': 'Continue',
+  'Aktuell ist kein Ordner für den Upload freigegeben.': 'No folder is open for uploads right now.',
+  'Alle Ordner': 'All folders',
+  'Neuer Ordner': 'New folder',
+  'Hochladen': 'Upload',
+  'Ordnername': 'Folder name',
+  'Erstellen': 'Create',
+  'Lädt…': 'Uploading…',
+  'Datei hierher ziehen': 'Drop files here',
+  'oder klicken zum Auswählen': 'or click to choose',
+  'Ansehen': 'View',
+  'Kundenportal': 'Client portal',
+  'Bitte Passwort eingeben.': 'Please enter the password.',
+  'Zugangslink per Mail statt Passwort': 'Email me a sign-in link instead',
+  'Nicht verfügbar': 'Not available',
+  'Dieses Portal existiert nicht.': "This portal doesn't exist.",
+  'Rechnungen & Angebote': 'Invoices & quotes',
+  'Angebot ': 'Quote ',
+  'Rechnung ': 'Invoice ',
+  'Zu unterschreiben': 'To sign',
+  '✓ Unterschrieben': '✓ Signed',
+  'Unterschreiben': 'Sign',
+  'Dateien hochladen': 'Upload files',
+  'Eigene Dateien hochladen': 'Upload your own files',
+  'Noch keine Inhalte freigegeben.': 'Nothing shared yet.',
+  'Entwurf': 'Draft',
+  'Bezahlt': 'Paid',
+  'Überfällig': 'Overdue',
+  'Bald fällig': 'Due soon',
+  'Offen': 'Open',
+  'Geplant': 'Planned',
+  'Angenommen': 'Accepted',
+};
+const tr = (s) => (LANG === 'en' && s in EN ? EN[s] : s);
+
 function useInfiniteReveal(totalLength, step = 60) {
   const [count, setCount] = useState(step);
   const sentinelRef = useRef(null);
@@ -68,15 +166,15 @@ function ExpiredShare({ token }) {
   return (
     <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, position: 'relative', zIndex: 1 }}>
       <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', padding: 32, textAlign: 'center' }}>
-        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 600, letterSpacing: -0.6, margin: 0 }}>Link abgelaufen</h1>
+        <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 600, letterSpacing: -0.6, margin: 0 }}>{tr('Link abgelaufen')}</h1>
         {sent ? (
-          <p style={{ fontSize: 14, color: 'var(--fg-2)', marginTop: 12, lineHeight: 1.5 }}>Anfrage ist raus. Sobald der Link verlängert ist, funktioniert er wieder, einfach später nochmal öffnen.</p>
+          <p style={{ fontSize: 14, color: 'var(--fg-2)', marginTop: 12, lineHeight: 1.5 }}>{tr('Anfrage ist raus. Sobald der Link verlängert ist, funktioniert er wieder, einfach später nochmal öffnen.')}</p>
         ) : <>
-          <p style={{ fontSize: 14, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.5 }}>Du brauchst die Dateien noch? Frag kurz nach, dann kann der Link verlängert werden.</p>
+          <p style={{ fontSize: 14, color: 'var(--fg-3)', marginTop: 12, lineHeight: 1.5 }}>{tr('Du brauchst die Dateien noch? Frag kurz nach, dann kann der Link verlängert werden.')}</p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 18, textAlign: 'left' }}>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Dein Name" aria-label="Dein Name" style={fld}/>
-            <textarea value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Nachricht (optional)" aria-label="Nachricht" rows={3} style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
-            <Btn variant="primary" disabled={!name.trim() || busy} onClick={send}>Verlängerung anfragen</Btn>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Dein Name')} aria-label={tr('Dein Name')} style={fld}/>
+            <textarea value={msg} onChange={(e) => setMsg(e.target.value)} placeholder={tr('Nachricht (optional)')} aria-label={tr('Nachricht')} rows={3} style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
+            <Btn variant="primary" disabled={!name.trim() || busy} onClick={send}>{tr('Verlängerung anfragen')}</Btn>
           </div>
         </>}
       </Glass>
@@ -94,7 +192,7 @@ function ShareHeader({ owner, brand }) {
           : owner?.has_logo && <img src={API.logoUrl(owner.id)} alt={owner?.name} style={{ maxHeight: 32, maxWidth: 160, objectFit: 'contain' }}/>}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', flexShrink: 0 }}>
-        {owner?.name ? <>Geteilt von <b style={{ color: 'var(--fg-2)', fontWeight: 600 }}>{owner.name}</b> · via</> : 'via'} <NyzaWordmark size={11}/>
+        {owner?.name ? <>{tr('Geteilt von')} <b style={{ color: 'var(--fg-2)', fontWeight: 600 }}>{owner.name}</b> · via</> : 'via'} <NyzaWordmark size={11}/>
       </div>
     </div>
   );
@@ -164,15 +262,15 @@ function PickSubmitDialog({ count, initial, onSubmit, onClose }) {
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
       <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', padding: 26 }} onClick={(e) => e.stopPropagation()}>
-        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 600, margin: 0 }}>Auswahl abschicken</h2>
-        <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: '6px 0 18px' }}>{count} {count === 1 ? 'Datei' : 'Dateien'} ausgewählt. Du kannst danach noch ändern und erneut abschicken.</p>
+        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 600, margin: 0 }}>{tr('Auswahl abschicken')}</h2>
+        <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: '6px 0 18px' }}>{count} {count === 1 ? 'Datei' : tr('Dateien')} ausgewählt. Du kannst danach noch ändern und erneut abschicken.</p>
         <form onSubmit={go} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} aria-label="Dein Name *" placeholder="Dein Name *" style={fld}/>
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="E-Mail (optional)" placeholder="E-Mail (optional)" style={fld}/>
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} aria-label="Notiz (optional), z. B. „Bild 3 bitte heller“" placeholder="Notiz (optional), z. B. „Bild 3 bitte heller“" style={{ ...fld, height: 90, padding: '10px 14px', resize: 'vertical' }}/>
+          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} aria-label={tr('Dein Name *')} placeholder={tr('Dein Name *')} style={fld}/>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label={tr('E-Mail (optional)')} placeholder={tr('E-Mail (optional)')} style={fld}/>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} aria-label={tr('Notiz (optional), z. B. „Bild 3 bitte heller“')} placeholder={tr('Notiz (optional), z. B. „Bild 3 bitte heller“')} style={{ ...fld, height: 90, padding: '10px 14px', resize: 'vertical' }}/>
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
-            <Btn variant="ghost" type="button" onClick={onClose}>Abbrechen</Btn>
-            <Btn variant="primary" type="submit" disabled={busy || !name.trim()} icon={busy ? Ic.loader(14) : Ic.check(14)}>Abschicken</Btn>
+            <Btn variant="ghost" type="button" onClick={onClose}>{tr('Abbrechen')}</Btn>
+            <Btn variant="primary" type="submit" disabled={busy || !name.trim()} icon={busy ? Ic.loader(14) : Ic.check(14)}>{tr('Abschicken')}</Btn>
           </div>
         </form>
       </Glass>
@@ -219,7 +317,7 @@ export function PublicSharePage({ token }) {
       .then((data) => setState({ status: 'ok', data }))
       .catch((err) => {
         if (err.status === 401 && err.data?.requires_password) setState({ status: 'password' });
-        else if (err.status === 410) setState({ status: 'expired' });
+        else if (err.status === 410) { setPubLang(err.data?.lang); setState({ status: 'expired' }); }
         else if (err.status === 404) setState({ status: 'notfound' });
         else setState({ status: 'error', message: err.message });
       });
@@ -242,6 +340,7 @@ export function PublicSharePage({ token }) {
   // loading/erroring) so useInfiniteReveal is called unconditionally on
   // every render — required by the Rules of Hooks.
   const data = state.data || {};
+  if (state.data) setPubLang(data.lang); // before anything renders text (an expired link sets it from the 410 answer)
   const isFolder = !!data.folder;
   const atRoot = stack.length === 0;
   const currentSubfolders = isFolder ? (atRoot ? (data.subfolders || []) : (level?.subfolders || [])) : [];
@@ -327,7 +426,7 @@ export function PublicSharePage({ token }) {
     const next = new Set(picks);
     if (next.has(f.id)) next.delete(f.id);
     else {
-      if (pickMax && next.size >= pickMax) { toast('Du kannst maximal ' + pickMax + ' auswählen', 'error'); return; }
+      if (pickMax && next.size >= pickMax) { toast(tr('Du kannst maximal ') + pickMax + tr(' auswählen'), 'error'); return; }
       next.add(f.id);
     }
     setPicks(next); savePicks(next);
@@ -336,13 +435,13 @@ export function PublicSharePage({ token }) {
     clearTimeout(saveTimer.current);
     const d = await queueSave({ file_ids: [...picks], submit: true, ...form });
     setPickInfo(d); setSubmitOpen(false);
-    toast('Danke! Deine Auswahl wurde abgeschickt', 'success');
+    toast(tr('Danke! Deine Auswahl wurde abgeschickt'), 'success');
   };
 
   if (state.status === 'loading') return <CenteredLoader/>;
-  if (state.status === 'notfound') return <CenteredMessage title="Nicht gefunden" desc="Dieser Share-Link existiert nicht oder wurde gelöscht."/>;
+  if (state.status === 'notfound') return <CenteredMessage title={tr('Nicht gefunden')} desc="Dieser Share-Link existiert nicht oder wurde gelöscht."/>;
   if (state.status === 'expired')  return <ExpiredShare token={token}/>;
-  if (state.status === 'error')    return <CenteredMessage title="Fehler" desc={state.message}/>;
+  if (state.status === 'error')    return <CenteredMessage title={tr('Fehler')} desc={state.message}/>;
 
   if (state.status === 'password') {
     return (
@@ -357,13 +456,13 @@ export function PublicSharePage({ token }) {
               boxShadow: '0 12px 32px -8px var(--accent-glow)',
             }}>{Ic.lock(24)}</div>
           </div>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, letterSpacing: -0.4, margin: 0, textAlign: 'center' }}>Passwort erforderlich</h1>
-          <p style={{ fontSize: 13, color: 'var(--fg-3)', textAlign: 'center', marginTop: 8 }}>Diese Dateien sind passwortgeschützt.</p>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, letterSpacing: -0.4, margin: 0, textAlign: 'center' }}>{tr('Passwort erforderlich')}</h1>
+          <p style={{ fontSize: 13, color: 'var(--fg-3)', textAlign: 'center', marginTop: 8 }}>{tr('Diese Dateien sind passwortgeschützt.')}</p>
           <form onSubmit={(e) => { e.preventDefault(); setPwBusy(true); setPassword(pwInput); load(pwInput); setPwBusy(false); }}
             style={{ marginTop: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Passwort" placeholder="Passwort"
+            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label={tr('Passwort')} placeholder={tr('Passwort')}
               style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
-            <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput || pwBusy}>Entsperren</Btn>
+            <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput || pwBusy}>{tr('Entsperren')}</Btn>
           </form>
         </Glass>
       </div>
@@ -390,27 +489,27 @@ export function PublicSharePage({ token }) {
         <div className="nyza-gallery-wrap" style={{ padding: '28px 28px 70px', maxWidth: 1400, margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', marginBottom: 22 }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10 }}>Galerie</div>
+              <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10 }}>{tr('Galerie')}</div>
               {!(data.cover_file_id && mediaAll.find((m) => m.id === data.cover_file_id)) && <h1 className="nyza-gallery-title" style={{ fontFamily: 'var(--font-display)', fontSize: 52, fontWeight: 600, letterSpacing: -1.6, margin: 0, lineHeight: 1.0, wordBreak: 'break-word' }}>{name}</h1>}
               <p style={{ fontSize: 14, color: 'var(--fg-2)', marginTop: 12 }}>
-                {media.length} {media.length === 1 ? 'Medium' : 'Medien'} · {humanSize(totalSize)}
-                {data.expires_at && <> · bis {new Date(data.expires_at).toLocaleDateString('de-DE')}</>}
+                {media.length} {media.length === 1 ? 'Medium' : tr('Medien')} · {humanSize(totalSize)}
+                {data.expires_at && <>{tr(' · bis ')}{new Date(data.expires_at).toLocaleDateString(LOCALE())}</>}
               </p>
             </div>
             {data.allow_download && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <Btn variant={selMode ? 'primary' : 'glass'} size="md" icon={Ic.checkSquare(15)} onClick={() => { setSelMode((m) => !m); setSel(new Set()); }}>{selMode ? 'Auswahl beenden' : 'Auswählen'}</Btn>
+                <Btn variant={selMode ? 'primary' : 'glass'} size="md" icon={Ic.checkSquare(15)} onClick={() => { setSelMode((m) => !m); setSel(new Set()); }}>{selMode ? 'Auswahl beenden' : tr('Auswählen')}</Btn>
                 {selMode && sel.size > 0
                   ? <Btn variant="primary" size="lg" icon={Ic.download(18)} onClick={() => location.href = API.shareZipUrl(token, password, [...sel], curFolderId)}>{sel.size} herunterladen</Btn>
-                  : <Btn variant={selMode ? 'glass' : 'primary'} size="lg" icon={Ic.download(18)} onClick={() => location.href = API.shareZipUrl(token, password, null, curFolderId)}>Alle herunterladen</Btn>}
+                  : <Btn variant={selMode ? 'glass' : 'primary'} size="lg" icon={Ic.download(18)} onClick={() => location.href = API.shareZipUrl(token, password, null, curFolderId)}>{tr('Alle herunterladen')}</Btn>}
               </div>
             )}
           </div>
 
           {data.show_labels !== false && (labelCount.red || labelCount.yellow || labelCount.green) && (
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
-              <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>Markierung:</span>
-              {[['green', '#22c55e', 'Freigegeben'], ['yellow', '#eab308', 'Auswahl'], ['red', '#ef4444', 'Überarbeiten']].filter(([lbl]) => labelCount[lbl]).map(([lbl, col, nm]) => {
+              <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{tr('Markierung:')}</span>
+              {[['green', '#22c55e', tr('Freigegeben')], ['yellow', '#eab308', tr('Auswahl')], ['red', '#ef4444', tr('Überarbeiten')]].filter(([lbl]) => labelCount[lbl]).map(([lbl, col, nm]) => {
                 const on = labelFilter === lbl;
                 return (
                   <button key={lbl} onClick={() => setLabelFilter(on ? null : lbl)} style={{
@@ -420,13 +519,13 @@ export function PublicSharePage({ token }) {
                   }}><span style={{ width: 8, height: 8, borderRadius: '50%', background: on ? '#fff' : col }}/>{nm}<span style={{ opacity: 0.75, fontWeight: 500 }}>{labelCount[lbl]}</span></button>
                 );
               })}
-              {labelFilter && <button onClick={() => setLabelFilter(null)} style={{ fontSize: 12.5, color: 'var(--fg-3)', background: 'none', border: 'none', cursor: 'pointer' }}>Filter aufheben</button>}
+              {labelFilter && <button onClick={() => setLabelFilter(null)} style={{ fontSize: 12.5, color: 'var(--fg-3)', background: 'none', border: 'none', cursor: 'pointer' }}>{tr('Filter aufheben')}</button>}
             </div>
           )}
 
           {sections.length > 0 && stack.length <= 1 && (
-            <div className="nyza-gallery-tabs" role="tablist" aria-label="Abschnitte">
-              {rootMedia && <button type="button" role="tab" aria-selected={atRoot} className={atRoot ? 'is-on' : ''} onClick={() => switchSection(null)}>Übersicht</button>}
+            <div className="nyza-gallery-tabs" role="tablist" aria-label={tr('Abschnitte')}>
+              {rootMedia && <button type="button" role="tab" aria-selected={atRoot} className={atRoot ? 'is-on' : ''} onClick={() => switchSection(null)}>{tr('Übersicht')}</button>}
               {sections.map((s) => <button key={s.id} type="button" role="tab" aria-selected={stack[0]?.id === s.id} className={stack[0]?.id === s.id ? 'is-on' : ''} onClick={() => stack[0]?.id !== s.id && switchSection(s)}>{s.name}</button>)}
             </div>
           )}
@@ -483,7 +582,7 @@ export function PublicSharePage({ token }) {
                       <div style={{ position: 'absolute', top: 8, right: 8, width: 14, height: 14, borderRadius: '50%', background: f.label === 'red' ? '#ef4444' : f.label === 'yellow' ? '#eab308' : '#22c55e', border: '2px solid rgba(255,255,255,0.8)', boxShadow: '0 1px 4px rgba(0,0,0,0.4)' }}/>
                     )}
                     {picking && !selMode && (
-                      <button type="button" title={picks.has(f.id) ? 'Aus Auswahl entfernen' : 'Auswählen'}
+                      <button type="button" title={picks.has(f.id) ? 'Aus Auswahl entfernen' : tr('Auswählen')}
                         onClick={(e) => { e.stopPropagation(); togglePick(f); }} onPointerDown={(e) => e.stopPropagation()}
                         style={{ position: 'absolute', bottom: 8, left: 8, width: 34, height: 34, borderRadius: '50%', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: picks.has(f.id) ? '#fff' : 'rgba(0,0,0,0.45)', color: picks.has(f.id) ? '#ff4d6d' : '#fff', backdropFilter: 'blur(6px)', zIndex: 4, boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>
                         {Ic.heart(17, picks.has(f.id))}
@@ -492,7 +591,7 @@ export function PublicSharePage({ token }) {
                     {!selMode && data.show_labels !== false && <div className="gallery-label-btns"
                       onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
                       style={{ position: 'absolute', bottom: 8, right: 8, display: 'flex', gap: 6, opacity: 0, padding: 5, borderRadius: 999, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', zIndex: 3 }}>
-                      {[['red','#ef4444','Überarbeiten'],['yellow','#eab308','Auswahl'],['green','#22c55e','Freigegeben']].map(([lbl, col2, nm]) => (
+                      {[['red','#ef4444',tr('Überarbeiten')],['yellow','#eab308',tr('Auswahl')],['green','#22c55e',tr('Freigegeben')]].map(([lbl, col2, nm]) => (
                         <button key={lbl} type="button"
                           onClick={(e) => { e.stopPropagation(); API.shareSetLabel(token, f.id, f.label === lbl ? null : lbl, password).then(() => { setState((s) => ({ ...s, data: { ...s.data, files: (s.data.files || []).map((x) => x.id === f.id ? { ...x, label: x.label === lbl ? null : lbl } : x) } })); }).catch(() => {}); }}
                           title={nm}
@@ -554,10 +653,10 @@ export function PublicSharePage({ token }) {
           <div style={{ position: 'sticky', bottom: 0, zIndex: 20, padding: '12px 16px calc(12px + env(safe-area-inset-bottom))', display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
             <div style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center', padding: '8px 8px 8px 16px', borderRadius: 999, background: 'var(--surface)', border: '1px solid var(--border)', boxShadow: '0 12px 40px -10px rgba(0,0,0,0.5)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}>
               <span style={{ color: '#ff4d6d', display: 'inline-flex' }}>{Ic.heart(16, picks.size > 0)}</span>
-              <span style={{ fontSize: 13.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{picks.size}{pickMax ? ' / ' + pickMax : ''} ausgewählt</span>
-              {pickInfo.submitted_at && <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>· abgeschickt</span>}
-              <Btn variant={showPicks ? 'primary' : 'glass'} size="sm" onClick={() => setShowPicks((v) => !v)} disabled={!picks.size && !showPicks}>{showPicks ? 'Alle zeigen' : 'Nur Auswahl'}</Btn>
-              <Btn variant="primary" size="sm" icon={Ic.check(13)} disabled={!picks.size} onClick={() => setSubmitOpen(true)}>{pickInfo.submitted_at ? 'Erneut abschicken' : 'Auswahl abschicken'}</Btn>
+              <span style={{ fontSize: 13.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{picks.size}{pickMax ? ' / ' + pickMax : ''}{tr(' ausgewählt')}</span>
+              {pickInfo.submitted_at && <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{tr('· abgeschickt')}</span>}
+              <Btn variant={showPicks ? 'primary' : 'glass'} size="sm" onClick={() => setShowPicks((v) => !v)} disabled={!picks.size && !showPicks}>{showPicks ? 'Alle zeigen' : tr('Nur Auswahl')}</Btn>
+              <Btn variant="primary" size="sm" icon={Ic.check(13)} disabled={!picks.size} onClick={() => setSubmitOpen(true)}>{pickInfo.submitted_at ? 'Erneut abschicken' : tr('Auswahl abschicken')}</Btn>
             </div>
           </div>
         )}
@@ -589,11 +688,11 @@ export function PublicSharePage({ token }) {
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{data.file.name}</div>
             <div style={{ fontSize: 11.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {humanSize(data.file.size || 0)}{data.owner?.name ? ' · geteilt von ' + data.owner.name : ''}
-              {data.expires_at && <> · bis {new Date(data.expires_at).toLocaleDateString('de-DE')}</>}
+              {humanSize(data.file.size || 0)}{data.owner?.name ? tr(' · geteilt von ') + data.owner.name : ''}
+              {data.expires_at && <>{tr(' · bis ')}{new Date(data.expires_at).toLocaleDateString(LOCALE())}</>}
             </div>
           </div>
-          <IconBtn size={38} title="Herunterladen" onClick={() => { location.href = dl; }}>{Ic.download(18)}</IconBtn>
+          <IconBtn size={38} title={tr('Herunterladen')} onClick={() => { location.href = dl; }}>{Ic.download(18)}</IconBtn>
         </div>
         <Suspense fallback={<CenteredLoader/>}>
           <PdfViewer src={API.shareFileUrl(token, data.file.id, password)} name={data.file.name} style={{ flex: 1 }}/>
@@ -614,8 +713,8 @@ export function PublicSharePage({ token }) {
           </div>
           <h1 className="nyza-share-title" style={{ fontFamily: 'var(--font-display)', fontSize: 56, fontWeight: 600, letterSpacing: -2, margin: 0, lineHeight: 1.0, wordBreak: 'break-word' }}>{name}</h1>
           <p style={{ fontSize: 16, color: 'var(--fg-2)', marginTop: 18, lineHeight: 1.55, maxWidth: 480 }}>
-            {(() => { const n = isFolder ? (data.total_files ?? items.length) : items.length; return <>{n} {n === 1 ? 'Datei' : 'Dateien'} · {humanSize(isFolder ? (data.total_size ?? totalSize) : totalSize)}</>; })()}
-            {data.expires_at && <> · läuft ab am {new Date(data.expires_at).toLocaleDateString('de-DE')}</>}
+            {(() => { const n = isFolder ? (data.total_files ?? items.length) : items.length; return <>{n} {n === 1 ? 'Datei' : tr('Dateien')} · {humanSize(isFolder ? (data.total_size ?? totalSize) : totalSize)}</>; })()}
+            {data.expires_at && <> · läuft ab am {new Date(data.expires_at).toLocaleDateString(LOCALE())}</>}
           </p>
           {data.allow_download && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 32 }}>
@@ -677,12 +776,12 @@ export function PublicSharePage({ token }) {
           )}
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 12 }}>
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>Inhalt</h2>
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>{tr('Inhalt')}</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{items.length} Dateien</span>
               <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
-                <IconBtn active={viewMode === 'grid'} onClick={() => setViewMode('grid')} size={30} title="Kacheln">{Ic.grid(15)}</IconBtn>
-                <IconBtn active={viewMode === 'list'} onClick={() => setViewMode('list')} size={30} title="Liste">{Ic.list(15)}</IconBtn>
+                <IconBtn active={viewMode === 'grid'} onClick={() => setViewMode('grid')} size={30} title={tr('Kacheln')}>{Ic.grid(15)}</IconBtn>
+                <IconBtn active={viewMode === 'list'} onClick={() => setViewMode('list')} size={30} title={tr('Liste')}>{Ic.list(15)}</IconBtn>
               </div>
             </div>
           </div>
@@ -1246,7 +1345,7 @@ function PortalFolderTile({ folder, onClick, onDownload }) {
   const tones = t.h, cc = t.c;
   return (
     <div onClick={onClick}
-      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [{ label: 'Öffnen', icon: Ic.folder(15), onClick }, ...(onDownload ? [{ label: 'Herunterladen', icon: Ic.download(15), onClick: onDownload }] : [])]); }}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [{ label: tr('Öffnen'), icon: Ic.folder(15), onClick }, ...(onDownload ? [{ label: tr('Herunterladen'), icon: Ic.download(15), onClick: onDownload }] : [])]); }}
       style={{
       borderRadius: 'var(--r-lg)', background: 'var(--surface)', border: '1px solid var(--border)',
       overflow: 'hidden', cursor: 'pointer', transition: 'transform .2s',
@@ -1387,13 +1486,13 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
   const pwPromptModal = pwPrompt && (
     <div className="nyza-modal-backdrop" onClick={() => setPwPrompt(null)}>
       <Glass style={{ width: '100%', maxWidth: 380, borderRadius: 'var(--r-xl)', padding: 24 }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Upload-Passwort erforderlich</div>
-        <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginBottom: 14 }}>Zum Hochladen bzw. Ordner erstellen brauchst du das Upload-Passwort.</div>
+        <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>{tr('Upload-Passwort erforderlich')}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginBottom: 14 }}>{tr('Zum Hochladen bzw. Ordner erstellen brauchst du das Upload-Passwort.')}</div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Upload-Passwort" placeholder="Upload-Passwort"
+          <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label={tr('Upload-Passwort')} placeholder={tr('Upload-Passwort')}
             onKeyDown={(e) => e.key === 'Enter' && submitPwPrompt()}
             style={{ flex: 1, height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)' }}/>
-          <Btn variant="primary" size="md" disabled={pwBusy || !pwInput} onClick={submitPwPrompt}>Weiter</Btn>
+          <Btn variant="primary" size="md" disabled={pwBusy || !pwInput} onClick={submitPwPrompt}>{tr('Weiter')}</Btn>
         </div>
       </Glass>
     </div>
@@ -1403,7 +1502,7 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
     return <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>;
   }
   if (roots.length === 0) {
-    return <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Aktuell ist kein Ordner für den Upload freigegeben.</div>;
+    return <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>{tr('Aktuell ist kein Ordner für den Upload freigegeben.')}</div>;
   }
 
   // ── Home: top-level granted folder tiles ─────────────────────────────────
@@ -1422,7 +1521,7 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--fg-3)', flex: 1, minWidth: 0, flexWrap: 'wrap' }}>
-          <span style={{ cursor: 'pointer', color: 'var(--accent)', fontWeight: 540 }} onClick={() => goToDepth(-1)}>{portalName || 'Alle Ordner'}</span>
+          <span style={{ cursor: 'pointer', color: 'var(--accent)', fontWeight: 540 }} onClick={() => goToDepth(-1)}>{portalName || tr('Alle Ordner')}</span>
           {stack.map((f, i) => (
             <React.Fragment key={f.id}>
               <span>/</span>
@@ -1432,19 +1531,19 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
             </React.Fragment>
           ))}
         </div>
-        <Btn variant="glass" size="md" icon={Ic.plus(14)} onClick={openCreateFolder}>Neuer Ordner</Btn>
+        <Btn variant="glass" size="md" icon={Ic.plus(14)} onClick={openCreateFolder}>{tr('Neuer Ordner')}</Btn>
         <input ref={fileInputRef} type="file" multiple style={{ display: 'none' }}
           onChange={(e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; if (fs.length) doUploadFiles(fs); }}/>
-        <Btn variant="primary" size="md" icon={Ic.upload(15)} onClick={openFilePicker}>Hochladen</Btn>
+        <Btn variant="primary" size="md" icon={Ic.upload(15)} onClick={openFilePicker}>{tr('Hochladen')}</Btn>
       </div>
 
       {creatingFolder && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-          <input autoFocus value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} aria-label="Ordnername" placeholder="Ordnername"
+          <input autoFocus value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} aria-label={tr('Ordnername')} placeholder={tr('Ordnername')}
             onKeyDown={(e) => e.key === 'Enter' && doCreateFolder()}
             style={{ flex: 1, maxWidth: 280, height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)' }}/>
-          <Btn variant="primary" size="sm" disabled={creatingBusy || !newFolderName.trim()} onClick={doCreateFolder}>Erstellen</Btn>
-          <Btn variant="ghost" size="sm" onClick={() => { setCreatingFolder(false); setNewFolderName(''); }}>Abbrechen</Btn>
+          <Btn variant="primary" size="sm" disabled={creatingBusy || !newFolderName.trim()} onClick={doCreateFolder}>{tr('Erstellen')}</Btn>
+          <Btn variant="ghost" size="sm" onClick={() => { setCreatingFolder(false); setNewFolderName(''); }}>{tr('Abbrechen')}</Btn>
         </div>
       )}
 
@@ -1468,20 +1567,20 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
         onDragLeave={() => setDragOver(false)}
         onDrop={(e) => { e.preventDefault(); setDragOver(false); const fs = Array.from(e.dataTransfer.files || []); if (fs.length) onFiles(fs); }}
         onContextMenu={(e) => { e.preventDefault(); openContextMenu(e.clientX, e.clientY, [
-          { label: 'Hochladen', icon: Ic.upload(15), onClick: openFilePicker },
-          { label: 'Neuer Ordner', icon: Ic.plus(15), onClick: openCreateFolder },
+          { label: tr('Hochladen'), icon: Ic.upload(15), onClick: openFilePicker },
+          { label: tr('Neuer Ordner'), icon: Ic.plus(15), onClick: openCreateFolder },
         ]); }}
         style={{ borderRadius: 'var(--r-lg)', outline: dragOver ? '2px dashed var(--accent)' : 'none', outlineOffset: -8, minHeight: 200, transition: 'outline .15s' }}>
         {filesLoading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-3)' }}>Lädt…</div>
+          <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-3)' }}>{tr('Lädt…')}</div>
         ) : openFiles.length === 0 && subfolders.length === 0 ? (
           <div onClick={() => fileInputRef.current?.click()} style={{
             padding: '56px 24px', textAlign: 'center', cursor: 'pointer', borderRadius: 'var(--r-lg)',
             border: '2px dashed var(--border-hi)', background: 'var(--surface)',
           }}>
             <div style={{ color: 'var(--accent)', marginBottom: 10 }}>{Ic.upload(32)}</div>
-            <div style={{ fontSize: 14.5, fontWeight: 540 }}>Datei hierher ziehen</div>
-            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 4 }}>oder klicken zum Auswählen</div>
+            <div style={{ fontSize: 14.5, fontWeight: 540 }}>{tr('Datei hierher ziehen')}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 4 }}>{tr('oder klicken zum Auswählen')}</div>
           </div>
         ) : openFiles.length > 0 ? (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
@@ -1490,8 +1589,8 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
               return (
                 <div key={f.id} onClick={() => viewable && setViewing(f)}
                   onContextMenu={(e) => { if (!viewable) return; e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [
-                    { label: 'Ansehen', icon: Ic.eye(15), onClick: () => setViewing(f) },
-                    { label: 'Herunterladen', icon: Ic.download(15), onClick: () => { location.href = API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true); } },
+                    { label: tr('Ansehen'), icon: Ic.eye(15), onClick: () => setViewing(f) },
+                    { label: tr('Herunterladen'), icon: Ic.download(15), onClick: () => { location.href = API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true); } },
                   ]); }}
                   style={{ borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface)', cursor: viewable ? 'pointer' : 'default' }}>
                   <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1527,7 +1626,7 @@ export function PublicPortalPage({ token }) {
   const load = (p) => {
     API.publicPortal(token, p).then((d) => {
       if (d.requires_password) { setNeedPw(true); setData(null); return; }
-      setNeedPw(false); setData(d); if (p !== undefined) setPw(p);
+      setNeedPw(false); setPubLang(d.lang); setData(d); if (p !== undefined) setPw(p);
     }).catch((e) => { if (e.status === 401) { setNeedPw(true); setData(null); } else setData(null); });
   };
   // Mail link: /portal/<token>#k=mk.… opens without typing the password (key stays out of server logs as a #hash).
@@ -1549,20 +1648,20 @@ export function PublicPortalPage({ token }) {
         <Glass style={{ width: '100%', maxWidth: 380, borderRadius: 'var(--r-xl)', padding: 32, textAlign: 'center' }}>
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}><BrandMark size={15}/></div>
           <div style={{ width: 56, height: 56, borderRadius: 'var(--r-lg)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 18px' }}>{Ic.lock(24)}</div>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, margin: 0 }}>Kundenportal</h1>
-          <p style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: 8 }}>Bitte Passwort eingeben.</p>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, margin: 0 }}>{tr('Kundenportal')}</h1>
+          <p style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: 8 }}>{tr('Bitte Passwort eingeben.')}</p>
           <form onSubmit={(e) => { e.preventDefault(); load(pwInput); }} style={{ marginTop: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Passwort" placeholder="Passwort" style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', textAlign: 'center' }}/>
-            <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput}>Öffnen</Btn>
+            <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label={tr('Passwort')} placeholder={tr('Passwort')} style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', textAlign: 'center' }}/>
+            <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput}>{tr('Öffnen')}</Btn>
           </form>
           {mailState && mailState.startsWith('sent:')
             ? <p style={{ fontSize: 13, color: 'var(--fg-2)', marginTop: 14 }}>Link ist unterwegs an {mailState.slice(5)}. Er gilt 24 Stunden.</p>
-            : <Btn variant="ghost" size="md" full disabled={mailState === 'busy'} icon={Ic.mail(14)} onClick={askMailLink} style={{ marginTop: 8 }}>Zugangslink per Mail statt Passwort</Btn>}
+            : <Btn variant="ghost" size="md" full disabled={mailState === 'busy'} icon={Ic.mail(14)} onClick={askMailLink} style={{ marginTop: 8 }}>{tr('Zugangslink per Mail statt Passwort')}</Btn>}
         </Glass>
       </div>
     );
   }
-  if (data === null) return <CenteredMessage title="Nicht verfügbar" desc="Dieses Portal existiert nicht."/>;
+  if (data === null) return <CenteredMessage title={tr('Nicht verfügbar')} desc="Dieses Portal existiert nicht."/>;
 
   const files = data.files || [];
   const docs = data.documents || [];
@@ -1579,7 +1678,7 @@ export function PublicPortalPage({ token }) {
 
         {docs.length > 0 && (
           <div style={{ marginTop: 28 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>Rechnungen & Angebote</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>{tr('Rechnungen & Angebote')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, ...(docs.length > 6 ? { maxHeight: 440, overflowY: 'auto', paddingRight: 4 } : {}) }}>
               {docs.map((d) => {
                 const st = DOC_STATUS[d.payment_status] || DOC_STATUS.open;
@@ -1587,11 +1686,11 @@ export function PublicPortalPage({ token }) {
                   <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', flexWrap: 'wrap' }}>
                     <span style={{ color: 'var(--accent)' }}>{Ic.filePdf(16)}</span>
                     <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: 540 }}>{d.type === 'offer' ? 'Angebot ' : 'Rechnung '}{d.number}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>{new Date(String(d.doc_date)).toLocaleDateString('de-DE')} · {Number(d.gross).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })}</div>
+                      <div style={{ fontSize: 14, fontWeight: 540 }}>{d.type === 'offer' ? 'Angebot ' : tr('Rechnung ')}{d.number}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>{new Date(String(d.doc_date)).toLocaleDateString(LOCALE())} · {Number(d.gross).toLocaleString(LOCALE(), { style: 'currency', currency: 'EUR' })}</div>
                     </div>
-                    <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: 'color-mix(in oklab, ' + st.color + ' 18%, transparent)', color: st.color, textTransform: 'uppercase', flexShrink: 0 }}>{st.label}</span>
-                    <Btn variant="glass" size="sm" icon={Ic.eye(13)} onClick={() => window.open(API.portalDocUrl(token, d.id, pw, false), '_blank', 'noopener')}>Ansehen</Btn>
+                    <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: 'color-mix(in oklab, ' + st.color + ' 18%, transparent)', color: st.color, textTransform: 'uppercase', flexShrink: 0 }}>{tr(st.label)}</span>
+                    <Btn variant="glass" size="sm" icon={Ic.eye(13)} onClick={() => window.open(API.portalDocUrl(token, d.id, pw, false), '_blank', 'noopener')}>{tr('Ansehen')}</Btn>
                     <Btn variant="glass" size="sm" icon={Ic.download(13)} onClick={() => { location.href = API.portalDocUrl(token, d.id, pw, true); }}>PDF</Btn>
                   </div>
                 );
@@ -1602,15 +1701,15 @@ export function PublicPortalPage({ token }) {
 
         {sigs.length > 0 && (
           <div style={{ marginTop: 28 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>Zu unterschreiben</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>{tr('Zu unterschreiben')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {sigs.map((s) => (
                 <div key={s.token} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
                   <span style={{ color: 'var(--accent)' }}>{Ic.check(16)}</span>
                   <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div></div>
                   {s.status === 'signed'
-                    ? <span style={{ fontSize: 11.5, fontWeight: 700, color: '#22c55e' }}>✓ Unterschrieben</span>
-                    : <Btn variant="primary" size="sm" icon={Ic.check(13)} onClick={() => { location.href = ext('sign', s.token); }}>Unterschreiben</Btn>}
+                    ? <span style={{ fontSize: 11.5, fontWeight: 700, color: '#22c55e' }}>{tr('✓ Unterschrieben')}</span>
+                    : <Btn variant="primary" size="sm" icon={Ic.check(13)} onClick={() => { location.href = ext('sign', s.token); }}>{tr('Unterschreiben')}</Btn>}
                 </div>
               ))}
             </div>
@@ -1619,13 +1718,13 @@ export function PublicPortalPage({ token }) {
 
         {ups.length > 0 && (
           <div style={{ marginTop: 28 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>Dateien hochladen</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>{tr('Dateien hochladen')}</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {ups.map((u) => (
                 <div key={u.token} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
                   <span style={{ color: 'var(--accent)' }}>{Ic.upload(16)}</span>
                   <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.title}</div></div>
-                  <Btn variant="primary" size="sm" icon={Ic.upload(13)} onClick={() => { location.href = ext('u', u.token); }}>Hochladen</Btn>
+                  <Btn variant="primary" size="sm" icon={Ic.upload(13)} onClick={() => { location.href = ext('u', u.token); }}>{tr('Hochladen')}</Btn>
                 </div>
               ))}
             </div>
@@ -1636,7 +1735,7 @@ export function PublicPortalPage({ token }) {
           <div style={{ marginTop: 32 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12, flexWrap: 'wrap' }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Dateien · {files.length}</div>
-              <Btn variant="primary" size="md" icon={Ic.download(16)} onClick={() => { location.href = API.portalZipUrl(token, pw); }}>Alle herunterladen</Btn>
+              <Btn variant="primary" size="md" icon={Ic.download(16)} onClick={() => { location.href = API.portalZipUrl(token, pw); }}>{tr('Alle herunterladen')}</Btn>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
               {files.map((f) => (
@@ -1653,13 +1752,13 @@ export function PublicPortalPage({ token }) {
 
         {data.upload_enabled && (
           <div style={{ marginTop: 28 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>Eigene Dateien hochladen</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg-3)', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 12 }}>{tr('Eigene Dateien hochladen')}</div>
             <PortalUploadPanel token={token} portalName={data.name} viewPassword={pw} requiresUploadPassword={data.requires_upload_password} homeFolderId={data.home_folder_id}/>
           </div>
         )}
 
         {files.length === 0 && docs.length === 0 && sigs.length === 0 && ups.length === 0 && !data.upload_enabled && (
-          <div style={{ padding: '48px 24px', textAlign: 'center', color: 'var(--fg-3)' }}>Noch keine Inhalte freigegeben.</div>
+          <div style={{ padding: '48px 24px', textAlign: 'center', color: 'var(--fg-3)' }}>{tr('Noch keine Inhalte freigegeben.')}</div>
         )}
       </div>
       {viewing && (() => {

@@ -3564,6 +3564,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   const [allowDownload, setAllowDownload] = useState(true);
   const [galleryMode, setGalleryMode] = useState(folder?.kind === 'gallery');
   const [showInfo, setShowInfo] = useState(false);
+  const [english, setEnglish] = useState(false); // share page + mails in English
   const [showLabels, setShowLabels] = useState(true);
   const [coverId, setCoverId] = useState(null);
   const [selection, setSelection] = useState(false);
@@ -3584,7 +3585,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   const create = async () => {
     setBusy(true);
     try {
-      const body = { folder_id: folder?.id, file_id: file?.id, allow_download: allowDownload, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
+      const body = { folder_id: folder?.id, file_id: file?.id, allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
       if (folder && galleryMode) body.gallery = true;
       if (withPassword && password) body.password = password;
       if (withExpiry && expiresAt) body.expires_at = expiresAt + ' 23:59:59';
@@ -3615,6 +3616,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
     setAllowDownload(m.allow_download !== 0 && m.allow_download !== false);
     setGalleryMode(!!m.gallery);
     setShowInfo(!!m.show_info && m.show_info !== 0);
+    setEnglish(m.lang === 'en');
     setShowLabels(m.show_labels === undefined ? true : (!!m.show_labels && m.show_labels !== 0));
     setCoverId(m.cover_file_id ? Number(m.cover_file_id) : null);
     setSelection(!!Number(m.selection));
@@ -3626,7 +3628,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   const editShare = async () => {
     setBusy(true);
     try {
-      const body = { allow_download: allowDownload, gallery: galleryMode, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null, expires_at: withExpiry && expiresAt ? expiresAt + ' 23:59:59' : '' };
+      const body = { allow_download: allowDownload, lang: english ? 'en' : '', gallery: galleryMode, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null, expires_at: withExpiry && expiresAt ? expiresAt + ' 23:59:59' : '' };
       if (!withPassword) body.clear_password = true;
       else if (password) body.password = password;
       const d = await API.updateShare(created.id, body);
@@ -3724,6 +3726,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
               <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
               {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
               <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
+              <ShareToggleRow icon={Ic.mail} title="Auf Englisch" desc={english ? 'Seite und Mails für diesen Link auf Englisch' : 'Seite und Mails auf Deutsch'} on={english} onToggle={() => setEnglish(!english)}/>
               {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
               {coverPicker}
               {selectionToggle}
@@ -3743,6 +3746,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
               <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
               {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
               <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
+              <ShareToggleRow icon={Ic.mail} title="Auf Englisch" desc={english ? 'Seite und Mails für diesen Link auf Englisch' : 'Seite und Mails auf Deutsch'} on={english} onToggle={() => setEnglish(!english)}/>
               {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
               {coverPicker}
               {selectionToggle}
@@ -13309,6 +13313,7 @@ function PortalEditModal({ portal, onSaved, onClose }) {
   const [uploadPassword, setUploadPassword] = useState('');
   const [uploadFolderIds, setUploadFolderIds] = useState(() => new Set((portal.upload_folders || []).map((f) => f.id)));
   const [homeFolderId, setHomeFolderId] = useState(portal.home_folder_id ? String(portal.home_folder_id) : '');
+  const [english, setEnglish] = useState(portal.lang === 'en');
   useEffect(() => { if (homeFolderId && !uploadFolderIds.has(Number(homeFolderId))) setHomeFolderId(''); }, [uploadFolderIds]); // eslint-disable-line react-hooks/exhaustive-deps
   const [newSubName, setNewSubName] = useState('');
   const [newSubParent, setNewSubParent] = useState('');
@@ -13331,7 +13336,7 @@ function PortalEditModal({ portal, onSaved, onClose }) {
   const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' };
   const reload = async () => { if (!idRef.current) return; const d = await API.portal(idRef.current); setP(d.portal); };
   const body = () => {
-    const b = { name: name.trim() || 'Kundenportal', contact_id: contactId || null, intro: intro.trim() || null, upload_folder_ids: [...uploadFolderIds], home_folder_id: homeFolderId || null };
+    const b = { name: name.trim() || 'Kundenportal', contact_id: contactId || null, intro: intro.trim() || null, upload_folder_ids: [...uploadFolderIds], home_folder_id: homeFolderId || null, lang: english ? 'en' : '' };
     if (password) b.password = password;
     if (uploadPassword) b.upload_password = uploadPassword;
     return b;
@@ -13385,6 +13390,7 @@ function PortalEditModal({ portal, onSaved, onClose }) {
             <select value={contactId} onChange={(e) => setContactId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}><option value="">— keiner —</option>{contacts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Begrüßungstext (optional)</span><textarea value={intro} onChange={(e) => setIntro(e.target.value)} rows={2} style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}><input type="checkbox" className="nyza-check" checked={english} onChange={(e) => setEnglish(e.target.checked)}/>Portal und Mails auf Englisch</label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Passwort {p.has_password ? '(leer = unverändert)' : ''}</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={p.has_password ? '••••••••' : 'Zugangspasswort'} style={fld}/></label>
 
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>

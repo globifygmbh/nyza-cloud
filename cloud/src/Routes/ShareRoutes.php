@@ -363,10 +363,10 @@ final class ShareRoutes
         $selMax = self::selMax($b['selection_max'] ?? null);
 
         $ins = Database::pdo()->prepare(
-            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, cover_file_id, selection, selection_max) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, cover_file_id, selection, selection_max, lang) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $cover, $selection, $selMax]);
+        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $cover, $selection, $selMax, ($b['lang'] ?? '') === 'en' ? 'en' : null]);
         $id = (int)Database::pdo()->lastInsertId();
 
         // Optional: invite people by email. The frontend passes the fully-built
@@ -435,34 +435,38 @@ final class ShareRoutes
                 $title = (string)($f->fetchColumn() ?: 'Datei'); $count = 1; $kind = 'file';
             }
         }
-        $expires = !empty($share['expires_at']) ? date('d.m.Y', strtotime((string)$share['expires_at'])) : null;
+        // English when the link is set to English ("Seite & Mails auf Englisch"); German is the default.
+        $en = ($share['lang'] ?? null) === 'en';
+        $L = static fn(string $de, string $enText): string => $en ? $enText : $de;
+        $expires = !empty($share['expires_at']) ? date($en ? 'j M Y' : 'd.m.Y', strtotime((string)$share['expires_at'])) : null;
         $rows = [];
-        if ($kind !== 'files') $rows[] = [$kind === 'folder' ? 'Ordner' : 'Datei', $title];
-        if ($count !== null && $kind === 'folder') $rows[] = ['Inhalt', $count === 1 ? '1 Datei' : $count . ' Dateien'];
-        $rows[] = ['Gültig bis', $expires ?: 'unbegrenzt'];
-        if ($share && empty($share['allow_download'])) $rows[] = ['Download', 'nur ansehen'];
-        if ($password) $rows[] = ['Passwort', $password];
+        if ($kind !== 'files') $rows[] = [$kind === 'folder' ? $L('Ordner', 'Folder') : $L('Datei', 'File'), $title];
+        if ($count !== null && $kind === 'folder') $rows[] = [$L('Inhalt', 'Contents'), $count === 1 ? $L('1 Datei', '1 file') : $count . $L(' Dateien', ' files')];
+        $rows[] = [$L('Gültig bis', 'Available until'), $expires ?: $L('unbegrenzt', 'no end date')];
+        if ($share && empty($share['allow_download'])) $rows[] = ['Download', $L('nur ansehen', 'view only')];
+        if ($password) $rows[] = [$L('Passwort', 'Password'), $password];
 
         $isUpdate = $newFiles !== null;
-        $what = $kind === 'folder' ? 'einen Ordner' : ($kind === 'file' ? 'eine Datei' : 'Dateien');
-        $subject = $isUpdate ? "Neu in „{$title}“" : "{$o['name']} hat „{$title}“ mit dir geteilt";
+        $what = $kind === 'folder' ? $L('einen Ordner', 'a folder') : ($kind === 'file' ? $L('eine Datei', 'a file') : $L('Dateien', 'files'));
+        $subject = $isUpdate ? $L("Neu in „{$title}“", "New in “{$title}”") : $L("{$o['name']} hat „{$title}“ mit dir geteilt", "{$o['name']} shared “{$title}” with you");
         $headline = $isUpdate
-            ? (count($newFiles) ? "{$o['name']} hat " . (count($newFiles) === 1 ? 'eine neue Datei' : count($newFiles) . ' neue Dateien') . " hochgeladen" : "Neue Versionen in „{$title}“")
-            : "{$o['name']} hat {$what} mit dir geteilt";
+            ? (count($newFiles) ? ($en ? "{$o['name']} uploaded " . (count($newFiles) === 1 ? 'a new file' : count($newFiles) . ' new files') : "{$o['name']} hat " . (count($newFiles) === 1 ? 'eine neue Datei' : count($newFiles) . ' neue Dateien') . " hochgeladen") : $L("Neue Versionen in „{$title}“", "New versions in “{$title}”"))
+            : $L("{$o['name']} hat {$what} mit dir geteilt", "{$o['name']} shared {$what} with you");
         $intro = $isUpdate && count($newFiles)
-            ? implode("\n", array_map(fn($n) => '• ' . $n, array_slice($newFiles, 0, 12))) . (count($newFiles) > 12 ? "\n… und " . (count($newFiles) - 12) . ' weitere' : '')
+            ? implode("\n", array_map(fn($n) => '• ' . $n, array_slice($newFiles, 0, 12))) . (count($newFiles) > 12 ? "\n… " . $L('und ', 'and ') . (count($newFiles) - 12) . $L(' weitere', ' more') : '')
             : '';
         $text = $headline . "\n\n" . ($intro !== '' ? $intro . "\n\n" : '') . (trim($message) !== '' ? $o['name'] . ': ' . trim($message) . "\n\n" : '')
-              . "Öffnen: $url\n" . ($expires ? "Gültig bis $expires\n" : '') . ($password ? "Passwort: $password\n" : '') . "\n— " . $brand['name'];
+              . $L('Öffnen', 'Open') . ": $url\n" . ($expires ? $L('Gültig bis', 'Available until') . " $expires\n" : '') . ($password ? $L('Passwort', 'Password') . ": $password\n" : '') . "\n— " . $brand['name'];
         $html = \Nyza\Mailer::html([
             'title' => $headline,
             'intro' => $intro,
             'message' => trim($message) !== '' ? ['from' => $o['name'], 'text' => trim($message)] : null,
             'images' => $images,
             'rows' => $rows,
-            'cta_label' => $isUpdate ? 'Neue Dateien ansehen' : ($kind === 'folder' ? 'Ordner öffnen' : ($kind === 'file' ? 'Datei öffnen' : 'Dateien öffnen')),
+            'cta_label' => $isUpdate ? $L('Neue Dateien ansehen', 'See the new files') : ($kind === 'folder' ? $L('Ordner öffnen', 'Open folder') : ($kind === 'file' ? $L('Datei öffnen', 'Open file') : $L('Dateien öffnen', 'Open files'))),
             'cta_url' => $url,
-            'footer' => 'Geteilt von ' . $o['name'] . ' über ' . $brand['name'],
+            'lang' => $en ? 'en' : 'de',
+            'footer' => $L('Geteilt von ', 'Shared by ') . $o['name'] . $L(' über ', ' via ') . $brand['name'],
             'brand' => $brand['custom'] ? $brand : null,
         ]);
         $sent = 0;
@@ -532,6 +536,7 @@ final class ShareRoutes
         if (array_key_exists('allow_download', $b)) { $sets[] = 'allow_download = ?'; $params[] = (int)(bool)$b['allow_download']; }
         if (array_key_exists('gallery', $b)) { $sets[] = 'gallery = ?'; $params[] = ($share['folder_id'] && !empty($b['gallery'])) ? 1 : 0; }
         if (array_key_exists('show_info', $b)) { $sets[] = 'show_info = ?'; $params[] = (int)(bool)$b['show_info']; }
+        if (array_key_exists('lang', $b)) { $sets[] = 'lang = ?'; $params[] = ($b['lang'] ?? '') === 'en' ? 'en' : null; }
         if (array_key_exists('show_labels', $b)) { $sets[] = 'show_labels = ?'; $params[] = (int)(bool)$b['show_labels']; }
         if (array_key_exists('notify_owner', $b)) { $sets[] = 'notify_owner = ?'; $params[] = !empty($b['notify_owner']) ? 1 : 0; }
         if (array_key_exists('selection', $b)) { $sets[] = 'selection = ?'; $params[] = ($share['folder_id'] && !empty($b['selection'])) ? 1 : 0; }
@@ -674,7 +679,7 @@ final class ShareRoutes
             }
         } else {
             if ($share['expires_at'] && strtotime($share['expires_at']) < time()) {
-                return Json::err($res, 'expired', 410);
+                return Json::ok($res, ['error' => 'expired', 'code' => 'expired', 'lang' => ($share['lang'] ?? null) === 'en' ? 'en' : 'de'], 410); // the expired page speaks the link's language
             }
         }
 
@@ -689,6 +694,7 @@ final class ShareRoutes
             'gallery' => !empty($share['gallery']),
             'show_info' => !empty($share['show_info']),
             'show_labels' => !isset($share['show_labels']) || !empty($share['show_labels']),
+            'lang' => ($share['lang'] ?? null) === 'en' ? 'en' : 'de',
             'cover_file_id' => !empty($share['cover_file_id']) ? (int)$share['cover_file_id'] : null,
             'selection' => !empty($share['selection']) && !empty($share['folder_id']),
             'selection_max' => !empty($share['selection_max']) ? (int)$share['selection_max'] : null,
