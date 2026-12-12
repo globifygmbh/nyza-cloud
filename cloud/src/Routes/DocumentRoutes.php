@@ -6,6 +6,7 @@ namespace Nyza\Routes;
 use Nyza\CompanyContext;
 use Nyza\Database;
 use Nyza\Json;
+use Nyza\Qr;
 use Nyza\Middleware\AuthMiddleware;
 use Nyza\Storage;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -1293,7 +1294,11 @@ final class DocumentRoutes
                 if ($val === '') continue;
                 $rowsPay .= '<tr><td class="pl">' . $label . '</td><td class="pv' . ($strong ? ' strong' : '') . '">' . $val . '</td></tr>';
             }
-            $payBox = '<div class="paybox"><div class="pay-title">Zahlungsinformationen</div><table>' . $rowsPay . '</table></div>';
+            // EPC payment code ("Zahlen mit Code"): the banking app fills in recipient, IBAN, amount and reference.
+            $epc = Qr::epcPayload($holder, $cv('iban'), $cv('bic'), $gross, (string)$d['number']);
+            $qr = $epc !== null ? Qr::pngDataUri($epc) : null;
+            $qrCell = $qr !== null ? '<td class="pay-qr"><img src="' . $qr . '" alt="Zahlungs-QR-Code"><div>Mit Banking-App scannen</div></td>' : '';
+            $payBox = '<div class="paybox"><table class="pay-wrap"><tr><td><div class="pay-title">Zahlungsinformationen</div><table>' . $rowsPay . '</table></td>' . $qrCell . '</tr></table></div>';
         }
 
         // Recipient lines.
@@ -1347,6 +1352,10 @@ final class DocumentRoutes
   .paybox td { padding: 2.5px 0; vertical-align: top; }
   .paybox .pl { color: #888; width: 34mm; }
   .paybox .pv.strong { font-weight: bold; }
+  .paybox .pay-wrap { width: 100%; }
+  .paybox .pay-qr { width: 30mm; padding: 0; text-align: center; vertical-align: middle; }
+  .pay-qr img { width: 26mm; height: 26mm; }
+  .pay-qr div { font-size: 7.5px; color: #888; margin-top: 2px; }
   .footer-text { margin-top: 26px; font-size: 9.5px; }
   .closing { margin-top: 18px; }
   .signature { margin-top: 4px; font-weight: bold; }
