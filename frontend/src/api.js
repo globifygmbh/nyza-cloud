@@ -376,6 +376,7 @@ export const API = {
   newTask:       (body) => request('/api/tasks', { method: 'POST', body }),
   updateTask:    (id, body) => request('/api/tasks/' + id, { method: 'PATCH', body }),
   taskDone:      (id) => request('/api/tasks/' + id + '/done', { method: 'POST', body: {} }),
+  tickTaskItem:  (id, itemId, done) => request('/api/tasks/' + id + '/items/' + itemId, { method: 'PATCH', body: { done } }),
   taskRestore:   (id) => request('/api/tasks/' + id + '/restore', { method: 'POST', body: {} }),
   deleteTask:    (id) => request('/api/tasks/' + id, { method: 'DELETE' }),
 
@@ -459,14 +460,6 @@ export const API = {
   timeBillable:    (contactId) => request('/api/time/billable?contact_id=' + contactId),
   invoiceFromTime: (body) => request('/api/time/invoice', { method: 'POST', body }),
 
-  // Apps · Roadmap
-  roadmap:          () => request('/api/roadmap'),
-  newRoadmapStep:   (body) => request('/api/roadmap', { method: 'POST', body }),
-  updateRoadmapStep:(id, body) => request('/api/roadmap/' + id, { method: 'PATCH', body }),
-  deleteRoadmapStep:(id) => request('/api/roadmap/' + id, { method: 'DELETE' }),
-  addRoadmapTask:   (id, title) => request('/api/roadmap/' + id + '/tasks', { method: 'POST', body: { title } }),
-  updateRoadmapTask:(id, tid, body) => request('/api/roadmap/' + id + '/tasks/' + tid, { method: 'PATCH', body }),
-  deleteRoadmapTask:(id, tid) => request('/api/roadmap/' + id + '/tasks/' + tid, { method: 'DELETE' }),
 
   // Push notifications
   pushKey:        () => request('/api/push/key'),
@@ -502,16 +495,6 @@ export const API = {
   removeCompanyMember:(id, userId) => request('/api/companies/' + id + '/members/' + userId, { method: 'DELETE' }),
 
   // App settings (namespaced JSON store)
-  // ── Listen (shared team checklists) ──
-  lists:          () => request('/api/lists'),
-  list:           (id) => request('/api/lists/' + id),
-  createList:     (body) => request('/api/lists', { method: 'POST', body }),
-  updateList:     (id, body) => request('/api/lists/' + id, { method: 'PATCH', body }),
-  deleteList:     (id) => request('/api/lists/' + id, { method: 'DELETE' }),
-  addListItem:    (id, text) => request('/api/lists/' + id + '/items', { method: 'POST', body: { text } }),
-  updateListItem: (itemId, body) => request('/api/lists/items/' + itemId, { method: 'PATCH', body }),
-  deleteListItem: (itemId) => request('/api/lists/items/' + itemId, { method: 'DELETE' }),
-  clearListDone:  (id) => request('/api/lists/' + id + '/clear-done', { method: 'POST', body: {} }),
 
   getSettings:  (ns) => request('/api/settings/' + ns),
   saveSettings: (ns, body) => request('/api/settings/' + ns, { method: 'PUT', body }),

@@ -23,6 +23,7 @@ final class TaskRoutes
             $g->patch('/{id}',       [self::class, 'update']);
             $g->post('/{id}/done',   [self::class, 'done']);
             $g->post('/{id}/restore',[self::class, 'restore']);
+            $g->patch('/{id}/items/{itemId}', [self::class, 'tickItem']);
             $g->delete('/{id}',      [self::class, 'delete']);
         })->add(new AuthMiddleware());
     }
@@ -51,7 +52,7 @@ final class TaskRoutes
             . "WHERE $where ORDER BY (t.due_date IS NULL), t.due_date ASC, t.priority DESC, t.id DESC"
         );
         $stmt->execute($params);
-        return Json::ok($res, ['tasks' => array_map([self::class, 'shape'], $stmt->fetchAll())]);
+        return Json::ok($res, ['tasks' => self::shapeAll($stmt->fetchAll())]);
     }
 
     public static function archived(Request $req, Response $res): Response
@@ -63,7 +64,7 @@ final class TaskRoutes
             . 'WHERE t.archived_at IS NOT NULL AND t.workspace_id = ? ORDER BY t.archived_at DESC'
         );
         $stmt->execute([WorkspaceContext::of($uid)]);
-        return Json::ok($res, ['tasks' => array_map([self::class, 'shape'], $stmt->fetchAll())]);
+        return Json::ok($res, ['tasks' => self::shapeAll($stmt->fetchAll())]);
     }
 
     public static function create(Request $req, Response $res): Response
@@ -89,11 +90,12 @@ final class TaskRoutes
         $assignee = self::validUser($b['assignee_id'] ?? null, $wid);
 
         $stmt = Database::pdo()->prepare(
-            'INSERT INTO tasks (user_id, workspace_id, title, notes, due_date, due_time, priority, assignee_id, contact_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO tasks (user_id, workspace_id, title, notes, due_date, due_time, priority, assignee_id, contact_id, repeat_rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$uid, $wid, $title, $notes, $due, $dueTime, $priority, $assignee, ContactRoutes::accessibleId($uid, $b['contact_id'] ?? null)]);
+        $stmt->execute([$uid, $wid, $title, $notes, $due, $dueTime, $priority, $assignee, ContactRoutes::accessibleId($uid, $b['contact_id'] ?? null), self::repeatRule($b['repeat_rule'] ?? null)]);
         $id = (int)Database::pdo()->lastInsertId();
-        return Json::ok($res, ['task' => self::shape(self::fetchOne($uid, $id))], 201);
+        if (isset($b['items'])) self::saveItems($id, $b['items']);
+        return Json::ok($res, ['task' => self::shapeAll([self::fetchOne($uid, $id)])[0]], 201);
     }
 
     public static function update(Request $req, Response $res, array $args): Response
@@ -144,6 +146,11 @@ final class TaskRoutes
             $sets[] = 'contact_id = ?';
             $params[] = ContactRoutes::accessibleId($uid, $b['contact_id']);
         }
+        if (array_key_exists('repeat_rule', $b)) {
+            $sets[] = 'repeat_rule = ?';
+            $params[] = self::repeatRule($b['repeat_rule']);
+        }
+        if (array_key_exists('items', $b)) self::saveItems($id, $b['items']);
 
         if ($sets) {
             $sets[] = 'updated_at = CURRENT_TIMESTAMP';
@@ -151,19 +158,32 @@ final class TaskRoutes
             $params[] = $id;
             Database::pdo()->prepare($sql)->execute($params);
         }
-        return Json::ok($res, ['task' => self::shape(self::fetchOne($uid, $id))]);
+        return Json::ok($res, ['task' => self::shapeAll([self::fetchOne($uid, $id)])[0]]);
+    }
+
+    /** Tick (or untick) one sub-item: sets it explicitly, so two people ticking the same list don't undo each other. */
+    public static function tickItem(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $id = (int)$args['id'];
+        if (!self::fetchOne($uid, $id)) return Json::err($res, 'Not found', 404);
+        $done = !empty(((array)$req->getParsedBody())['done']) ? 1 : 0;
+        Database::pdo()->prepare('UPDATE task_items SET done = ? WHERE id = ? AND task_id = ?')->execute([$done, (int)$args['itemId'], $id]);
+        return Json::ok($res, ['task' => self::shapeAll([self::fetchOne($uid, $id)])[0]]);
     }
 
     public static function done(Request $req, Response $res, array $args): Response
     {
         $uid = (int)$req->getAttribute('uid');
         $id = (int)$args['id'];
-        if (!self::fetchOne($uid, $id)) return Json::err($res, 'Not found', 404);
+        $row = self::fetchOne($uid, $id);
+        if (!$row) return Json::err($res, 'Not found', 404);
 
         Database::pdo()->prepare(
             'UPDATE tasks SET done_at = CURRENT_TIMESTAMP, archived_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
         )->execute([$id]);
-        return Json::ok($res, ['task' => self::shape(self::fetchOne($uid, $id))]);
+        $next = $row['done_at'] === null && !empty($row['repeat_rule']) ? self::repeatNext($row) : null;
+        return Json::ok($res, ['task' => self::shapeAll([self::fetchOne($uid, $id)])[0], 'next_id' => $next]);
     }
 
     public static function restore(Request $req, Response $res, array $args): Response
@@ -175,7 +195,7 @@ final class TaskRoutes
         Database::pdo()->prepare(
             'UPDATE tasks SET done_at = NULL, archived_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
         )->execute([$id]);
-        return Json::ok($res, ['task' => self::shape(self::fetchOne($uid, $id))]);
+        return Json::ok($res, ['task' => self::shapeAll([self::fetchOne($uid, $id)])[0]]);
     }
 
     public static function delete(Request $req, Response $res, array $args): Response
@@ -186,6 +206,61 @@ final class TaskRoutes
 
         Database::pdo()->prepare('DELETE FROM tasks WHERE id = ?')->execute([$id]);
         return Json::ok($res, ['ok' => true]);
+    }
+
+    /** 'daily' | 'weekly' | 'monthly' | 'yearly', else null. */
+    private static function repeatRule($v): ?string
+    {
+        return in_array($v, ['daily', 'weekly', 'monthly', 'yearly'], true) ? $v : null;
+    }
+
+    /** First due date after $from by $rule that isn't in the past (a late tick doesn't create an overdue copy). */
+    public static function nextDue(string $from, string $rule, string $today): string
+    {
+        $step = ['daily' => '+1 day', 'weekly' => '+1 week', 'monthly' => '+1 month', 'yearly' => '+1 year'][$rule];
+        $d = new \DateTimeImmutable($from);
+        do { $d = $d->modify($step); } while ($d->format('Y-m-d') < $today);
+        return $d->format('Y-m-d');
+    }
+
+    /** A repeating task was ticked: the next one, same details, sub-items unticked. Returns its id. */
+    private static function repeatNext(array $t): int
+    {
+        $pdo = Database::pdo();
+        $today = date('Y-m-d');
+        $pdo->prepare('INSERT INTO tasks (user_id, workspace_id, title, notes, due_date, due_time, priority, assignee_id, contact_id, repeat_rule) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([(int)$t['user_id'], $t['workspace_id'], $t['title'], $t['notes'], self::nextDue($t['due_date'] ?: $today, $t['repeat_rule'], $today),
+                $t['due_time'], (int)$t['priority'], $t['assignee_id'], $t['contact_id'], $t['repeat_rule']]);
+        $newId = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO task_items (task_id, text, done, sort_order) SELECT ?, text, 0, sort_order FROM task_items WHERE task_id = ?')->execute([$newId, (int)$t['id']]);
+        return $newId;
+    }
+
+    /** Replace a task's sub-items with [{text, done}] (empty texts dropped), keeping the given order. */
+    private static function saveItems(int $taskId, $items): void
+    {
+        $pdo = Database::pdo();
+        $pdo->prepare('DELETE FROM task_items WHERE task_id = ?')->execute([$taskId]);
+        $ins = $pdo->prepare('INSERT INTO task_items (task_id, text, done, sort_order) VALUES (?, ?, ?, ?)');
+        $n = 0;
+        foreach (is_array($items) ? $items : [] as $it) {
+            $text = trim((string)(is_array($it) ? ($it['text'] ?? '') : $it));
+            if ($text === '' || $n >= 500) continue;
+            $ins->execute([$taskId, mb_substr($text, 0, 5000), !empty($it['done']) ? 1 : 0, $n++]);
+        }
+    }
+
+    /** Shape rows with their sub-items (one query for all). */
+    private static function shapeAll(array $rows): array
+    {
+        $items = [];
+        if ($rows) {
+            $ids = array_map(static fn($r) => (int)$r['id'], $rows);
+            $s = Database::pdo()->prepare('SELECT id, task_id, text, done FROM task_items WHERE task_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY sort_order, id');
+            $s->execute($ids);
+            foreach ($s->fetchAll() as $it) $items[(int)$it['task_id']][] = ['id' => (int)$it['id'], 'text' => $it['text'], 'done' => (bool)$it['done']];
+        }
+        return array_map(static fn($r) => self::shape($r) + ['items' => $items[(int)$r['id']] ?? []], $rows);
     }
 
     /**
@@ -272,6 +347,7 @@ final class TaskRoutes
             'contact_name' => $row['contact_name'] ?? null,
             'created_by'  => isset($row['user_id']) ? (int)$row['user_id'] : null,
             'created_by_name' => $row['created_by_name'] ?? null,
+            'repeat_rule' => $row['repeat_rule'] ?? null,
         ];
     }
 }

@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspens
 import QRCode from 'qrcode';
 import { API, BASE, getToken, setToken, getCompany, setCompany, reconcileCompany, ekParam } from './api.js';
 import { ContentPlanApp } from './contentplan.jsx';
-import { ListsApp } from './lists.jsx';
 import {
   Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, FileIcon, PhotoPlaceholder,
   Toggle, CircularProgress, humanSize, timeAgo, ACCENTS, applyAccent, AppSideNav, loadMine, BrandLogo,
@@ -5040,8 +5039,8 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
         {nav.name === 'app-times' && (
           <ZeitenApp onBack={() => setNav({ name: 'apps' })}/>
         )}
-        {nav.name === 'app-roadmap' && (
-          <RoadmapApp onBack={() => setNav({ name: 'apps' })}/>
+        {nav.name === 'app-roadmap' && ( // Roadmap and Listen live in Tasks now
+          <TasksApp onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-settings' && (
           <SettingsApp key={nav.t || 0} user={user} initialSection={nav.section} onBack={() => setNav({ name: 'apps' })}
@@ -5081,7 +5080,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
           <ContentPlanApp onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-lists' && (
-          <ListsApp onBack={() => setNav({ name: 'apps' })}/>
+          <TasksApp onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'activity' && (
           <ActivityView refreshTick={refreshTick}/>
@@ -6368,10 +6367,9 @@ function LinksHub({ refreshTick, basePath, onCreate, afterChange, initialTab = '
 // ───── Apps launcher — Handy-Style Kacheln ──────────────────────────────────
 // All apps (launcher + pinned apps in the sidebar rail).
 const APP_DEFS = [
-    { id: 'tasks', cat: 'work',    label: 'Tasks',    desc: 'Aufgaben & To-dos', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.18 282), oklch(0.64 0.17 248))' },
+    { id: 'tasks', cat: 'work',    label: 'Tasks',    desc: 'Aufgaben, Listen & Roadmaps', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.18 282), oklch(0.64 0.17 248))' },
     { id: 'contacts', cat: 'clients', label: 'Kontakte', desc: 'Kunden & Adressen',  icon: Ic.users(26),      grad: 'linear-gradient(135deg, oklch(0.7 0.16 240), oklch(0.66 0.16 210))' },
     { id: 'times', cat: 'work',    label: 'Zeiten',   desc: 'Zeiterfassung',      icon: Ic.clock(26),      grad: 'linear-gradient(135deg, oklch(0.74 0.16 200), oklch(0.66 0.16 230))' },
-    { id: 'roadmap', cat: 'work',  label: 'Roadmap',  desc: 'Planung & Meilensteine', icon: Ic.bolt(26),   grad: 'linear-gradient(135deg, oklch(0.74 0.18 30), oklch(0.66 0.2 360))' },
     { id: 'settings', cat: 'tools', label: 'Einstellungen', desc: 'Konfiguration',     icon: Ic.cog(26),    grad: 'linear-gradient(135deg, oklch(0.6 0.02 260), oklch(0.5 0.02 260))' },
     { id: 'accounting', cat: 'clients', label: 'Buchhaltung', desc: 'Rechnungen & Angebote', icon: Ic.archive(26), grad: 'linear-gradient(135deg, oklch(0.74 0.17 155), oklch(0.68 0.15 175))' },
     { id: 'calendar', cat: 'work',   label: 'Kalender',     desc: 'Termine & Events',       icon: Ic.clock(26),   grad: 'linear-gradient(135deg, oklch(0.72 0.2 350), oklch(0.66 0.2 320))' },
@@ -6382,7 +6380,6 @@ const APP_DEFS = [
     { id: 'snippets', cat: 'content',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
     { id: 'content', cat: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
     { id: 'contentplan', cat: 'content', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
-    { id: 'lists', cat: 'work',      label: 'Listen',       desc: 'Gemeinsame Checklisten', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.15 130), oklch(0.64 0.16 160))' },
 ];
 // Buchhaltung/Kontakte only for admins or members of a company.
 const APP_GATED = new Set(['accounting', 'contacts']);
@@ -7053,6 +7050,7 @@ function SnippetPicker({ textareaRef, onInsert, fillFn }) {
 }
 
 // ───── Tasks app — Asana-style sections ─────────────────────────────────────
+const REPEAT_LABEL = { daily: 'Täglich', weekly: 'Wöchentlich', monthly: 'Monatlich', yearly: 'Jährlich' };
 const TASK_PRIO = {
   0: { label: 'Niedrig', color: 'var(--fg-3)', dot: 'oklch(0.6 0.02 260)' },
   1: { label: 'Normal',  color: 'var(--accent)', dot: 'oklch(0.66 0.18 250)' },
@@ -7093,6 +7091,7 @@ function TasksApp({ onBack }) {
   const [editing, setEditing] = useState(null); // task object or {} for new
   const [users, setUsers] = useState([]);
   const [filter, setFilter] = useState('all'); // all | mine | <userId>
+  const [open, setOpen] = useState({}); // task id → its sub-items are unfolded
 
   useEffect(() => { API.users().then((d) => setUsers(d.users || [])).catch(() => {}); }, []);
   const load = useCallback(() => {
@@ -7111,12 +7110,16 @@ function TasksApp({ onBack }) {
     if (!await confirmDialog({ title: 'Aufgabe löschen?', message: `„${t.title}" wird endgültig gelöscht.`, confirmLabel: 'Löschen', danger: true })) return;
     try { await API.deleteTask(t.id); load(); if (showArchive) loadArchive(); } catch (e) { toast(e.message, 'error'); }
   };
-  const save = async (data) => {
+  const save = async ({ id, ...body }) => {
     try {
-      if (data.id) await API.updateTask(data.id, { title: data.title, notes: data.notes, due_date: data.due_date, due_time: data.due_time, priority: data.priority, assignee_id: data.assignee_id, contact_id: data.contact_id });
-      else await API.newTask({ title: data.title, notes: data.notes, due_date: data.due_date, due_time: data.due_time, priority: data.priority, assignee_id: data.assignee_id, contact_id: data.contact_id });
+      if (id) await API.updateTask(id, body); else await API.newTask(body);
       setEditing(null); load();
     } catch (e) { toast(e.message, 'error'); }
+  };
+  // Tick one sub-item right in the list (optimistic; reload on failure).
+  const tick = async (t, it) => {
+    setTasks((ts) => ts.map((x) => x.id === t.id ? { ...x, items: x.items.map((i) => i.id === it.id ? { ...i, done: !it.done } : i) } : x));
+    try { await API.tickTaskItem(t.id, it.id, !it.done); } catch (e) { toast(e.message, 'error'); load(); }
   };
 
   // Bucket active tasks into the Asana-style sections.
@@ -7140,7 +7143,10 @@ function TasksApp({ onBack }) {
   const Row = ({ t, archivedRow }) => {
     const prio = TASK_PRIO[t.priority] || TASK_PRIO[1];
     const overdue = !archivedRow && taskIsOverdue(t);
-    return (
+    const items = t.items || [];
+    const doneCount = items.filter((i) => i.done).length;
+    const unfolded = !archivedRow && open[t.id];
+    return (<div>
       <div className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: archivedRow ? 'default' : 'pointer' }}
         {...(archivedRow ? {} : { role: 'button', tabIndex: 0, onKeyDown: pressKey })}
         onClick={() => !archivedRow && setEditing(t)}>
@@ -7159,6 +7165,14 @@ function TasksApp({ onBack }) {
           <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textDecoration: archivedRow ? 'line-through' : 'none', color: archivedRow ? 'var(--fg-3)' : 'var(--fg)' }}>{t.title}</div>
           {(t.contact_name || t.notes) && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[t.contact_name, t.notes].filter(Boolean).join(' · ')}</div>}
         </div>
+        {t.repeat_rule && <span title={'Wiederholt sich ' + (REPEAT_LABEL[t.repeat_rule] || '').toLowerCase()} style={{ color: 'var(--fg-3)', display: 'inline-flex', flexShrink: 0 }}>{Ic.rotate(13)}</span>}
+        {items.length > 0 && (
+          <button type="button" aria-expanded={!!unfolded} title={unfolded ? 'Unterpunkte zuklappen' : 'Unterpunkte zeigen'}
+            onClick={(e) => { e.stopPropagation(); if (!archivedRow) setOpen((o) => ({ ...o, [t.id]: !o[t.id] })); }}
+            style={{ height: 24, padding: '0 9px', borderRadius: 999, border: '1px solid var(--border)', background: doneCount === items.length ? 'color-mix(in oklab, var(--success) 15%, transparent)' : 'var(--surface-hi)', color: 'var(--fg-2)', fontSize: 11.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums', cursor: archivedRow ? 'default' : 'pointer', flexShrink: 0, fontFamily: 'inherit', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            {Ic.checkSquare(11)} {doneCount}/{items.length}
+          </button>
+        )}
         {t.assignee_name && <span title={'Zugewiesen: ' + t.assignee_name} style={{ width: 22, height: 22, borderRadius: '50%', background: 'var(--accent-grad)', color: '#fff', fontSize: 10, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{(t.assignee_name || '?').slice(0, 1).toUpperCase()}</span>}
         {t.due_date && (
           <span style={{ fontSize: 12, fontWeight: 500, color: overdue ? '#ef4444' : 'var(--fg-3)', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -7180,7 +7194,17 @@ function TasksApp({ onBack }) {
             style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.more(16)}</span>
         )}
       </div>
-    );
+      {unfolded && (
+        <div style={{ margin: '4px 0 6px 52px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {items.map((it) => (
+            <label key={it.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '5px 8px', borderRadius: 'var(--r-sm)', cursor: 'pointer', fontSize: 13.5, color: it.done ? 'var(--fg-3)' : 'var(--fg)' }}>
+              <input type="checkbox" checked={it.done} onChange={() => tick(t, it)} style={{ width: 16, height: 16, accentColor: 'var(--accent)', marginTop: 1, flexShrink: 0 }}/>
+              <span style={{ textDecoration: it.done ? 'line-through' : 'none', whiteSpace: 'pre-wrap', minWidth: 0 }}>{it.text}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>);
   };
 
   return (
@@ -7247,11 +7271,17 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
   const [contactId, setContactId] = useState(task.contact_id ? String(task.contact_id) : '');
   const [contacts, setContacts] = useState([]);
   useEffect(() => { API.contacts().then((d) => setContacts(d.contacts || [])).catch(() => {}); }, []);
+  // Sub-items: a task with them is a checklist (what Listen was) or a step with sub-tasks (what Roadmap was).
+  const [items, setItems] = useState(() => (task.items || []).map((i) => ({ text: i.text, done: i.done })));
+  const [newItem, setNewItem] = useState('');
+  const [repeat, setRepeat] = useState(task.repeat_rule || '');
+  const addItem = () => { const v = newItem.trim(); if (v) { setItems((a) => [...a, { text: v, done: false }]); setNewItem(''); } };
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!title.trim()) { toast('Titel erforderlich', 'error'); return; }
     setBusy(true);
-    await onSave({ id: task.id, title: title.trim(), notes: notes.trim() || null, due_date: due || null, due_time: due ? (time || null) : null, priority, assignee_id: assignee || null, contact_id: contactId || null });
+    const all = newItem.trim() ? [...items, { text: newItem.trim(), done: false }] : items; // a typed but not yet added point counts
+    await onSave({ id: task.id, title: title.trim(), notes: notes.trim() || null, due_date: due || null, due_time: due ? (time || null) : null, priority, assignee_id: assignee || null, contact_id: contactId || null, items: all, repeat_rule: repeat || null });
     setBusy(false);
   };
   return (
@@ -7262,7 +7292,7 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{task.id ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'}</h2>
           <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
-        <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16, maxHeight: 'calc(100dvh - 190px)', overflowY: 'auto' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span>
             <input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="Was ist zu tun?" placeholder="Was ist zu tun?"
@@ -7274,6 +7304,20 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
             <textarea value={notes} onChange={(e) => setNotes(e.target.value)} aria-label="Details (optional)" placeholder="Details (optional)" rows={3}
               style={{ padding: '10px 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', resize: 'vertical' }}/>
           </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Unterpunkte{items.length ? ' · ' + items.filter((x) => x.done).length + '/' + items.length : ''}</span>
+            {items.map((it, k) => (
+              <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <input type="checkbox" checked={it.done} aria-label="Erledigt" onChange={(e) => setItems((a) => a.map((x, m) => m === k ? { ...x, done: e.target.checked } : x))} style={{ width: 16, height: 16, accentColor: 'var(--accent)', flexShrink: 0 }}/>
+                <input value={it.text} aria-label="Unterpunkt" onChange={(e) => setItems((a) => a.map((x, m) => m === k ? { ...x, text: e.target.value } : x))}
+                  style={{ flex: 1, minWidth: 0, height: 34, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', textDecoration: it.done ? 'line-through' : 'none' }}/>
+                <IconBtn size={28} title="Unterpunkt entfernen" onClick={() => setItems((a) => a.filter((_, m) => m !== k))}>{Ic.close(13)}</IconBtn>
+              </div>
+            ))}
+            <input value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Unterpunkt hinzufügen" placeholder="+ Unterpunkt (Enter)"
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(); } }}
+              style={{ height: 34, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'transparent', border: '1px dashed var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)' }}/>
+          </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <label style={{ flex: '1 1 130px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Fälligkeit</span>
@@ -7292,6 +7336,14 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
                 <option value={0}>Niedrig</option>
                 <option value={1}>Normal</option>
                 <option value={2}>Hoch</option>
+              </select>
+            </label>
+            <label style={{ flex: '1 1 130px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Wiederholen</span>
+              <select value={repeat} onChange={(e) => setRepeat(e.target.value)}
+                style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer' }}>
+                <option value="">Nie</option>
+                {Object.entries(REPEAT_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
             </label>
           </div>
@@ -8842,188 +8894,6 @@ function TimeEntryModal({ entry, contacts, onSave, onClose }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Notiz (optional)" placeholder="Notiz (optional)" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
-          </div>
-        </div>
-        <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
-          <Btn variant="primary" disabled={busy} onClick={submit} icon={busy ? Ic.loader(15) : Ic.check(15)}>Speichern</Btn>
-        </div>
-      </Glass>
-    </div>
-  );
-}
-
-// ───── Roadmap app ──────────────────────────────────────────────────────────
-function RoadmapApp({ onBack }) {
-  const [steps, setSteps] = useState(null);
-  const [editing, setEditing] = useState(null);
-  const [adding, setAdding] = useState(null); // step id with open add-task input
-  const [addText, setAddText] = useState('');
-
-  const load = useCallback(() => { API.roadmap().then((d) => setSteps(d.steps || [])).catch(loadFail(setSteps)); }, []);
-  useEffect(() => { load(); }, [load]);
-
-  const save = async (data) => {
-    try { if (data.id) await API.updateRoadmapStep(data.id, data); else await API.newRoadmapStep(data); setEditing(null); load(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
-  const del = async (s) => { if (!await confirmDialog({ title: 'Schritt löschen?', message: `„${s.title}" inkl. Aufgaben wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteRoadmapStep(s.id); load(); } catch (e) { toast(e.message, 'error'); } };
-  const toggleStep = async (s) => { try { await API.updateRoadmapStep(s.id, { completed: s.completed ? 0 : 1 }); load(); } catch (e) { toast(e.message, 'error'); } };
-  const toggleTask = async (s, t) => { try { await API.updateRoadmapTask(s.id, t.id, { completed: t.completed ? 0 : 1 }); load(); } catch (e) { toast(e.message, 'error'); } };
-  const delTask = async (s, t) => { try { await API.deleteRoadmapTask(s.id, t.id); load(); } catch (e) { toast(e.message, 'error'); } };
-  const addTask = async (s) => { const t = addText.trim(); if (!t) { setAdding(null); return; } try { await API.addRoadmapTask(s.id, t); setAddText(''); load(); } catch (e) { toast(e.message, 'error'); } };
-
-  const list = steps || [];
-  const totalSteps = list.length;
-  const doneSteps = list.filter((s) => s.completed).length;
-  const allTasks = list.reduce((a, s) => a + s.progress.total, 0);
-  const doneTasks = list.reduce((a, s) => a + s.progress.done, 0);
-  const overall = totalSteps ? Math.round(doneSteps / totalSteps * 100) : 0;
-  const activeIdx = list.findIndex((s) => !s.completed);
-
-  return (
-    <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Roadmap']}
-        right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ color: 'violet' })}>Neuer Schritt</Btn>}/>
-      <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        {steps === null ? (
-          <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
-        ) : list.length === 0 ? (
-          <EmptyHint icon={Ic.bolt(40)} title="Noch keine Roadmap" desc="Lege Schritte mit Datum, Labels und Aufgaben an."
-            actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({ color: 'violet' })}>Neuer Schritt</Btn>}/>
-        ) : (
-          <div style={{ maxWidth: 820 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 28 }}>
-              {[{ l: 'Schritte', v: totalSteps, s: doneSteps + ' erledigt' }, { l: 'Aufgaben', v: doneTasks + '/' + allTasks, s: 'erledigt' }, { l: 'Fortschritt', v: overall + '%', s: doneSteps + ' von ' + totalSteps, accent: true }].map((c, i) => (
-                <div key={i} style={{ padding: '14px 18px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', position: 'relative', overflow: 'hidden' }}>
-                  {c.accent && <div style={{ position: 'absolute', inset: 0, background: 'var(--accent-grad)', opacity: 0.08 }}/>}
-                  <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 4, position: 'relative' }}>{c.l}</div>
-                  <div style={{ fontSize: 22, fontFamily: 'var(--font-display)', fontWeight: 600, letterSpacing: -0.6, position: 'relative' }}>{c.v}</div>
-                  <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 2, position: 'relative' }}>{c.s}</div>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {list.map((s, i) => {
-                const dot = folderDot(s.color);
-                const active = i === activeIdx;
-                return (
-                  <div key={s.id} style={{
-                    position: 'relative', borderRadius: 'var(--r-lg)', background: 'var(--surface)',
-                    border: '1px solid ' + (active ? 'color-mix(in oklab, ' + dot + ' 50%, var(--border))' : 'var(--border)'),
-                    padding: '16px 18px 16px 20px', overflow: 'hidden',
-                    boxShadow: active ? '0 0 0 1px ' + dot + ', 0 8px 30px -12px ' + dot : '0 1px 0 var(--inner-hi) inset',
-                    opacity: s.completed ? 0.72 : 1,
-                  }}>
-                    <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 4, background: dot }}/>
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-                      <button onClick={() => toggleStep(s)} title={s.completed ? 'Wieder offen' : 'Abschließen'}
-                        style={{ marginTop: 1, width: 24, height: 24, borderRadius: '50%', flexShrink: 0, cursor: 'pointer',
-                          border: '2px solid ' + (s.completed ? 'transparent' : dot),
-                          background: s.completed ? dot : 'transparent', color: '#fff',
-                          display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        {!!s.completed && Ic.check(13)}
-                      </button>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 15.5, fontWeight: 600, letterSpacing: -0.2, textDecoration: s.completed ? 'line-through' : 'none' }}>{s.title}</span>
-                          {s.date && <span style={{ fontSize: 11, color: 'var(--fg-3)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>{Ic.clock(11)}{new Date(s.date + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: 'short', year: 'numeric' })}</span>}
-                          {active && <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.4, padding: '2px 7px', borderRadius: 999, background: dot, color: '#fff', textTransform: 'uppercase' }}>Aktiv</span>}
-                        </div>
-                        {s.labels.length > 0 && (
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                            {s.labels.map((l, j) => <span key={j} style={{ fontSize: 10.5, fontWeight: 540, padding: '2px 8px', borderRadius: 999, background: 'color-mix(in oklab, ' + dot + ' 16%, transparent)', color: dot }}>{l}</span>)}
-                          </div>
-                        )}
-                        {s.description && <div style={{ fontSize: 13, color: 'var(--fg-2)', marginTop: 8, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{s.description}</div>}
-
-                        {s.progress.total > 0 && (
-                          <div style={{ marginTop: 12 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                              <div style={{ flex: 1, height: 5, borderRadius: 3, background: 'var(--surface-hi)', overflow: 'hidden' }}>
-                                <div style={{ width: s.progress.percent + '%', height: '100%', background: dot }}/>
-                              </div>
-                              <span style={{ fontSize: 11, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>{s.progress.done}/{s.progress.total}</span>
-                            </div>
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
-                          {s.tasks.map((t) => (
-                            <div key={t.id} className="rm-task" style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                              <button onClick={() => toggleTask(s, t)} style={{ width: 18, height: 18, borderRadius: 5, flexShrink: 0, cursor: 'pointer', border: '1.5px solid ' + (t.completed ? 'transparent' : 'var(--border-hi)'), background: t.completed ? dot : 'transparent', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{!!t.completed && Ic.check(11)}</button>
-                              <span style={{ flex: 1, fontSize: 13, color: t.completed ? 'var(--fg-3)' : 'var(--fg)', textDecoration: t.completed ? 'line-through' : 'none' }}>{t.title}</span>
-                              <span className="rm-task-del" onClick={() => delTask(s, t)} title="Löschen" style={{ cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex' }}>{Ic.close(13)}</span>
-                            </div>
-                          ))}
-                          {adding === s.id ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
-                              <input autoFocus value={addText} onChange={(e) => setAddText(e.target.value)}
-                                onKeyDown={(e) => { if (e.key === 'Enter') addTask(s); if (e.key === 'Escape') { setAdding(null); setAddText(''); } }}
-                                onBlur={() => addTask(s)} aria-label="Aufgabe" placeholder="Aufgabe…"
-                                style={{ flex: 1, height: 32, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit' }}/>
-                            </div>
-                          ) : (
-                            <button onClick={() => { setAdding(s.id); setAddText(''); }} style={{ alignSelf: 'flex-start', marginTop: 2, display: 'inline-flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, color: 'var(--fg-3)', padding: '2px 0' }}>{Ic.plus(12)} Aufgabe</button>
-                          )}
-                        </div>
-                      </div>
-                      <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
-                        { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => setEditing(s) },
-                        { label: s.completed ? 'Wieder offen' : 'Abschließen', icon: Ic.check(15), onClick: () => toggleStep(s) },
-                        { separator: true },
-                        { label: 'Löschen', icon: Ic.trash(15), danger: true, onClick: () => del(s) },
-                      ]); }}
-                        style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.more(16)}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-      {editing && <RoadmapStepModal step={editing} onSave={save} onClose={() => setEditing(null)}/>}
-    </>
-  );
-}
-
-function RoadmapStepModal({ step, onSave, onClose }) {
-  const [title, setTitle] = useState(step.title || '');
-  const [description, setDescription] = useState(step.description || '');
-  const [date, setDate] = useState(step.date || '');
-  const [labels, setLabels] = useState((step.labels || []).join(', '));
-  const [color, setColor] = useState(step.color || 'violet');
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (!title.trim()) { toast('Titel erforderlich', 'error'); return; }
-    setBusy(true);
-    await onSave({ id: step.id, title: title.trim(), description: description.trim() || null, date: date || null, labels, color });
-    setBusy(false);
-  };
-  const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
-  return (
-    <div className="nyza-modal-backdrop" onClick={onClose}>
-      <Glass style={{ width: '100%', maxWidth: 480, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.bolt(18)}</div>
-          <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{step.id ? 'Schritt bearbeiten' : 'Neuer Schritt'}</h2>
-          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
-        </div>
-        <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="Phase / Meilenstein" placeholder="Phase / Meilenstein" style={fld}/></div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Beschreibung</span><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} aria-label="Optional" placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Datum</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={fld}/></div>
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Labels</span><input value={labels} onChange={(e) => setLabels(e.target.value)} aria-label="Web, Design" placeholder="Web, Design" style={fld}/></div>
-          </div>
-          <div>
-            <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)', marginBottom: 8 }}>Farbe</div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {FOLDER_SWATCHES.map((sw) => (
-                <button key={sw.key} title={sw.label} onClick={() => setColor(sw.key)} style={{ width: 26, height: 26, borderRadius: '50%', cursor: 'pointer', background: sw.dot, border: color === sw.key ? '2px solid var(--fg)' : '2px solid transparent', boxShadow: color === sw.key ? '0 0 0 2px var(--bg)' : 'none' }}/>
-              ))}
-            </div>
           </div>
         </div>
         <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
