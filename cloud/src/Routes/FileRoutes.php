@@ -188,9 +188,9 @@ final class FileRoutes
         $like = '%' . str_replace(['%', '_'], ['\%', '\_'], $q) . '%';
         $pdo = Database::pdo();
 
-        $f = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT 100");
+        $f = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\\\' ORDER BY created_at DESC LIMIT 100");
         $f->execute([$uid, $like]);
-        $folders = $pdo->prepare("SELECT id, name, kind, tone, parent_id FROM folders WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\' ORDER BY name LIMIT 50");
+        $folders = $pdo->prepare("SELECT id, name, kind, tone, parent_id FROM folders WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\\\' ORDER BY name LIMIT 50");
         $folders->execute([$uid, $like]);
         return Json::ok($res, ['files' => $f->fetchAll(), 'folders' => $folders->fetchAll()]);
     }

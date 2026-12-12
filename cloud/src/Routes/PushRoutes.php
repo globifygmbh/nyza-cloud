@@ -278,6 +278,9 @@ final class PushRoutes
         $abo = 0;
         try { $abo = \Nyza\Routes\SubscriptionRoutes::cronRun(); } catch (\Throwable $e) {}
 
+        // Signing links nobody signed: reminder after 7 and 14 days.
+        try { \Nyza\Routes\SignatureRoutes::cronRemind(); } catch (\Throwable $e) {}
+
         // Unfinished uploads older than 24 h (and their partial files).
         try { \Nyza\Routes\FileRoutes::cleanupUploads(); } catch (\Throwable $e) {}
 

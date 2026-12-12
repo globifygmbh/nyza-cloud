@@ -34,3 +34,18 @@ export async function renderPdfThumb(source) {
     if (task) task.destroy();
   }
 }
+
+/** One page of a PDF as an image, for marking where a signature goes: { url, pages }. */
+export async function renderPdfPage(source, pageNo = 1, width = 900) {
+  const params = typeof source === 'string' ? { url: source } : { data: new Uint8Array(await source.arrayBuffer()) };
+  const doc = await pdfjs.getDocument(params).promise;
+  try {
+    const pages = doc.numPages;
+    const page = await doc.getPage(Math.min(Math.max(1, pageNo), pages));
+    const vp = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+    const c = document.createElement('canvas');
+    c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    return { url: c.toDataURL('image/jpeg', 0.85), pages };
+  } finally { doc.destroy(); }
+}

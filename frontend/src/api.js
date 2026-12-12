@@ -563,6 +563,7 @@ export const API = {
   signatures:      () => request('/api/signatures'),
   createSignature: (body) => request('/api/signatures', { method: 'POST', body }),
   deleteSignature: (id) => request('/api/signatures/' + id, { method: 'DELETE' }),
+  remindSignature: (id) => request('/api/signatures/' + id + '/remind', { method: 'POST', body: {} }),
   signInfo:        (token) => request('/api/sign/' + token),
   signSubmit:      (token, body) => request('/api/sign/' + token, { method: 'POST', body }),
   signFileUrl:     (token) => url('/api/sign/' + token + '/file'),

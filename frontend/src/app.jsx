@@ -5054,7 +5054,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
           <KalenderApp onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-signatures' && (
-          <SignaturesApp onBack={() => setNav({ name: 'apps' })} basePath={basePath}/>
+          <PdfApp initialTool="sign" onBack={() => setNav({ name: 'apps' })}/>
         )}
         {nav.name === 'app-forms' && (
           <FormsApp onBack={() => setNav({ name: 'apps' })}/>
@@ -6375,11 +6375,10 @@ const APP_DEFS = [
     { id: 'settings', cat: 'tools', label: 'Einstellungen', desc: 'Konfiguration',     icon: Ic.cog(26),    grad: 'linear-gradient(135deg, oklch(0.6 0.02 260), oklch(0.5 0.02 260))' },
     { id: 'accounting', cat: 'clients', label: 'Buchhaltung', desc: 'Rechnungen & Angebote', icon: Ic.archive(26), grad: 'linear-gradient(135deg, oklch(0.74 0.17 155), oklch(0.68 0.15 175))' },
     { id: 'calendar', cat: 'work',   label: 'Kalender',     desc: 'Termine & Events',       icon: Ic.clock(26),   grad: 'linear-gradient(135deg, oklch(0.72 0.2 350), oklch(0.66 0.2 320))' },
-    { id: 'signatures', cat: 'clients', label: 'Signaturen',   desc: 'E-Signatur per Link',     icon: Ic.check(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.17 300), oklch(0.64 0.16 265))' },
     { id: 'forms', cat: 'clients',      label: 'Formulare',    desc: 'Intake-Formulare',        icon: Ic.list(26),    grad: 'linear-gradient(135deg, oklch(0.72 0.16 210), oklch(0.66 0.17 185))' },
     { id: 'vault', cat: 'tools',      label: 'Zugänge',      desc: 'Passwörter & Logins',     icon: Ic.lock(26),    grad: 'linear-gradient(135deg, oklch(0.66 0.13 280), oklch(0.56 0.1 250))' },
     { id: 'mail', cat: 'content',       label: 'Mail',         desc: 'Postfächer & Belege',     icon: Ic.inbox(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.16 30), oklch(0.62 0.19 12))' },
-    { id: 'pdf', cat: 'tools',        label: 'PDF',          desc: 'Format ändern',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
+    { id: 'pdf', cat: 'tools',        label: 'PDF-Tools',    desc: 'Signieren, Format, Zusammenführen',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
     { id: 'snippets', cat: 'content',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
     { id: 'content', cat: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
     { id: 'contentplan', cat: 'content', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
@@ -6526,6 +6525,7 @@ const PDF_POS_OPTS = [
   { v: 'unten-links', l: 'Unten links' }, { v: 'unten-mitte', l: 'Unten mitte' }, { v: 'unten-rechts', l: 'Unten rechts' },
 ];
 const PDF_TOOLS = [
+  { id: 'sign', label: 'Unterschreiben lassen', desc: 'Feld setzen, per Link signieren', icon: Ic.check, grad: 'linear-gradient(135deg, oklch(0.7 0.17 300), oklch(0.64 0.16 265))', kind: 'sign' },
   { id: 'resize', label: 'Format ändern', desc: 'A0–A6 skalieren', icon: Ic.filePdf, grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))', kind: 'resize' },
   { id: 'merge', label: 'Zusammenführen', desc: 'PDFs & Bilder zu einer', icon: Ic.copy, grad: 'linear-gradient(135deg, oklch(0.7 0.16 250), oklch(0.62 0.16 275))', kind: 'multi', endpoint: 'merge', accept: 'application/pdf,.pdf,image/png,.png,image/jpeg,.jpg,.jpeg,image/gif,.gif', min: 2, run: 'Zusammenführen', hint: 'PDFs, PNG und JPG mischbar — Bilder werden als eigene Seite eingefügt. Reihenfolge = Upload-Reihenfolge. Mit den Pfeilen umsortieren.' },
   { id: 'split', label: 'Teilen', desc: 'in mehrere PDFs', icon: Ic.grid, grad: 'linear-gradient(135deg, oklch(0.72 0.16 200), oklch(0.64 0.16 225))', kind: 'single', endpoint: 'split', run: 'Teilen', fields: [
@@ -6830,17 +6830,17 @@ function PdfOrganizeTool() {
   );
 }
 
-function PdfApp({ onBack }) {
+function PdfApp({ onBack, initialTool = null }) {
   // Wide screens: tools on the left, the open tool on the right (first tool open right away).
   // Narrow screens: the card grid, then the tool, back via the breadcrumb.
-  const [tool, setTool] = useState(() => (window.innerWidth >= 1000 ? PDF_TOOLS[0].id : null));
+  const [tool, setTool] = useState(() => initialTool || (window.innerWidth >= 1000 ? PDF_TOOLS[0].id : null));
   const def = PDF_TOOLS.find((t) => t.id === tool);
   const crumbs = def
-    ? [{ label: 'Apps', onClick: onBack }, { label: 'PDF', onClick: () => setTool(null) }, def.label]
-    : [{ label: 'Apps', onClick: onBack }, 'PDF'];
+    ? [{ label: 'Apps', onClick: onBack }, { label: 'PDF-Tools', onClick: () => setTool(null) }, def.label]
+    : [{ label: 'Apps', onClick: onBack }, 'PDF-Tools'];
   return (
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
-      <AppSideNav title="PDF-Werkzeuge" icon={Ic.filePdf(16)} active={tool} onSelect={setTool}
+      <AppSideNav title="PDF-Tools" icon={Ic.filePdf(16)} active={tool} onSelect={setTool}
         items={PDF_TOOLS.map((t) => ({ id: t.id, label: t.label, icon: t.icon(16) }))}>
         <div style={{ fontSize: 11.5, color: 'var(--fg-4)', lineHeight: 1.5, padding: '0 10px' }}>Alles läuft direkt auf dem Server, nichts zu installieren.</div>
       </AppSideNav>
@@ -6849,7 +6849,7 @@ function PdfApp({ onBack }) {
         <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '28px 32px 80px' }}>
           {!def ? (
             <>
-              <SectionHeader title="PDF-Werkzeuge"/>
+              <SectionHeader title="PDF-Tools"/>
               <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: -6, marginBottom: 22 }}>Alles läuft direkt auf dem Server, nichts zu installieren.</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 14 }}>
                 {PDF_TOOLS.map((t) => (
@@ -6867,7 +6867,8 @@ function PdfApp({ onBack }) {
           ) : (
             <div style={{ maxWidth: 820 }}>
               {/* key: switching tools must start fresh (files, field values) */}
-              {def.kind === 'resize' ? <PdfResizeTool key={def.id}/>
+              {def.kind === 'sign' ? <SignPdfTool key={def.id}/>
+                : def.kind === 'resize' ? <PdfResizeTool key={def.id}/>
                 : def.kind === 'organize' ? <PdfOrganizeTool key={def.id}/>
                 : <PdfGenericTool key={def.id} def={def}/>}
             </div>
@@ -12516,6 +12517,7 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
   const [chosen, setChosen] = useState(preBound ? { id: documentId, label: documentLabel } : null);
   const [signerName, setSignerName] = useState('');
   const [signerEmail, setSignerEmail] = useState('');
+  const [sendMail, setSendMail] = useState(true);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState(null);
@@ -12533,8 +12535,9 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
     if (!chosen) { toast('Bitte Dokument wählen', 'error'); return; }
     setBusy(true);
     try {
-      const d = await API.createSignature({ document_id: chosen.id, signer_name: signerName.trim() || null, signer_email: signerEmail.trim() || null, message: message.trim() || null });
+      const d = await API.createSignature({ document_id: chosen.id, signer_name: signerName.trim() || null, signer_email: signerEmail.trim() || null, message: message.trim() || null, send_mail: sendMail && !!signerEmail.trim() });
       setCreated(d.request); onCreated && onCreated();
+      if (d.mail_error) toast(d.mail_error, 'error'); else if (d.mailed) toast('Mail an ' + signerEmail.trim() + ' geschickt, Erinnerung nach 7 Tagen', 'success');
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
   return (
@@ -12547,9 +12550,10 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
         </div>
         {created ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: 13, color: 'var(--fg-2)' }}>Link erstellt — teile ihn mit dem Unterzeichner:</div>
+            <div style={{ fontSize: 13, color: 'var(--fg-2)' }}>{created.mailed_at ? 'Per Mail verschickt. Der Link zum Weitergeben:' : 'Link erstellt — teile ihn mit dem Unterzeichner:'}</div>
             <code style={{ fontSize: 12, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '10px 12px', borderRadius: 8 }}>{signLink(created.token)}</code>
             <Btn variant="primary" full icon={Ic.copy(14)} onClick={() => { navigator.clipboard?.writeText(signLink(created.token)); toast('Link kopiert', 'success'); }}>Link kopieren</Btn>
+            <Btn variant="glass" full icon={Ic.fileGen(14)} onClick={() => window.open(signLink(created.token), '_blank', 'noopener')}>Jetzt auf diesem Gerät unterschreiben</Btn>
             <Btn variant="ghost" full onClick={onClose}>Fertig</Btn>
           </div>
         ) : (
@@ -12583,7 +12587,8 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
               <label style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>E-Mail (optional)</span><input value={signerEmail} onChange={(e) => setSignerEmail(e.target.value)} style={fld}/></label>
             </div>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Nachricht (optional)</span><textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} aria-label="Kurzer Hinweis für den Unterzeichner" placeholder="Kurzer Hinweis für den Unterzeichner" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
-            <Btn variant="primary" full disabled={busy || !chosen} onClick={create} icon={busy ? Ic.loader(15) : Ic.check(15)}>Signatur-Link erstellen</Btn>
+            {signerEmail.trim() && <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}><input type="checkbox" className="nyza-check" checked={sendMail} onChange={(e) => setSendMail(e.target.checked)}/>Per Mail schicken (Erinnerung nach 7 Tagen)</label>}
+            <Btn variant="primary" full disabled={busy || !chosen} onClick={create} icon={busy ? Ic.loader(15) : Ic.check(15)}>{sendMail && signerEmail.trim() ? 'Zur Unterschrift schicken' : 'Signatur-Link erstellen'}</Btn>
           </div>
         )}
       </Glass>
@@ -12591,62 +12596,152 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
   );
 }
 
-function SignaturesApp({ onBack }) {
+/** Signature requests (PDFs, invoices, quotes): status, link, reminder, the signed file. Lives in PDF-Tools. */
+function SignatureList({ reloadKey }) {
   const [items, setItems] = useState(null);
-  const [creating, setCreating] = useState(false);
   const load = () => API.signatures().then((d) => setItems(d.requests || [])).catch(loadFail(setItems));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [reloadKey]);
   const [st, setSt] = useState('all');
   const cnt = (k) => (items || []).filter((x) => k === 'all' || x.status === k).length;
-  const shownSig = (items || []).filter((x) => st === 'all' || x.status === st);
-  const sigNav = [['all', 'Alle', Ic.check(16)], ['pending', 'Offen', Ic.clock(16)], ['signed', 'Unterschrieben', Ic.check(16)], ['declined', 'Abgelehnt', Ic.close(16)]]
-    .map(([id, label, icon]) => ({ id, label, icon, count: items ? cnt(id) : undefined }));
+  const shown = (items || []).filter((x) => st === 'all' || x.status === st);
+  const tabs = [['all', 'Alle'], ['pending', 'Offen'], ['signed', 'Unterschrieben']];
   const del = async (s) => { if (!await confirmDialog({ title: 'Löschen?', message: `„${s.title}" wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteSignature(s.id); load(); } catch (e) { toast(e.message, 'error'); } };
+  const remind = async (s) => { try { await API.remindSignature(s.id); toast('Erinnerung an ' + s.signer_email + ' geschickt', 'success'); load(); } catch (e) { toast(e.message, 'error'); } };
+  if (items === null) return <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>;
   return (
-    <>
-      <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
-      <AppSideNav title="Signaturen" icon={Ic.check(16)} items={sigNav} active={st} onSelect={setSt}/>
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Signaturen']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setCreating(true)}>Neue Signatur</Btn>}/>
-      <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        {items && items.length > 0 && <PhoneSectionBar items={sigNav} active={st} onSelect={setSt}/>}
-        {items && items.length > 0 && (
-          <div className="nyza-app-tabs nyza-hide-phone no-scrollbar" style={{ overflowX: 'auto', marginBottom: 16 }}>
-            <div style={{ display: 'inline-flex', gap: 4, padding: 4, width: 'max-content', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
-              {sigNav.map((t) => <button key={t.id} type="button" onClick={() => setSt(t.id)} aria-pressed={st === t.id} style={{ height: 32, padding: '0 14px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 540, whiteSpace: 'nowrap', background: st === t.id ? 'var(--accent-grad)' : 'transparent', color: st === t.id ? '#fff' : 'var(--fg-2)' }}>{t.label} <span style={{ opacity: 0.7 }}>{t.count}</span></button>)}
-            </div>
-          </div>
-        )}
-        {items === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
-          : items.length === 0 ? <EmptyHint icon={Ic.check(40)} title="Keine Signaturanfragen" desc="Sende ein Dokument per Link zur Unterschrift — der Unterzeichner zeichnet mit dem Finger, das signierte Zertifikat landet im DMS."
-              actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setCreating(true)}>Neue Signatur</Btn>}/>
-          : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
-              {shownSig.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13.5 }}>Keine Anfragen mit diesem Status.</div>}
-              {shownSig.map((s) => {
-                const st = SIG_STATUS[s.status] || SIG_STATUS.pending;
-                return (
-                  <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
-                        {s.signed_name ? 'von ' + s.signed_name + (s.signed_at ? ' · ' + fmtDateShort(s.signed_at) : '') : (s.signer_name || s.signer_email || 'Kein Empfänger')}
-                      </div>
-                    </div>
-                    <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: 'color-mix(in oklab, ' + st.color + ' 18%, transparent)', color: st.color, textTransform: 'uppercase', flexShrink: 0 }}>{st.label}</span>
-                    {s.status === 'pending' && <IconBtn size={30} title="Link kopieren" onClick={() => { navigator.clipboard?.writeText(signLink(s.token)); toast('Link kopiert', 'success'); }}>{Ic.copy(15)}</IconBtn>}
-                    {s.signed_file_id && <IconBtn size={30} title="Signiertes Zertifikat" onClick={() => window.open(fileDownload(s.signed_file_id), '_blank', 'noopener')}>{Ic.download(15)}</IconBtn>}
-                    <IconBtn size={30} title="Löschen" onClick={() => del(s)}>{Ic.trash(14)}</IconBtn>
+    <div style={{ marginTop: 34 }}>
+      <SectionHeader title="Unterschriften" count={items.length} action={items.length > 0 && (
+        <div style={{ display: 'inline-flex', gap: 4, padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+          {tabs.map(([k, l]) => <button key={k} type="button" onClick={() => setSt(k)} aria-pressed={st === k} style={{ height: 28, padding: '0 12px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 540, background: st === k ? 'var(--accent-grad)' : 'transparent', color: st === k ? '#fff' : 'var(--fg-2)' }}>{l} {cnt(k)}</button>)}
+        </div>
+      )}/>
+      {items.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine Anfragen. Rechnungen und Angebote schickst du in der Buchhaltung zur Unterschrift, beliebige PDFs hier oben.</div> : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
+          {shown.length === 0 && <div style={{ padding: 18, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13.5 }}>Keine Anfragen mit diesem Status.</div>}
+          {shown.map((s) => {
+            const sts = SIG_STATUS[s.status] || SIG_STATUS.pending;
+            return (
+              <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
+                    {s.signed_name ? 'von ' + s.signed_name + (s.signed_at ? ' · ' + fmtDateShort(s.signed_at) : '') : (s.signer_name || s.signer_email || 'Kein Empfänger')}
+                    {s.status === 'pending' && s.mailed_at ? ' · per Mail' + (s.remind_count ? ', ' + s.remind_count + '× erinnert' : '') : ''}
                   </div>
-                );
-              })}
+                </div>
+                <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: 'color-mix(in oklab, ' + sts.color + ' 18%, transparent)', color: sts.color, textTransform: 'uppercase', flexShrink: 0 }}>{sts.label}</span>
+                {s.status === 'pending' && <IconBtn size={30} title="Link kopieren" onClick={() => { navigator.clipboard?.writeText(signLink(s.token)); toast('Link kopiert', 'success'); }}>{Ic.copy(15)}</IconBtn>}
+                {s.status === 'pending' && <IconBtn size={30} title="Jetzt auf diesem Gerät unterschreiben" onClick={() => window.open(signLink(s.token), '_blank', 'noopener')}>{Ic.fileGen(15)}</IconBtn>}
+                {s.status === 'pending' && s.signer_email && <IconBtn size={30} title="Erinnerung schicken" onClick={() => remind(s)}>{Ic.bell(15)}</IconBtn>}
+                {s.signed_file_id && <IconBtn size={30} title="Unterschriebenes PDF" onClick={() => window.open(fileDownload(s.signed_file_id), '_blank', 'noopener')}>{Ic.download(15)}</IconBtn>}
+                <IconBtn size={30} title="Löschen" onClick={() => del(s)}>{Ic.trash(14)}</IconBtn>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** PDF-Tools → "Unterschreiben lassen": open any PDF, draw where the signature goes, send it (mail or link) or sign right here. */
+function SignPdfTool() {
+  const [file, setFile] = useState(null); // { id, name }
+  const [picking, setPicking] = useState(false);
+  const [page, setPage] = useState(1);
+  const [view, setView] = useState(null); // { url, pages }
+  const [box, setBox] = useState(null); // fractions of the page
+  const [drag, setDrag] = useState(null);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [message, setMessage] = useState('');
+  const [sendMail, setSendMail] = useState(true);
+  const [created, setCreated] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const upRef = useRef(null);
+  const areaRef = useRef(null);
+  useEffect(() => {
+    if (!file) return;
+    let off = false;
+    setView(null);
+    import('./pdfthumb.js').then((m) => m.renderPdfPage(fileSrc(file.id), page)).then((v) => { if (!off) setView(v); }).catch(() => { if (!off) { toast('PDF konnte nicht geöffnet werden', 'error'); setFile(null); } });
+    return () => { off = true; };
+  }, [file, page]);
+  const choose = (f) => {
+    if (!/\.pdf$/i.test(f.name) && f.mime_type !== 'application/pdf') { toast('Bitte ein PDF wählen', 'error'); return; }
+    setPicking(false); setFile({ id: f.id, name: f.name }); setPage(1); setBox(null); setCreated(null);
+  };
+  const upload = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try { const d = await API.uploadFile(f, null); choose(d.file); } catch (err) { toast(err.message, 'error'); }
+  };
+  const pos = (e) => { const r = areaRef.current.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
+  const down = (e) => { e.preventDefault(); areaRef.current.setPointerCapture(e.pointerId); setDrag(pos(e)); setBox(null); };
+  const move = (e) => { if (!drag) return; const p = pos(e); setBox({ x: Math.min(drag.x, p.x), y: Math.min(drag.y, p.y), w: Math.abs(p.x - drag.x), h: Math.abs(p.y - drag.y) }); };
+  const up = () => { setDrag(null); setBox((b) => (b && b.w > 0.02 && b.h > 0.01 ? b : null)); };
+  const create = async () => {
+    setBusy(true);
+    try {
+      const d = await API.createSignature({ file_id: file.id, title: file.name.replace(/\.pdf$/i, ''), signer_name: name.trim() || null, signer_email: email.trim() || null, message: message.trim() || null,
+        send_mail: sendMail && !!email.trim(), box: box ? { page, ...box } : null });
+      setCreated(d.request); setReload((r) => r + 1);
+      if (d.mail_error) toast(d.mail_error, 'error'); else if (d.mailed) toast('Mail an ' + email.trim() + ' geschickt', 'success');
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const fld = { height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' };
+  return (
+    <div>
+      <SectionHeader title="Unterschreiben lassen"/>
+      <div style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: -6, marginBottom: 16, lineHeight: 1.5 }}>Vertrag, Model-Release, NDA: PDF öffnen, ein Feld für die Unterschrift aufziehen und per Mail oder Link verschicken, oder direkt hier am Handy unterschreiben lassen. Die Unterschrift landet genau in diesem Feld.</div>
+      {!file ? (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Btn variant="primary" icon={Ic.folder(14)} onClick={() => setPicking(true)}>PDF aus der Cloud</Btn>
+          <Btn variant="glass" icon={Ic.upload(14)} onClick={() => upRef.current && upRef.current.click()}>PDF hochladen</Btn>
+          <input ref={upRef} type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} onChange={upload}/>
+        </div>
+      ) : created ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxWidth: 520 }}>
+          <div style={{ fontSize: 13.5, color: 'var(--fg-2)' }}>„{created.title}“ ist bereit zur Unterschrift.</div>
+          <code style={{ fontSize: 12, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '10px 12px', borderRadius: 8 }}>{signLink(created.token)}</code>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Btn variant="primary" icon={Ic.fileGen(14)} onClick={() => window.open(signLink(created.token), '_blank', 'noopener')}>Jetzt hier unterschreiben</Btn>
+            <Btn variant="glass" icon={Ic.copy(14)} onClick={() => { navigator.clipboard?.writeText(signLink(created.token)); toast('Link kopiert', 'success'); }}>Link kopieren</Btn>
+            <Btn variant="ghost" onClick={() => { setFile(null); setCreated(null); setBox(null); setName(''); setEmail(''); setMessage(''); }}>Nächstes PDF</Btn>
+          </div>
+        </div>
+      ) : (
+        <div className="nyza-signpdf">
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 13 }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 540 }}>{file.name}</span>
+              {view && view.pages > 1 && <>
+                <IconBtn size={30} title="Vorherige Seite" disabled={page <= 1} onClick={() => { setPage(page - 1); setBox(null); }}>{Ic.chevronL(15)}</IconBtn>
+                <span style={{ color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>Seite {page} / {view.pages}</span>
+                <IconBtn size={30} title="Nächste Seite" disabled={page >= view.pages} onClick={() => { setPage(page + 1); setBox(null); }}>{Ic.chevronR(15)}</IconBtn>
+              </>}
+              <Btn variant="ghost" size="sm" onClick={() => setFile(null)}>Anderes PDF</Btn>
             </div>
-          )}
-      </div>
-      </div>
-      </div>
-      {creating && <SignatureCreateModal onCreated={load} onClose={() => setCreating(false)}/>}
-    </>
+            <div ref={areaRef} onPointerDown={down} onPointerMove={move} onPointerUp={up} style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff', cursor: 'crosshair', touchAction: 'none', userSelect: 'none' }}>
+              {view ? <img src={view.url} alt="" draggable={false} style={{ display: 'block', width: '100%' }}/> : <div style={{ padding: 60, textAlign: 'center', color: '#888' }}>{Ic.loader(20)}</div>}
+              {box && <div style={{ position: 'absolute', left: box.x * 100 + '%', top: box.y * 100 + '%', width: box.w * 100 + '%', height: box.h * 100 + '%', border: '2px dashed var(--accent)', background: 'color-mix(in oklab, var(--accent) 14%, transparent)', borderRadius: 4, display: 'flex', alignItems: 'flex-end', justifyContent: 'center', fontSize: 11, color: 'var(--accent)', fontWeight: 700, pointerEvents: 'none' }}>Unterschrift</div>}
+            </div>
+            <div style={{ fontSize: 12, color: box ? 'var(--fg-3)' : 'var(--accent)', marginTop: 6 }}>{box ? 'Feld gesetzt. Neu aufziehen, um es zu ändern.' : 'Zieh mit der Maus oder dem Finger ein Feld auf, wo die Unterschrift hin soll.'}</div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name des Unterzeichners" aria-label="Name des Unterzeichners" style={fld}/>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-Mail (optional)" aria-label="E-Mail" style={fld}/>
+            <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} placeholder="Nachricht (optional)" aria-label="Nachricht" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
+            {email.trim() && <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}><input type="checkbox" className="nyza-check" checked={sendMail} onChange={(e) => setSendMail(e.target.checked)}/>Per Mail schicken (Erinnerung nach 7 Tagen)</label>}
+            <Btn variant="primary" disabled={busy || !box} icon={busy ? Ic.loader(14) : Ic.check(14)} onClick={create}>Zur Unterschrift bereitstellen</Btn>
+          </div>
+        </div>
+      )}
+      <SignatureList reloadKey={reload}/>
+      {picking && <DmsFilePicker onPick={choose} onClose={() => setPicking(false)}/>}
+    </div>
   );
 }
 

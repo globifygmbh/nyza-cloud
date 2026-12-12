@@ -37,14 +37,14 @@ final class SearchRoutes
 
         $files = $pdo->prepare(
             "SELECT id, name, folder_id, kind, mime_type, size FROM files
-             WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\'
+             WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\\\'
              ORDER BY created_at DESC LIMIT 20"
         );
         $files->execute([$uid, $like]);
 
         $folders = $pdo->prepare(
             "SELECT id, name, parent_id, kind, tone FROM folders
-             WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\'
+             WHERE user_id = ? AND deleted_at IS NULL AND name LIKE ? ESCAPE '\\\\'
              ORDER BY name LIMIT 12"
         );
         $folders->execute([$uid, $like]);
@@ -52,7 +52,7 @@ final class SearchRoutes
         // Invoices/offers: match document number or the snapshotted client name.
         $documents = $pdo->prepare(
             "SELECT id, type, number, client_snapshot, doc_date, gross, paid_at FROM documents
-             WHERE company_id = ? AND (number LIKE ? ESCAPE '\\' OR client_snapshot LIKE ? ESCAPE '\\')
+             WHERE company_id = ? AND (number LIKE ? ESCAPE '\\\\' OR client_snapshot LIKE ? ESCAPE '\\\\')
              ORDER BY doc_date DESC, id DESC LIMIT 12"
         );
         $documents->execute([$cid, $like, $like]);
@@ -75,14 +75,14 @@ final class SearchRoutes
 
         $expenses = $pdo->prepare(
             "SELECT id, vendor, description, category, exp_date, gross, paid_at FROM expenses
-             WHERE company_id = ? AND (vendor LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')
+             WHERE company_id = ? AND (vendor LIKE ? ESCAPE '\\\\' OR description LIKE ? ESCAPE '\\\\' OR category LIKE ? ESCAPE '\\\\')
              ORDER BY exp_date DESC, id DESC LIMIT 12"
         );
         $expenses->execute([$cid, $like, $like, $like]);
 
         $contacts = $pdo->prepare(
             "SELECT id, name, kind, email, city, is_customer FROM contacts
-             WHERE user_id = ? AND (name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR contact_person LIKE ? ESCAPE '\\')
+             WHERE user_id = ? AND (name LIKE ? ESCAPE '\\\\' OR email LIKE ? ESCAPE '\\\\' OR contact_person LIKE ? ESCAPE '\\\\')
              ORDER BY name LIMIT 12"
         );
         $contacts->execute([$uid, $like, $like, $like]);

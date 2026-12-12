@@ -67,4 +67,9 @@ check "a PIN-locked folder stays locked as a copy" 1 "$(q "SELECT lock_hash IS N
 ENC=$(mk '{"name":"Privat","kind":"normal","tone":"pink","encrypt_password":"geheim-ordner-1"}')
 check "encrypted folders are not copied" 422 "$(code "${A[@]}" -X POST -d '{"parent_id":null}' $B/api/folders/$ENC/copy)"
 check "nothing is copied into an encrypted folder" 422 "$(code "${A[@]}" -X POST -d '{"file_ids":['$FILE'],"folder_id":'$ENC'}' $B/api/files/copy)"
+
+# Search: the LIKE ESCAPE clause must be valid MySQL (it was a syntax error, every search answered 500)
+check "file search answers" 200 "$(code "${A[@]}" "$B/api/files/search?q=a.t")"
+check "global search answers" 200 "$(code "${A[@]}" "$B/api/search?q=Kunde")"
+check "an underscore is searched literally" 0 "$(curl -s "${A[@]}" "$B/api/files/search?q=a_txt" | php -r "echo count(json_decode(stream_get_contents(STDIN),true)[\"files\"]);")"
 exit $fail
