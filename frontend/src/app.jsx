@@ -1357,7 +1357,7 @@ function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, on
   const pct = Math.min(100, Math.round((used / quota) * 100));
 
   return (
-    <Glass hi={false} style={{
+    <Glass hi={false} className="nyza-sidebar" style={{
       width: 248, height: '100%', borderRadius: 0,
       borderRight: '1px solid var(--border)', borderTop: 0, borderLeft: 0, borderBottom: 0,
       display: 'flex', flexDirection: 'column', flexShrink: 0, padding: '20px 14px',
@@ -1379,7 +1379,7 @@ function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, on
       </button>
       <div style={{ height: 1, background: 'var(--border)', margin: '18px 4px 12px' }}/>
 
-      <nav style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <nav className="nyza-sidebar-nav" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         {items.map((it) => {
           const isActive = it.id === active;
           return (

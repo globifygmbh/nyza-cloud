@@ -336,3 +336,8 @@ html {
 .nyza-menu-item:hover { background: var(--surface-hi) !important; }
 .nyza-user-btn:hover { background: var(--surface-hi) !important; }
 @media (prefers-reduced-motion: reduce) { [role="menu"] { animation: none !important; } }
+
+/* Sidebar on short screens (iPad in landscape with Safari's tab bar): only the
+   menu list gives way and scrolls; upload button, search and profile keep their height. */
+.nyza-sidebar > * { flex-shrink: 0; }
+.nyza-sidebar > .nyza-sidebar-nav { flex-shrink: 1; min-height: 0; overflow-y: auto; padding-left: 14px; margin-left: -14px; } /* room for the active marker, which sits 14px left of the items and would be clipped */
