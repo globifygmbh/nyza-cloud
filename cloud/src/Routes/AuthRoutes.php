@@ -65,7 +65,7 @@ final class AuthRoutes
         return Json::ok($res, ['users' => $users]);
     }
 
-    private static function logLogin(Request $req, ?int $uid, string $email, bool $ok, string $reason): void
+    public static function logLogin(Request $req, ?int $uid, string $email, bool $ok, string $reason): void
     {
         try {
             $sp = $req->getServerParams();

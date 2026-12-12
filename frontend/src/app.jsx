@@ -679,6 +679,21 @@ export function AuthScreen({ onAuth }) {
     }
   };
 
+  const passkeyLogin = async () => {
+    setBusy(true);
+    try {
+      const o = await API.passkeyLoginOptions();
+      const c = await navigator.credentials.get({ publicKey: { challenge: unb64u(o.challenge), rpId: o.rpId, userVerification: 'preferred', timeout: 60000 } });
+      const r = c.response;
+      const data = await API.passkeyLogin({ challenge_id: o.challenge_id, credential: { id: c.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) } });
+      setToken(data.token);
+      onAuth(data.user);
+    } catch (err) {
+      if (err.name !== 'NotAllowedError' && err.name !== 'AbortError') toast(err.message, 'error'); // cancelled at the prompt: nothing to say
+      setBusy(false);
+    }
+  };
+
   const submit2fa = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -728,6 +743,7 @@ export function AuthScreen({ onAuth }) {
               <Btn variant="primary" size="lg" full type="submit" disabled={busy} icon={busy ? Ic.loader(16) : null}>
                 {busy ? 'Bitte warten…' : 'Anmelden'}
               </Btn>
+              {passkeysSupported && <Btn variant="glass" size="lg" full type="button" disabled={busy} icon={Ic.shield(16)} onClick={passkeyLogin}>Mit Passkey anmelden</Btn>}
             </form>
             <div style={{ marginTop: 18, textAlign: 'center' }}>
               <button type="button" onClick={() => setForgot('ask')} style={{ background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: 'var(--accent)' }}>Passwort vergessen?</button>
@@ -763,6 +779,67 @@ export function AuthScreen({ onAuth }) {
 // ───── Security modal: 2FA (TOTP) + login history ───────────────────────────
 // ───── Account sections (Sicherheit, Laufwerk, Updates) ─────────────────────
 // Used both in the account window (sidebar menu) and in the Einstellungen app.
+// WebAuthn needs raw bytes, the server speaks base64url.
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), (ch) => ch.charCodeAt(0));
+const passkeysSupported = typeof window !== 'undefined' && !!window.PublicKeyCredential && window.isSecureContext;
+const deviceName = () => /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows-PC' : 'Gerät';
+
+/** Passkeys: sign in with Face ID / Touch ID / a security key instead of password + code. */
+function PasskeysCard() {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { API.passkeys().then((d) => setList(d.passkeys || [])).catch(loadFail(setList)); }, []);
+  const add = async () => {
+    setBusy(true);
+    try {
+      const o = await API.passkeyRegOptions();
+      const c = await navigator.credentials.create({ publicKey: {
+        challenge: unb64u(o.challenge), rp: o.rp, user: { id: unb64u(o.user.id), name: o.user.name, displayName: o.user.displayName },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
+        attestation: 'none', excludeCredentials: (o.exclude || []).map((id) => ({ type: 'public-key', id: unb64u(id) })), timeout: 60000,
+      } });
+      const r = c.response;
+      if (!r.getPublicKey) throw new Error('Dieser Browser ist zu alt für Passkeys');
+      const d = await API.passkeyRegister({ name: deviceName(), challenge_id: o.challenge_id, credential: {
+        id: c.id, clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.getAuthenticatorData()), publicKey: b64u(r.getPublicKey()), publicKeyAlgorithm: r.getPublicKeyAlgorithm(),
+      } });
+      setList(d.passkeys || []);
+      toast('Passkey gespeichert: beim nächsten Mal „Mit Passkey anmelden“', 'success');
+    } catch (e) {
+      if (e.name === 'InvalidStateError') toast('Auf diesem Gerät gibt es schon einen Passkey', 'error');
+      else if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') toast(e.message, 'error');
+    } finally { setBusy(false); }
+  };
+  const del = async (p) => {
+    if (!await confirmDialog({ title: 'Passkey löschen?', message: '„' + p.name + '“ kann sich danach nicht mehr ohne Passwort anmelden. Lösche ihn auch in den Passwörtern des Geräts.', confirmLabel: 'Löschen', danger: true })) return;
+    try { const d = await API.deletePasskey(p.id); setList(d.passkeys || []); } catch (e) { toast(e.message, 'error'); }
+  };
+  const when = (v) => v ? new Date(v.replace(' ', 'T') + 'Z').toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) : 'noch nie';
+  return (
+    <SettingsCard title="Passkeys" desc="Anmelden mit Face ID, Touch ID oder Windows Hello statt Passwort und Code. Der Passkey bleibt auf deinem Gerät bzw. im iCloud-Schlüsselbund.">
+      {!passkeysSupported ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Dieser Browser oder diese Adresse unterstützt keine Passkeys (nur über https).</div> : <>
+        {list && list.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+            {list.map((p) => (
+              <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+                <span style={{ color: 'var(--accent)', display: 'inline-flex' }}>{Ic.shield(15)}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 540 }}>{p.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>Zuletzt benutzt: {when(p.last_used_at)}</div>
+                </div>
+                <IconBtn size={30} title="Löschen" onClick={() => del(p)}>{Ic.trash(14)}</IconBtn>
+              </div>
+            ))}
+          </div>
+        )}
+        <Btn variant="primary" size="sm" icon={busy ? Ic.loader(13) : Ic.plus(13)} disabled={busy} onClick={add}>Passkey für dieses Gerät anlegen</Btn>
+      </>}
+    </SettingsCard>
+  );
+}
+
 function SecuritySection({ user, onChanged, onChangePassword }) {
   const [enabled, setEnabled] = useState(!!user.twofa);
   const [setup, setSetup] = useState(null); // { secret, uri, qr }
@@ -802,6 +879,7 @@ function SecuritySection({ user, onChanged, onChangePassword }) {
   return (
     <>
       <SectionHead title="Sicherheit" desc="Passwort, Zwei-Faktor-Anmeldung und wer sich wann angemeldet hat."/>
+      <PasskeysCard/>
       <SettingsCard title="Zwei-Faktor-Authentifizierung" desc="Zusätzlich zum Passwort ein Code aus einer Authenticator-App (Google Authenticator, Authy, 1Password …)."
         right={<StatusPill on={enabled} onLabel="Aktiv" offLabel="Aus"/>}>
         {!enabled && !setup && (
