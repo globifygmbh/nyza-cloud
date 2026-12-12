@@ -58,6 +58,7 @@ final class SettingsRoutes
             'from' => \Nyza\Mailer::kv('mail_from'),
             'from_name' => \Nyza\Mailer::kv('mail_from_name'),
             'active' => \Nyza\Mailer::resend() !== null,
+            'app_url' => \Nyza\Mailer::kv('app_url'),
         ]);
     }
 
@@ -71,6 +72,8 @@ final class SettingsRoutes
             \Nyza\Mailer::kvSet('mail_from', $from);
         }
         if (array_key_exists('from_name', $b)) \Nyza\Mailer::kvSet('mail_from_name', mb_substr(trim((string)$b['from_name']), 0, 80));
+        // The address links in mails point to (reset/invite). Sent by the admin's own browser.
+        if (!empty($b['app_url']) && preg_match('~^https?://[^\s"<>]+$~', (string)$b['app_url'])) \Nyza\Mailer::kvSet('app_url', rtrim((string)$b['app_url'], '/'));
         if (!empty($b['clear_key'])) \Nyza\Mailer::kvSet('mail_resend_key', null);
         elseif (!empty($b['resend_key'])) {
             $k = trim((string)$b['resend_key']);

@@ -41,7 +41,7 @@ final class ReportRoutes
 
         // EÜR profit is always cash-basis (Zufluss-Abfluss-Prinzip): paid invoices/expenses.
         $inc = self::row($pdo, 'SELECT COALESCE(SUM(net),0) net, COALESCE(SUM(tax),0) tax, COALESCE(SUM(gross),0) gross, COUNT(*) cnt '
-            . "FROM documents WHERE company_id=? AND type='invoice' AND paid_at IS NOT NULL AND DATE(paid_at) BETWEEN ? AND ?", [$uid, $from, $to]);
+            . "FROM documents WHERE company_id=? AND type='invoice' AND status <> 'draft' AND paid_at IS NOT NULL AND DATE(paid_at) BETWEEN ? AND ?", [$uid, $from, $to]);
         // Expenses/Vorsteuer stay cash-basis regardless of ust_method (matches how these
         // are actually booked in practice — receipt date and payment date coincide for
         // the vast majority of day-to-day expenses).
@@ -56,7 +56,7 @@ final class ReportRoutes
         // Rechnungsdatum) whether or not it's been paid yet. Ist: same as EÜR above.
         if ($ustMethod === 'soll') {
             $incUst = self::row($pdo, 'SELECT COALESCE(SUM(net),0) net, COALESCE(SUM(tax),0) tax, COALESCE(SUM(gross),0) gross, COUNT(*) cnt '
-                . "FROM documents WHERE company_id=? AND type='invoice' AND COALESCE(delivery_date, doc_date) BETWEEN ? AND ?", [$uid, $from, $to]);
+                . "FROM documents WHERE company_id=? AND type='invoice' AND status <> 'draft' AND COALESCE(delivery_date, doc_date) BETWEEN ? AND ?", [$uid, $from, $to]);
         } else {
             $incUst = $inc;
         }
@@ -64,8 +64,8 @@ final class ReportRoutes
 
         // Open / overdue receivables (current state, not year-bound).
         $term = CompanyContext::paymentTermDays($uid);
-        $open = self::row($pdo, "SELECT COALESCE(SUM(gross),0) total, COUNT(*) cnt FROM documents WHERE company_id=? AND type='invoice' AND paid_at IS NULL", [$uid]);
-        $over = self::row($pdo, "SELECT COALESCE(SUM(gross),0) total, COUNT(*) cnt FROM documents WHERE company_id=? AND type='invoice' AND paid_at IS NULL AND doc_date IS NOT NULL AND DATE_ADD(doc_date, INTERVAL ? DAY) < CURDATE()", [$uid, $term]);
+        $open = self::row($pdo, "SELECT COALESCE(SUM(gross),0) total, COUNT(*) cnt FROM documents WHERE company_id=? AND type='invoice' AND status <> 'draft' AND paid_at IS NULL", [$uid]);
+        $over = self::row($pdo, "SELECT COALESCE(SUM(gross),0) total, COUNT(*) cnt FROM documents WHERE company_id=? AND type='invoice' AND status <> 'draft' AND paid_at IS NULL AND doc_date IS NOT NULL AND DATE_ADD(doc_date, INTERVAL ? DAY) < CURDATE()", [$uid, $term]);
 
         // Recurring revenue (active subscriptions, normalised to monthly).
         $mrr = 0.0;
@@ -83,7 +83,7 @@ final class ReportRoutes
         $bc = $pdo->prepare(
             'SELECT d.contact_id, c.name, COALESCE(SUM(d.net),0) net, COALESCE(SUM(d.gross),0) gross, COUNT(*) cnt '
             . 'FROM documents d LEFT JOIN contacts c ON c.id = d.contact_id '
-            . "WHERE d.company_id=? AND d.type='invoice' AND d.paid_at IS NOT NULL AND DATE(d.paid_at) BETWEEN ? AND ? "
+            . "WHERE d.company_id=? AND d.type='invoice' AND d.status <> 'draft' AND d.paid_at IS NOT NULL AND DATE(d.paid_at) BETWEEN ? AND ? "
             . 'GROUP BY d.contact_id, c.name ORDER BY net DESC LIMIT 12'
         );
         $bc->execute([$uid, $from, $to]);
@@ -97,7 +97,7 @@ final class ReportRoutes
         // Monthly income/expense net (cash basis).
         $monthly = [];
         for ($m = 1; $m <= 12; $m++) $monthly[$m] = ['month' => $m, 'income_net' => 0.0, 'expense_net' => 0.0, 'profit' => 0.0];
-        $mi = $pdo->prepare("SELECT MONTH(paid_at) m, COALESCE(SUM(net),0) s FROM documents WHERE company_id=? AND type='invoice' AND paid_at IS NOT NULL AND YEAR(paid_at)=? GROUP BY m");
+        $mi = $pdo->prepare("SELECT MONTH(paid_at) m, COALESCE(SUM(net),0) s FROM documents WHERE company_id=? AND type='invoice' AND status <> 'draft' AND paid_at IS NOT NULL AND YEAR(paid_at)=? GROUP BY m");
         $mi->execute([$uid, $year]);
         foreach ($mi->fetchAll() as $r) { $monthly[(int)$r['m']]['income_net'] = (float)$r['s']; }
         $me = $pdo->prepare('SELECT MONTH(paid_at) m, COALESCE(SUM(net),0) s FROM expenses WHERE company_id=? AND paid_at IS NOT NULL AND YEAR(paid_at)=? GROUP BY m');
@@ -117,7 +117,7 @@ final class ReportRoutes
             . 'COALESCE(SUM(ROUND(ROUND(i.quantity*i.unit_price_net,2)*i.tax_rate/100,2)),0) tax, '
             . 'COUNT(DISTINCT d.id) cnt '
             . 'FROM document_items i JOIN documents d ON d.id=i.document_id '
-            . "WHERE d.company_id=? AND d.type='invoice' AND $incUstWhere "
+            . "WHERE d.company_id=? AND d.type='invoice' AND d.status <> 'draft' AND $incUstWhere "
             . 'GROUP BY i.tax_rate ORDER BY i.tax_rate DESC'
         );
         $ir->execute([$uid, $from, $to]);
@@ -146,7 +146,7 @@ final class ReportRoutes
         $it = $pdo->prepare(
             "SELECT d.number, $ustDateExpr AS ust_date, d.paid_at, d.net, d.tax, d.gross, c.name AS contact_name, d.client_snapshot "
             . 'FROM documents d LEFT JOIN contacts c ON c.id=d.contact_id '
-            . "WHERE d.company_id=? AND d.type='invoice' AND $incUstWhere "
+            . "WHERE d.company_id=? AND d.type='invoice' AND d.status <> 'draft' AND $incUstWhere "
             . "ORDER BY $ustDateExpr ASC, d.id ASC LIMIT 1000"
         );
         $it->execute([$uid, $from, $to]);
@@ -229,7 +229,7 @@ final class ReportRoutes
         $rows[] = ['Datum', 'Belegnummer', 'Bezeichnung', 'Partner', 'Kategorie', 'Netto', 'USt-Satz', 'USt', 'Brutto', 'Art', 'Bezahlt am'];
 
         $inv = $pdo->prepare('SELECT d.*, c.name AS contact_name FROM documents d LEFT JOIN contacts c ON c.id=d.contact_id '
-            . "WHERE d.company_id=? AND d.type='invoice' AND d.doc_date BETWEEN ? AND ? ORDER BY d.doc_date ASC, d.id ASC");
+            . "WHERE d.company_id=? AND d.type='invoice' AND d.status <> 'draft' AND d.doc_date BETWEEN ? AND ? ORDER BY d.doc_date ASC, d.id ASC");
         $inv->execute([$uid, $from, $to]);
         foreach ($inv->fetchAll() as $d) {
             $snap = json_decode((string)($d['client_snapshot'] ?? ''), true);

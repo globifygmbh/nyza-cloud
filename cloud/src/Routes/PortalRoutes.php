@@ -252,7 +252,7 @@ final class PortalRoutes
     {
         if (empty($p['contact_id'])) return [];
         $s = Database::pdo()->prepare(
-            "SELECT id, type, number, doc_date, gross, paid_at, accepted_at, signed_at FROM documents WHERE company_id = ? AND contact_id = ? ORDER BY doc_date DESC, id DESC LIMIT 200"
+            "SELECT id, type, number, doc_date, gross, paid_at, accepted_at, signed_at FROM documents WHERE company_id = ? AND contact_id = ? AND status <> 'draft' ORDER BY doc_date DESC, id DESC LIMIT 200"
         );
         $s->execute([(int)$p['company_id'], (int)$p['contact_id']]);
         $termDays = CompanyContext::paymentTermDays((int)$p['company_id']);
@@ -286,7 +286,7 @@ final class PortalRoutes
         if (empty($p['contact_id'])) return Json::err($res, 'Forbidden', 403);
         $cid = (int)$p['company_id'];
         $doc = DocumentRoutes::docForSignature($cid, (int)$args['docId']);
-        if (!$doc || (int)($doc['contact_id'] ?? 0) !== (int)$p['contact_id']) return Json::err($res, 'Forbidden', 403);
+        if (!$doc || (int)($doc['contact_id'] ?? 0) !== (int)$p['contact_id'] || ($doc['status'] ?? 'final') === 'draft') return Json::err($res, 'Forbidden', 403);
         $bytes = DocumentRoutes::pdfBytesFor((int)$p['user_id'], $cid, $doc);
         $res->getBody()->write($bytes);
         return $res->withHeader('Content-Type', 'application/pdf')

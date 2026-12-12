@@ -2,7 +2,7 @@
 // (client upload). Both fetch from public endpoints; no Bearer auth.
 
 import React, { useState, useEffect, useRef, Suspense } from 'react';
-import { API, getToken } from './api.js';
+import { API, BASE, getToken } from './api.js';
 import {
   Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, FileIcon, PhotoPlaceholder,
   humanSize, applyAccent,
@@ -1579,6 +1579,54 @@ export function PublicPortalPage({ token }) {
           info={false} onClose={() => setViewing(null)}/>;
       })()}
       <ShareFooter/>
+    </div>
+  );
+}
+
+// ───── Set a password from a mailed link (Passwort vergessen / Einladung) ─────
+export function ResetPasswordPage({ token }) {
+  const [info, setInfo] = useState(null); // {email, name, purpose} | {error}
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  useEffect(() => { API.resetInfo(token).then(setInfo).catch((e) => setInfo({ error: e.message })); }, [token]);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (pw.length < 10) { toast('Mindestens 10 Zeichen', 'error'); return; }
+    if (pw !== pw2) { toast('Die Passwörter stimmen nicht überein', 'error'); return; }
+    setBusy(true);
+    try { await API.resetPassword(token, pw); setDone(true); }
+    catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  };
+  const fld = { height: 46, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 15, color: 'var(--fg)', fontFamily: 'inherit' };
+  const home = (BASE || '') + '/';
+  return (
+    <div style={{ minHeight: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, position: 'relative', zIndex: 1 }}>
+      <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', padding: 34 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 22 }}><BrandMark size={18}/></div>
+        {!info ? <div style={{ textAlign: 'center', color: 'var(--fg-3)' }}>{Ic.loader(22)}</div>
+          : info.error ? (<>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, margin: 0, textAlign: 'center' }}>Link nicht mehr gültig</h1>
+            <p style={{ fontSize: 13.5, color: 'var(--fg-3)', textAlign: 'center', marginTop: 10 }}>{info.error} Fordere auf der Anmeldeseite unter „Passwort vergessen?“ einen neuen an.</p>
+            <a href={home} style={{ textDecoration: 'none' }}><Btn variant="primary" size="lg" full style={{ marginTop: 18 }}>Zur Anmeldung</Btn></a>
+          </>)
+          : done ? (<>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600, margin: 0, textAlign: 'center' }}>Passwort gespeichert ✓</h1>
+            <p style={{ fontSize: 13.5, color: 'var(--fg-3)', textAlign: 'center', marginTop: 10 }}>Du kannst dich jetzt mit {info.email} anmelden.</p>
+            <a href={home} style={{ textDecoration: 'none' }}><Btn variant="primary" size="lg" full style={{ marginTop: 18 }}>Zur Anmeldung</Btn></a>
+          </>)
+          : (<>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 600, margin: 0, textAlign: 'center' }}>{info.purpose === 'invite' ? 'Willkommen' + (info.name ? ', ' + info.name : '') : 'Neues Passwort'}</h1>
+            <p style={{ fontSize: 13.5, color: 'var(--fg-3)', textAlign: 'center', marginTop: 8 }}>{info.purpose === 'invite' ? 'Leg dein Passwort für ' : 'Neues Passwort für '}<b style={{ color: 'var(--fg-2)' }}>{info.email}</b>{info.purpose === 'invite' ? ' fest.' : ''}</p>
+            <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 20 }}>
+              <input type="email" value={info.email} autoComplete="username" readOnly hidden/>
+              <input type="password" autoFocus autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Neues Passwort (min. 10 Zeichen)" aria-label="Neues Passwort" style={fld}/>
+              <input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="Passwort wiederholen" aria-label="Passwort wiederholen" style={fld}/>
+              <Btn variant="primary" size="lg" full type="submit" disabled={busy || !pw || !pw2} icon={busy ? Ic.loader(16) : Ic.check(16)}>Passwort speichern</Btn>
+            </form>
+          </>)}
+      </Glass>
     </div>
   );
 }

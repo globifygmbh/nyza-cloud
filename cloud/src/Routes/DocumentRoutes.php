@@ -37,6 +37,8 @@ final class DocumentRoutes
             $g->patch('/{id}',           [self::class, 'update']);
             $g->delete('/{id}',          [self::class, 'delete']);
             $g->post('/{id}/mark-paid',  [self::class, 'markPaid']);
+            $g->post('/{id}/finalize',   [self::class, 'finalize']);
+            $g->post('/{id}/reopen',     [self::class, 'reopen']);
             $g->post('/{id}/unmark-paid',[self::class, 'unmarkPaid']);
             $g->post('/{id}/convert',    [self::class, 'convert']);
             $g->post('/{id}/partial-invoice', [self::class, 'partialInvoice']);
@@ -116,13 +118,13 @@ final class DocumentRoutes
         $pdo = Database::pdo();
         $pdo->beginTransaction();
         try {
-            $number = self::nextNumber($cid, $type === 'offer' ? 'offer' : 'invoice', $type === 'offer' ? 'AN-' : 'RE-');
+            // Drafts get their number only on "Fertigstellen" (see finalize()).
             $pdo->prepare(
-                'INSERT INTO documents (user_id, company_id, type, number, contact_id, attn_name, client_snapshot, doc_date, delivery_date, '
+                'INSERT INTO documents (user_id, company_id, type, number, status, contact_id, attn_name, client_snapshot, doc_date, delivery_date, '
                 . 'intro_text, footer_text, notes, net, tax, gross) '
-                . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                . "VALUES (?, ?, ?, NULL, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             )->execute([
-                $uid, $cid, $type, $number, $contactId, $attnName, json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $uid, $cid, $type, $contactId, $attnName, json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $docDate, $deliveryDate, $intro, $footer, $notes,
                 $totals['net'], $totals['tax'], $totals['gross'],
             ]);
@@ -170,6 +172,44 @@ final class DocumentRoutes
         return $res->withHeader('Content-Type', 'text/html; charset=utf-8')->withHeader('Cache-Control', 'no-store');
     }
 
+    /** Draft → final: assigns the next number (if it has none yet) and locks the document. */
+    private static function finalizeRow(int $cid, array $d): array
+    {
+        if (($d['status'] ?? 'final') !== 'draft') return $d;
+        $pdo = Database::pdo();
+        $pdo->beginTransaction();
+        try {
+            $num = $d['number'] ?: self::nextNumber($cid, $d['type'] === 'offer' ? 'offer' : 'invoice', $d['type'] === 'offer' ? 'AN-' : 'RE-');
+            $pdo->prepare("UPDATE documents SET number = ?, status = 'final', finalized_at = NOW() WHERE id = ? AND company_id = ? AND status = 'draft'")
+                ->execute([$num, (int)$d['id'], $cid]);
+            $pdo->commit();
+        } catch (\Throwable $e) { $pdo->rollBack(); throw $e; }
+        return self::fetchOne($cid, (int)$d['id']);
+    }
+
+    public static function finalize(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $cid = CompanyContext::active($req, $uid);
+        $d = self::fetchOne($cid, (int)$args['id']);
+        if (!$d) return Json::err($res, 'Not found', 404);
+        $d = self::finalizeRow($cid, $d);
+        return Json::ok($res, ['document' => self::shapeFull($uid, $cid, $d)]);
+    }
+
+    /** Unlock a final document for editing again (keeps its number); logged so changes stay traceable. */
+    public static function reopen(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $cid = CompanyContext::active($req, $uid);
+        $d = self::fetchOne($cid, (int)$args['id']);
+        if (!$d) return Json::err($res, 'Not found', 404);
+        Database::pdo()->prepare("UPDATE documents SET status = 'draft' WHERE id = ? AND company_id = ?")->execute([(int)$d['id'], $cid]);
+        Database::pdo()->prepare("INSERT INTO activity (user_id, kind, payload) VALUES (?, 'doc_reopened', ?)")
+            ->execute([$uid, json_encode(['number' => $d['number'], 'id' => (int)$d['id']])]);
+        return Json::ok($res, ['document' => self::shapeFull($uid, $cid, self::fetchOne($cid, (int)$d['id']))]);
+    }
+
     // ───── Update ────────────────────────────────────────────────────────────
     public static function update(Request $req, Response $res, array $args): Response
     {
@@ -178,6 +218,7 @@ final class DocumentRoutes
         $id = (int)$args['id'];
         $d = self::fetchOne($cid, $id);
         if (!$d) return Json::err($res, 'Not found', 404);
+        if (($d['status'] ?? 'final') === 'final') return Json::err($res, 'Fertiggestellt und gesperrt — erst „Wieder bearbeiten“', 423, 'locked');
 
         $b = (array) $req->getParsedBody();
         $pdo = Database::pdo();
@@ -258,6 +299,7 @@ final class DocumentRoutes
         $d = self::fetchOne($cid, $id);
         if (!$d) return Json::err($res, 'Not found', 404);
         if ($d['type'] === 'invoice') {
+            $d = self::finalizeRow($cid, $d); // paying a draft makes it final
             $b = (array) $req->getParsedBody();
             $date = self::parseDate($b['paid_date'] ?? null);
             $paidAt = $date !== null ? $date . ' 00:00:00' : date('Y-m-d H:i:s');
@@ -287,6 +329,7 @@ final class DocumentRoutes
         $offer = self::fetchOne($cid, $id);
         if (!$offer) return Json::err($res, 'Not found', 404);
         if ($offer['type'] !== 'offer') return Json::err($res, 'Nur Angebote können umgewandelt werden', 422);
+        $offer = self::finalizeRow($cid, $offer); // the invoice refers to the offer's number
 
         $pdo = Database::pdo();
         $items = self::loadItems($id);
@@ -341,6 +384,7 @@ final class DocumentRoutes
         $offer = self::fetchOne($cid, $id);
         if (!$offer) return Json::err($res, 'Not found', 404);
         if ($offer['type'] !== 'offer') return Json::err($res, 'Nur aus Angeboten möglich', 422);
+        $offer = self::finalizeRow($cid, $offer);
 
         $b = (array)$req->getParsedBody();
         $final = !empty($b['final']);
@@ -455,7 +499,7 @@ final class DocumentRoutes
         $pdf = self::renderPdfBytes($uid, $cid, $d);
 
         $download = !empty($req->getQueryParams()['download']);
-        $filename = $d['number'] . '.pdf';
+        $filename = ($d['number'] ?: 'Entwurf-' . $id) . '.pdf';
 
         while (ob_get_level() > 0) { @ob_end_clean(); }
         header('Content-Type: application/pdf');
@@ -502,6 +546,7 @@ final class DocumentRoutes
         $id = (int)$args['id'];
         $d = self::fetchOne($cid, $id);
         if (!$d) return Json::err($res, 'Not found', 404);
+        $d = self::finalizeRow($cid, $d); // the archived copy is the final document
 
         $bytes = self::renderPdfBytes($uid, $cid, $d);
 
@@ -730,6 +775,7 @@ final class DocumentRoutes
         $cid = CompanyContext::active($req, $uid);
         $d = self::fetchOne($cid, (int)$args['id']);
         if (!$d) return Json::err($res, 'Not found', 404);
+        $d = self::finalizeRow($cid, $d); // sending is finishing (like sevDesk)
         $b = (array)$req->getParsedBody();
         $to = trim((string)($b['to'] ?? ''));
         if ($to === '') return Json::err($res, 'Empfänger fehlt', 422);
@@ -931,6 +977,8 @@ final class DocumentRoutes
             'converted_invoice_id'    => $r['converted_invoice_id'] !== null ? (int)$r['converted_invoice_id'] : null,
             'converted_from_offer_id' => $r['converted_from_offer_id'] !== null ? (int)$r['converted_from_offer_id'] : null,
             'payment_status'          => self::paymentStatus($r, $termDays),
+            'status'                  => $r['status'] ?? 'final',
+            'finalized_at'            => $r['finalized_at'] ?? null,
             'reminder_stage'          => isset($r['reminder_stage']) && $r['reminder_stage'] !== null ? (int)$r['reminder_stage'] : 0,
             'archived_file_id'        => isset($r['archived_file_id']) && $r['archived_file_id'] !== null ? (int)$r['archived_file_id'] : null,
             'signed_at'               => $r['signed_at'] ?? null,
@@ -980,6 +1028,7 @@ final class DocumentRoutes
      */
     public static function paymentStatus(array $r, int $termDays): string
     {
+        if (($r['status'] ?? 'final') === 'draft') return 'draft';
         if ($r['type'] === 'offer') {
             return !empty($r['accepted_at']) ? 'accepted' : 'open';
         }
@@ -1072,6 +1121,7 @@ final class DocumentRoutes
     private static function renderHtml(int $uid, array $d, array $items, array $co, ?array $sig = null, int $cid = 0): string
     {
         $accent = self::ACCENT;
+        if (empty($d['number'])) $d['number'] = 'ENTWURF'; // draft: number comes with "Fertigstellen"
         $isOffer = $d['type'] === 'offer';
         $snap = self::decodeSnapshot($d['client_snapshot']);
 

@@ -380,7 +380,7 @@ final class LedgerRoutes
 
         // Invoices booked (accrual) at doc_date.
         $inv = $pdo->prepare("SELECT id, number, client_snapshot, doc_date, paid_at, net, tax, gross "
-            . "FROM documents WHERE company_id=? AND type='invoice' AND doc_date BETWEEN ? AND ? "
+            . "FROM documents WHERE company_id=? AND type='invoice' AND status <> 'draft' AND doc_date BETWEEN ? AND ? "
             . "ORDER BY doc_date ASC, id ASC");
         $inv->execute([$cid, $from, $to]);
         foreach ($inv->fetchAll() as $d) {
@@ -400,7 +400,7 @@ final class LedgerRoutes
 
         // Invoice payments at paid_at.
         $pay = $pdo->prepare("SELECT number, paid_at, gross FROM documents "
-            . "WHERE company_id=? AND type='invoice' AND paid_at IS NOT NULL AND DATE(paid_at) BETWEEN ? AND ? "
+            . "WHERE company_id=? AND type='invoice' AND status <> 'draft' AND paid_at IS NOT NULL AND DATE(paid_at) BETWEEN ? AND ? "
             . "ORDER BY paid_at ASC, id ASC");
         $pay->execute([$cid, $from, $to]);
         foreach ($pay->fetchAll() as $d) {

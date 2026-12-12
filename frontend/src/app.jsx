@@ -649,6 +649,14 @@ export function AuthScreen({ onAuth }) {
   const [challenge, setChallenge] = useState(null); // 2FA pending token
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
+  const [forgot, setForgot] = useState(null); // null | 'ask' | 'sent'
+
+  const sendForgot = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try { await API.forgotPassword(email.trim()); setForgot('sent'); }
+    catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -683,7 +691,23 @@ export function AuthScreen({ onAuth }) {
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 28 }}>
           <BrandMark size={20}/>
         </div>
-        {!challenge ? (
+        {forgot ? (
+          <>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 600, letterSpacing: -0.6, margin: 0, textAlign: 'center' }}>Passwort vergessen</h1>
+            {forgot === 'sent' ? (
+              <p style={{ fontSize: 14, color: 'var(--fg-2)', textAlign: 'center', marginTop: 14, lineHeight: 1.55 }}>
+                Wenn es ein Konto mit <b>{email}</b> gibt, ist jetzt eine Mail mit einem Link unterwegs. Er gilt 1 Stunde. Schau auch im Spam-Ordner nach.
+              </p>
+            ) : (
+              <form onSubmit={sendForgot} style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 22 }}>
+                <p style={{ fontSize: 13, color: 'var(--fg-3)', textAlign: 'center', margin: 0 }}>Gib deine E-Mail ein, wir schicken dir einen Link zum Festlegen eines neuen Passworts.</p>
+                <FieldInput label="E-Mail" type="email" value={email} onChange={setEmail} placeholder="du@beispiel.de"/>
+                <Btn variant="primary" size="lg" full type="submit" disabled={busy || !email.includes('@')} icon={busy ? Ic.loader(16) : Ic.mail(16)}>Link schicken</Btn>
+              </form>
+            )}
+            <Btn variant="ghost" size="md" full type="button" onClick={() => setForgot(null)} style={{ marginTop: 10 }}>Zurück zur Anmeldung</Btn>
+          </>
+        ) : !challenge ? (
           <>
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 600, letterSpacing: -0.8, margin: 0, textAlign: 'center', lineHeight: 1.1 }}>
               Willkommen zurück.
@@ -698,8 +722,8 @@ export function AuthScreen({ onAuth }) {
                 {busy ? 'Bitte warten…' : 'Anmelden'}
               </Btn>
             </form>
-            <div style={{ marginTop: 20, textAlign: 'center', fontSize: 12, color: 'var(--fg-4)' }}>
-              Single-User-System. Account-Verwaltung über Setup-Wizard.
+            <div style={{ marginTop: 18, textAlign: 'center' }}>
+              <button type="button" onClick={() => setForgot('ask')} style={{ background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: 'var(--accent)' }}>Passwort vergessen?</button>
             </div>
           </>
         ) : (
@@ -867,7 +891,7 @@ function MailSection() {
   useEffect(() => { load(); }, []);
   const save = async () => {
     setBusy(true);
-    try { const d = await API.saveMailSettings({ from, from_name: fromName, ...(key ? { resend_key: key } : {}) }); setM(d); setKey(''); toast('Gespeichert', 'success'); }
+    try { const d = await API.saveMailSettings({ from, from_name: fromName, app_url: location.origin + (BASE || ''), ...(key ? { resend_key: key } : {}) }); setM(d); setKey(''); toast('Gespeichert', 'success'); }
     catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
   const test = async () => {
@@ -8004,7 +8028,11 @@ function UserAdminSection({ currentUser }) {
     API.workspaces().then((d) => setWorkspaces(d.workspaces || [])).catch(() => {});
   }, [currentUser?.is_primary]);
   const save = async (data) => {
-    try { if (data.id) await API.adminUpdateUser(data.id, data); else await API.adminCreateUser(data); setEditing(null); load(); toast('Gespeichert', 'success'); }
+    try {
+      if (data.id) await API.adminUpdateUser(data.id, data);
+      else { const r = await API.adminCreateUser(data); if (data.invite) toast(r?.invited ? 'Einladung an ' + data.email + ' verschickt' : 'Konto angelegt, aber die Einladung konnte nicht verschickt werden', r?.invited ? 'success' : 'error'); }
+      setEditing(null); load(); if (data.id || !data.invite) toast('Gespeichert', 'success');
+    }
     catch (e) { toast(e.message, 'error'); }
   };
   const del = async (u) => {
@@ -8048,17 +8076,19 @@ function UserModal({ u, self, workspaces = [], onSave, onClose }) {
   const [workspaceId, setWorkspaceId] = useState(u.workspace_id ? String(u.workspace_id) : '');
   const [active, setActive] = useState(u.active != null ? !!u.active : true);
   const [password, setPassword] = useState('');
+  const [invite, setInvite] = useState(!u.id); // new accounts: the person sets their own password via mail
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!email.trim()) { toast('E-Mail erforderlich', 'error'); return; }
-    if (!u.id && password.length < 8) { toast('Passwort min. 8 Zeichen', 'error'); return; }
+    if (!u.id && !invite && password.length < 8) { toast('Passwort min. 8 Zeichen', 'error'); return; }
     if (password && password.length < 8) { toast('Passwort min. 8 Zeichen', 'error'); return; }
     setBusy(true);
     const body = { id: u.id, name: name.trim() || null, role, active: active ? 1 : 0 };
     // Only sent when the Hauptadmin actually has the picker (others 403 on it).
     if (workspaces.length > 0 && workspaceId) body.workspace_id = Number(workspaceId);
     if (!u.id) body.email = email.trim();
-    if (password) body.password = password;
+    if (!u.id && invite) body.invite = true;
+    else if (password) body.password = password;
     await onSave(body);
     setBusy(false);
   };
@@ -8074,7 +8104,16 @@ function UserModal({ u, self, workspaces = [], onSave, onClose }) {
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} aria-label="Voller Name" placeholder="Voller Name" style={fld}/></label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>E-Mail {u.id && <span style={{ color: 'var(--fg-4)' }}>(nicht änderbar)</span>}</span><input type="email" value={email} disabled={!!u.id} onChange={(e) => setEmail(e.target.value)} aria-label="name@firma.at" placeholder="name@firma.at" style={{ ...fld, opacity: u.id ? 0.6 : 1 }}/></label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>{u.id ? 'Neues Passwort (optional)' : 'Passwort'}</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={u.id ? 'leer = unverändert' : 'min. 8 Zeichen'} style={fld}/></label>
+          {!u.id && (
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 13.5 }}>
+              <input type="checkbox" checked={invite} onChange={(e) => setInvite(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)', marginTop: 1 }}/>
+              <span>Einladung per Mail schicken<br/><span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>Die Person bekommt einen Link und legt ihr Passwort selbst fest (7 Tage gültig).</span></span>
+            </label>
+          )}
+          {(u.id || !invite) && <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>{u.id ? 'Neues Passwort (optional)' : 'Passwort'}</span><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Passwort" placeholder={u.id ? 'leer = unverändert' : 'min. 8 Zeichen'} style={fld}/></label>}
+          {u.id && !self && (
+            <Btn variant="glass" size="sm" icon={Ic.mail(13)} onClick={async () => { try { await API.adminInvite(u.id); toast('Link zum Passwort-Festlegen an ' + u.email + ' geschickt', 'success'); } catch (e) { toast(e.message, 'error'); } }}>Passwort-Link per Mail schicken</Btn>
+          )}
           {workspaces.length > 0 && (
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kontogruppe</span>
@@ -8496,6 +8535,7 @@ function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onCha
 
 // ───── Buchhaltung app (Phase 1: Angebote/Rechnungen + Produkte) ─────────────
 export const DOC_STATUS = {
+  draft:    { label: 'Entwurf',     color: '#a78bfa' },
   paid:     { label: 'Bezahlt',     color: '#22c55e' },
   overdue:  { label: 'Überfällig',  color: '#ef4444' },
   due_soon: { label: 'Bald fällig', color: '#eab308' },
@@ -8560,7 +8600,27 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
   const switchCompany = (id) => { setCompany(id); setActiveCompany(id); };
 
   const openDoc = async (id) => { try { const d = await API.document(id); setEditing(d.document); } catch (e) { toast(e.message, 'error'); } };
-  const saveDoc = async (data) => { try { let r; if (data.id) r = await API.updateDocument(data.id, data); else r = await API.newDocument(data); setEditing(null); load(); return r; } catch (e) { toast(e.message, 'error'); } };
+  const saveDoc = async (data, finish) => {
+    try {
+      let r; if (data.id) r = await API.updateDocument(data.id, data); else r = await API.newDocument(data);
+      if (finish && r?.document?.id) { const f = await API.finalizeDoc(r.document.id); toast((f.document.type === 'offer' ? 'Angebot ' : 'Rechnung ') + f.document.number + ' fertiggestellt', 'success'); }
+      setEditing(null); load(); return r;
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const finalizeDoc = async (d) => {
+    if (!await confirmDialog({ title: 'Fertigstellen?', message: 'Das Dokument bekommt jetzt seine endgültige Nummer und wird gesperrt. Ändern geht danach nur über „Wieder bearbeiten“.', confirmLabel: 'Fertigstellen' })) return;
+    try { const f = await API.finalizeDoc(d.id); toast(f.document.number + ' fertiggestellt', 'success'); load(); } catch (e) { toast(e.message, 'error'); }
+  };
+  // Sending/signing a draft finishes it first, so the customer gets the real number.
+  const finalizeThen = async (d, next) => {
+    if (d.status !== 'draft') { next(d); return; }
+    if (!await confirmDialog({ title: 'Erst fertigstellen', message: 'Zum Versenden bekommt der Entwurf jetzt seine endgültige Nummer und wird gesperrt.', confirmLabel: 'Fertigstellen & weiter' })) return;
+    try { const f = await API.finalizeDoc(d.id); load(); next(f.document); } catch (e) { toast(e.message, 'error'); }
+  };
+  const reopenDoc = async (doc) => {
+    if (!await confirmDialog({ title: 'Wieder bearbeiten?', message: (doc.number || 'Das Dokument') + ' wird entsperrt und behält seine Nummer. Wurde es schon verschickt, schick die geänderte Fassung am besten noch einmal. Das Entsperren wird im Verlauf protokolliert.', confirmLabel: 'Entsperren' })) return null;
+    try { const r = await API.reopenDoc(doc.id); load(); return r.document; } catch (e) { toast(e.message, 'error'); return null; }
+  };
   const delDoc = async (doc) => { if (!await confirmDialog({ title: 'Löschen?', message: `${doc.number} wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteDocument(doc.id); load(); } catch (e) { toast(e.message, 'error'); } };
   const togglePaid = async (doc) => { try { if (doc.paid_at) await API.unmarkDocPaid(doc.id); else await API.markDocPaid(doc.id); load(); } catch (e) { toast(e.message, 'error'); } };
   const convert = async (doc) => { try { const d = await API.convertDoc(doc.id); toast('Rechnung ' + (d.document?.number || '') + ' erstellt', 'success'); setTab('invoice'); } catch (e) { toast(e.message, 'error'); } };
@@ -8770,18 +8830,19 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
               const docKebabItems = () => [
                 { label: 'PDF öffnen', icon: Ic.eye(15), onClick: () => window.open(API.docPdfUrl(d.id, false), '_blank', 'noopener') },
                 { label: 'PDF herunterladen', icon: Ic.download(15), onClick: () => { window.location.href = API.docPdfUrl(d.id, true); } },
-                { label: 'Per E-Mail senden', icon: Ic.inbox(15), onClick: () => setEmailDoc(d) },
+                { label: 'Per E-Mail senden', icon: Ic.inbox(15), onClick: () => finalizeThen(d, setEmailDoc) },
                 { label: d.archived_file_id ? 'Erneut im DMS archivieren' : 'Im DMS archivieren', icon: Ic.archive(15), onClick: () => archiveDoc(d) },
                 { label: 'Tags…', icon: Ic.bolt(15), onClick: () => setTagTarget({ type: 'document', id: d.id, name: d.number }) },
                 { separator: true },
-                { label: 'Zur Unterschrift senden', icon: Ic.check(15), onClick: () => setSignDoc(d) },
+                { label: 'Zur Unterschrift senden', icon: Ic.check(15), onClick: () => finalizeThen(d, setSignDoc) },
                 { label: 'Signiertes PDF hochladen', icon: Ic.upload(15), onClick: () => uploadSignedFor(d) },
                 ...(d.signed_file_id ? [{ label: 'Signiertes PDF öffnen', icon: Ic.eye(15), onClick: () => window.open(API.fileRawUrl(d.signed_file_id) + '?token=' + (getToken() || ''), '_blank', 'noopener') }] : []),
                 d.signed_at
                   ? { label: 'Signatur zurücksetzen', icon: Ic.rotate(15), onClick: () => unmarkSigned(d) }
                   : { label: 'Als unterschrieben markieren', icon: Ic.check(15), onClick: () => markSigned(d) },
                 { separator: true },
-                { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => openDoc(d.id) },
+                { label: d.status === 'draft' ? 'Bearbeiten' : 'Ansehen / Wieder bearbeiten', icon: Ic.fileGen(15), onClick: () => openDoc(d.id) },
+                ...(d.status === 'draft' ? [{ label: 'Fertigstellen (Nummer vergeben)', icon: Ic.check(15), onClick: () => finalizeDoc(d) }] : []),
                 ...(d.type === 'invoice' ? [{ label: d.paid_at ? 'Als offen markieren' : 'Als bezahlt markieren', icon: Ic.check(15), onClick: () => togglePaid(d) }] : []),
                 ...(d.type === 'invoice' && !d.paid_at && (d.reminder_stage || 0) < 3 ? [{ label: (d.reminder_stage || 0) + 1 + '. Mahnung erstellen', icon: Ic.clock(15), onClick: () => createReminder(d) }] : []),
                 ...(d.type === 'invoice' && (d.reminder_stage || 0) > 0 ? [{ label: 'Letzte Mahnung (PDF)', icon: Ic.eye(15), onClick: () => lastReminderPdf(d) }, { label: 'Mahnung zurücksetzen', icon: Ic.rotate(15), onClick: () => removeLastReminder(d) }] : []),
@@ -8811,7 +8872,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.contact_name || d.client_snapshot?.name || 'Ohne Kunde'}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{d.number} · {fmtDateShort(d.doc_date)}</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{d.number || 'Entwurf'} · {fmtDateShort(d.doc_date)}</div>
                       </div>
                       <div style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>{fmtEUR(d.gross)}</div>
                       {kebab}
@@ -8823,7 +8884,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
               }
               return (
                 <div key={d.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => openDoc(d.id)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', width: 92, flexShrink: 0 }}>{d.number}</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: 'tabular-nums', width: 92, flexShrink: 0, color: d.number ? 'inherit' : 'var(--fg-3)' }}>{d.number || 'Entwurf'}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.contact_name || d.client_snapshot?.name || 'Ohne Kunde'}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{fmtDateShort(d.doc_date)}</div>
@@ -8841,7 +8902,8 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
           );
         })()}
       </div>
-      {editing && <DocumentEditor doc={editing} contacts={contacts} products={products} activeCompany={activeCompany} onSave={saveDoc} onClose={() => setEditing(null)}
+      {editing && <DocumentEditor key={editing.id + ':' + (editing.status || '')} doc={editing} contacts={contacts} products={products} activeCompany={activeCompany} onSave={saveDoc} onClose={() => setEditing(null)}
+        onReopen={async () => { const d = await reopenDoc(editing); if (d) setEditing(d); }}
         onOpenPdf={(id) => window.open(API.docPdfUrl(id, false), '_blank', 'noopener')}/>}
       {prodEditing && <ProductModal product={prodEditing} onSave={saveProduct} onClose={() => setProdEditing(null)}/>}
       {subEditing && <SubscriptionModal sub={subEditing} contacts={contacts} onSave={saveSub} onClose={() => setSubEditing(null)}/>}
@@ -10268,7 +10330,8 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
 // The PDF's page margins come from @page, which a browser frame ignores; give the preview the same margins (28mm/18mm/32mm at 96dpi).
 const PREVIEW_PAGE_CSS = '<style>@media screen { html, body { margin: 0; } body { padding: 106px 68px 121px; } }</style>';
 
-function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClose, onOpenPdf }) {
+function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClose, onOpenPdf, onReopen }) {
+  const locked = !!doc.id && doc.status !== 'draft'; // finalized: read-only until "Wieder bearbeiten"
   const today = new Date().toISOString().slice(0, 10);
   const [contactId, setContactId] = useState(doc.contact_id ? String(doc.contact_id) : '');
   const [attnName, setAttnName] = useState(doc.attn_name || '');
@@ -10336,9 +10399,9 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
   const tax = items.reduce((a, it) => a + Math.round(lineNet(it) * (Number(it.tax_rate) || 0)) / 100, 0);
   const gross = net + tax;
 
-  const submit = async () => {
+  const submit = async (finish = false) => {
     setBusy(true);
-    const r = await onSave({ id: doc.id, type, contact_id: contactId || null, attn_name: attnName || null, doc_date: docDate || null, delivery_date: deliveryDate || null, intro_text: intro || null, footer_text: footer || null, notes: notes || null, items });
+    const r = await onSave({ id: doc.id, type, contact_id: contactId || null, attn_name: attnName || null, doc_date: docDate || null, delivery_date: deliveryDate || null, intro_text: intro || null, footer_text: footer || null, notes: notes || null, items }, finish);
     setBusy(false);
     return r;
   };
@@ -10396,8 +10459,18 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
           </div>
         )}
         {doc.id && <Btn variant="glass" size="sm" icon={Ic.filePdf(14)} onClick={() => onOpenPdf(doc.id)}>{isMobile ? 'PDF' : 'Gespeichertes PDF'}</Btn>}
-        <Btn variant="primary" size="sm" disabled={busy} onClick={submit} icon={busy ? Ic.loader(14) : Ic.check(14)}>Speichern</Btn>
+        {locked ? (
+          <Btn variant="glass" size="sm" icon={Ic.lock(14)} onClick={onReopen}>Wieder bearbeiten</Btn>
+        ) : (<>
+          <Btn variant="glass" size="sm" disabled={busy} onClick={() => submit(false)}>{isMobile ? 'Entwurf' : 'Als Entwurf speichern'}</Btn>
+          <Btn variant="primary" size="sm" disabled={busy} onClick={() => submit(true)} icon={busy ? Ic.loader(14) : Ic.check(14)}>Fertigstellen</Btn>
+        </>)}
       </div>
+      {locked && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', fontSize: 12.5, color: 'var(--fg-2)', background: 'color-mix(in oklab, #22c55e 10%, var(--surface))', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+          {Ic.lock(13)} Fertiggestellt{doc.finalized_at ? ' am ' + new Date(String(doc.finalized_at).replace(' ', 'T')).toLocaleDateString('de-DE') : ''} und gesperrt. Zum Ändern „Wieder bearbeiten“.
+        </div>
+      )}
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         {/* Preview: an A4 sheet that shows what the PDF will look like */}
@@ -10414,6 +10487,7 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
         )}
         {/* Form */}
         <div data-scroll style={{ flex: wide ? '0 0 min(640px, 48%)' : 1, display: showPreview && !wide ? 'none' : 'block', overflowY: 'auto', borderLeft: wide ? '1px solid var(--border)' : 'none' }}>
+        <fieldset disabled={locked} style={{ border: 0, margin: 0, padding: 0, minWidth: 0, opacity: locked ? 0.7 : 1 }}>
         <div style={{ padding: isMobile ? '16px 14px 40px' : '22px 26px 60px', display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 720, margin: '0 auto' }}>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <label style={{ flex: '2 1 220px', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -10512,8 +10586,8 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
             <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Interne Notiz</span><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} aria-label="Nicht auf dem PDF" placeholder="Nicht auf dem PDF" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/></label>
           </div>
         </div>
+        </fieldset>
         </div>
-
       </div>
     </div>
   );

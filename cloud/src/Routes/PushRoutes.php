@@ -345,7 +345,7 @@ final class PushRoutes
         $pdo = Database::pdo();
         $s = $pdo->prepare(
             "SELECT id, number, doc_date, company_id FROM documents "
-            . "WHERE user_id = ? AND type = 'invoice' AND paid_at IS NULL AND doc_date IS NOT NULL"
+            . "WHERE user_id = ? AND type = 'invoice' AND status <> 'draft' AND paid_at IS NULL AND doc_date IS NOT NULL"
         );
         $s->execute([$uid]);
         $terms = [];   // company_id → days, so one lookup per company, not per invoice

@@ -25,6 +25,9 @@ final class AuthRoutes
     {
         $app->post('/api/auth/login',           [self::class, 'login']);
         $app->post('/api/auth/2fa/login',       [self::class, 'twoFactorLogin']);
+        $app->post('/api/auth/forgot',          [self::class, 'forgot']);
+        $app->get('/api/auth/reset/{token}',    [self::class, 'resetInfo']);
+        $app->post('/api/auth/reset',           [self::class, 'reset']);
         $app->get('/api/auth/me',               [self::class, 'me']);
         $app->post('/api/auth/change-password', [self::class, 'changePassword'])->add(new AuthMiddleware());
         $app->patch('/api/auth/profile',        [self::class, 'updateProfile'])->add(new AuthMiddleware());
@@ -109,6 +112,45 @@ final class AuthRoutes
         if (!$first || $first['id'] === null) return;
         $pdo->prepare("UPDATE users SET is_primary = 1, role = 'admin', active = 1 WHERE id = ?")
             ->execute([(int)$first['id']]);
+    }
+
+    /** "Passwort vergessen": always answers ok, so it can't be used to probe which emails exist. */
+    public static function forgot(Request $req, Response $res): Response
+    {
+        $b = (array)$req->getParsedBody();
+        $email = strtolower(trim((string)($b['email'] ?? '')));
+        if (!\Nyza\RateLimiter::allowReq($req, 'pw_forgot', 5, 900, '')
+            || ($email !== '' && !\Nyza\RateLimiter::allow('pw_forgot_mail:' . $email, 3, 3600))) {
+            return Json::err($res, 'Zu viele Anfragen — bitte später erneut', 429, 'rate_limited');
+        }
+        if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $s = Database::pdo()->prepare('SELECT id FROM users WHERE LOWER(email) = ? AND active = 1');
+            $s->execute([$email]);
+            if ($id = $s->fetchColumn()) \Nyza\PasswordLinks::send((int)$id, 'reset');
+        }
+        return Json::ok($res, ['ok' => true, 'mail_ready' => \Nyza\PasswordLinks::appUrl() !== null]);
+    }
+
+    public static function resetInfo(Request $req, Response $res, array $args): Response
+    {
+        $t = \Nyza\PasswordLinks::find((string)$args['token']);
+        if (!$t) return Json::err($res, 'Der Link ist abgelaufen oder wurde schon benutzt.', 404, 'invalid_token');
+        return Json::ok($res, ['email' => $t['email'], 'name' => $t['name'], 'purpose' => $t['purpose']]);
+    }
+
+    public static function reset(Request $req, Response $res): Response
+    {
+        if (!\Nyza\RateLimiter::allowReq($req, 'pw_reset', 10, 900, '')) return Json::err($res, 'Zu viele Versuche — bitte später', 429, 'rate_limited');
+        $b = (array)$req->getParsedBody();
+        $t = \Nyza\PasswordLinks::find((string)($b['token'] ?? ''));
+        if (!$t) return Json::err($res, 'Der Link ist abgelaufen oder wurde schon benutzt.', 404, 'invalid_token');
+        $pw = (string)($b['password'] ?? '');
+        if (strlen($pw) < 10) return Json::err($res, 'Passwort muss mindestens 10 Zeichen haben', 422, 'weak_password');
+        $pdo = Database::pdo();
+        $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($pw, PASSWORD_BCRYPT), (int)$t['user_id']]);
+        $pdo->prepare('UPDATE password_tokens SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')->execute([(int)$t['user_id']]);
+        self::logLogin($req, (int)$t['user_id'], (string)$t['email'], true, $t['purpose'] === 'invite' ? 'invite_set' : 'pw_reset');
+        return Json::ok($res, ['ok' => true, 'email' => $t['email']]);
     }
 
     public static function login(Request $req, Response $res): Response

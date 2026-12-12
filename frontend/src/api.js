@@ -175,6 +175,10 @@ function pubRaw(path, blob, onProgress) {
 
 export const API = {
   // Auth — single-user model. Registration happens once via the setup wizard.
+  forgotPassword: (email) => request('/api/auth/forgot', { method: 'POST', body: { email }, skipAuth: true }),
+  resetInfo:      (token) => request('/api/auth/reset/' + token, { skipAuth: true }),
+  resetPassword:  (token, password) => request('/api/auth/reset', { method: 'POST', body: { token, password }, skipAuth: true }),
+  adminInvite:    (id) => request('/api/admin/users/' + id + '/invite', { method: 'POST', body: {} }),
   login:          (body) => request('/api/auth/login', { method: 'POST', body, skipAuth: true }),
   me:             ()     => request('/api/auth/me'),
   changePassword: (body) => request('/api/auth/change-password', { method: 'POST', body }),
@@ -478,6 +482,8 @@ export const API = {
   newDocument:    (body) => request('/api/documents', { method: 'POST', body }),
   updateDocument: (id, body) => request('/api/documents/' + id, { method: 'PATCH', body }),
   deleteDocument: (id) => request('/api/documents/' + id, { method: 'DELETE' }),
+  finalizeDoc:    (id) => request('/api/documents/' + id + '/finalize', { method: 'POST', body: {} }),
+  reopenDoc:      (id) => request('/api/documents/' + id + '/reopen', { method: 'POST', body: {} }),
   markDocPaid:    (id, paid_date) => request('/api/documents/' + id + '/mark-paid', { method: 'POST', body: { paid_date } }),
   unmarkDocPaid:  (id) => request('/api/documents/' + id + '/unmark-paid', { method: 'POST', body: {} }),
   convertDoc:     (id) => request('/api/documents/' + id + '/convert', { method: 'POST', body: {} }),

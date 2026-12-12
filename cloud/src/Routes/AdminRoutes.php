@@ -30,6 +30,7 @@ final class AdminRoutes
             $g->post('/users',         [self::class, 'create']);
             $g->patch('/users/{id}',   [self::class, 'update']);
             $g->delete('/users/{id}',  [self::class, 'delete']);
+            $g->post('/users/{id}/invite', [self::class, 'invite']);
             $g->get('/cron',           [self::class, 'cronInfo']);
         })->add(new AuthMiddleware());
     }
@@ -130,6 +131,19 @@ final class AdminRoutes
         return Json::ok($res, ['users' => array_map([self::class, 'shape'], $rows)]);
     }
 
+    /** Mail a "set your password" link to an existing account (invite again / admin-triggered reset). */
+    public static function invite(Request $req, Response $res, array $args): Response
+    {
+        $me = self::requireAdmin($req);
+        if (!$me) return Json::err($res, 'Nur Admin', 403, 'forbidden');
+        $target = self::fetchOne((int)$args['id']);
+        if (!$target || !self::manages($me, $target)) return Json::err($res, 'Not found', 404);
+        if (!\Nyza\RateLimiter::allow('admin_invite:' . (int)$args['id'], 5, 3600)) return Json::err($res, 'Zu oft verschickt — bitte später', 429, 'rate_limited');
+        $ok = \Nyza\PasswordLinks::send((int)$args['id'], 'invite', (string)($me['name'] ?? ''));
+        if (!$ok) return Json::err($res, 'Konnte nicht senden — Mail-Versand eingerichtet?', 502);
+        return Json::ok($res, ['ok' => true]);
+    }
+
     public static function create(Request $req, Response $res): Response
     {
         $me = self::requireAdmin($req);
@@ -140,8 +154,12 @@ final class AdminRoutes
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return Json::err($res, 'Ungültige E-Mail', 422, 'invalid_email');
         }
+        $invite = !empty($b['invite']);
         $password = (string)($b['password'] ?? '');
-        if (strlen($password) < 8) {
+        if ($invite) {
+            if (!\Nyza\Mailer::resend() && !(getenv('SMTP_HOST') ?: '')) return Json::err($res, 'Für Einladungen erst den Mail-Versand einrichten (Einstellungen → Mail-Versand)', 422, 'mail_missing');
+            $password = bin2hex(random_bytes(24)); // unusable until the person sets their own
+        } elseif (strlen($password) < 8) {
             return Json::err($res, 'Passwort muss mindestens 8 Zeichen haben', 422, 'weak_password');
         }
         $name = trim((string)($b['name'] ?? ''));
@@ -160,8 +178,9 @@ final class AdminRoutes
         $pdo->prepare('INSERT INTO users (email, password_hash, name, role, active, workspace_id) VALUES (?, ?, ?, ?, 1, ?)')
             ->execute([$email, password_hash($password, PASSWORD_BCRYPT), $name, $role, $wid]);
         $id = (int)$pdo->lastInsertId();
+        $invited = $invite ? \Nyza\PasswordLinks::send($id, 'invite', (string)($me['name'] ?? '')) : false;
 
-        return Json::ok($res, ['user' => self::shape(self::fetchOne($id) ?? [])], 201);
+        return Json::ok($res, ['user' => self::shape(self::fetchOne($id) ?? []), 'invited' => $invited], 201);
     }
 
     public static function update(Request $req, Response $res, array $args): Response
