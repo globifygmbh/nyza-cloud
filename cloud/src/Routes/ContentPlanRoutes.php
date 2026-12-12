@@ -52,6 +52,8 @@ final class ContentPlanRoutes
             $g->delete('/media/{mid}',  [self::class, 'deleteMedia']);
             $g->get('/media/{mid}/raw', [self::class, 'serveMedia']);
 
+            $g->get('/export/pdf',      [self::class, 'exportPdf']);
+            $g->get('/export/zip',      [self::class, 'exportZip']);
             $g->get('/shares',          [self::class, 'listShares']);
             $g->post('/shares',         [self::class, 'createShare']);
             $g->patch('/shares/{id}',   [self::class, 'updateShare']);
@@ -522,6 +524,112 @@ final class ContentPlanRoutes
         $row = $m->fetch();
         if (!$row) return Json::err($res, 'Not found', 404);
         return self::stream($row, !empty($req->getQueryParams()['download']));
+    }
+
+    // ───── Monthly export: PDF overview and handover ZIP ─────────────────────
+    /** [client row, items of the month (no ideas), "Dezember 2026"] or null when the client isn't the caller's. */
+    private static function exportMonth(Request $req): ?array
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $q = $req->getQueryParams();
+        $client = self::fetchClient($uid, (int)($q['client_id'] ?? 0));
+        $y = (int)($q['year'] ?? 0); $m = (int)($q['month'] ?? 0);
+        if (!$client || $y < 2000 || $m < 1 || $m > 12) return null;
+        [$from, $to] = self::monthRange($y, $m);
+        $s = Database::pdo()->prepare("SELECT * FROM cp_items WHERE client_id = ? AND plan_date BETWEEN ? AND ? AND status <> 'idea' ORDER BY plan_date, sort_order, plan_time IS NULL, plan_time, id");
+        $s->execute([(int)$client['id'], $from, $to]);
+        $months = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+        return [$client, $s->fetchAll(), $months[$m - 1] . ' ' . $y, sprintf('%04d-%02d', $y, $m)];
+    }
+
+    /** The newest version of an item's result media (falls back to its idea media). */
+    private static function latestMedia(int $itemId): array
+    {
+        $s = Database::pdo()->prepare('SELECT * FROM cp_media WHERE item_id = ? ORDER BY id');
+        $s->execute([$itemId]);
+        $all = $s->fetchAll();
+        $res = array_values(array_filter($all, static fn($m) => $m['kind'] === 'result'));
+        if (!$res) return $all;
+        $v = max(array_map(static fn($m) => (int)($m['version'] ?? 1), $res));
+        return array_values(array_filter($res, static fn($m) => (int)($m['version'] ?? 1) === $v));
+    }
+
+    /** The month as a PDF: date, title, formats/platforms, approval, caption and a thumbnail per entry. */
+    public static function exportPdf(Request $req, Response $res): Response
+    {
+        $mo = self::exportMonth($req);
+        if (!$mo) return Json::err($res, 'Not found', 404);
+        [$client, $items, $label, $ym] = $mo;
+        $e = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+        $review = ['pending' => 'Offen', 'approved' => 'Freigegeben', 'revision' => 'Überarbeiten', 'rejected' => 'Abgelehnt'];
+        $rows = '';
+        foreach ($items as $it) {
+            $thumb = '';
+            foreach (self::latestMedia((int)$it['id']) as $m) {
+                $abs = Storage::abs($m['path']);
+                if (!str_starts_with((string)$m['mime'], 'image/') || !is_file($abs) || filesize($abs) > 40 * 1024 * 1024) continue;
+                $im = @imagecreatefromstring((string)file_get_contents($abs));
+                if (!$im) continue;
+                $w = imagesx($im); $h = imagesy($im); $k = min(1, 360 / max($w, $h));
+                $t = imagecreatetruecolor(max(1, (int)($w * $k)), max(1, (int)($h * $k)));
+                imagecopyresampled($t, $im, 0, 0, 0, 0, imagesx($t), imagesy($t), $w, $h);
+                ob_start(); imagejpeg($t, null, 80); $thumb = '<img src="data:image/jpeg;base64,' . base64_encode((string)ob_get_clean()) . '">';
+                break;
+            }
+            $date = date('d.m.', strtotime((string)$it['plan_date'])) . ($it['plan_time'] ? ' ' . substr((string)$it['plan_time'], 0, 5) : '');
+            $names = static fn(string $csv, array $l) => implode(', ', array_map(static fn($x) => $l[$x] ?? $x, array_filter(explode(',', $csv))));
+            $meta = trim($names((string)$it['formats'], ['post' => 'Beitrag', 'story' => 'Story', 'reel' => 'Reel'])
+                . ($it['platforms'] !== '' ? ' — ' . $names((string)$it['platforms'], ['instagram' => 'Instagram', 'facebook' => 'Facebook', 'tiktok' => 'TikTok', 'linkedin' => 'LinkedIn', 'youtube' => 'YouTube', 'pinterest' => 'Pinterest']) : ''));
+            $rows .= '<tr><td class="d">' . $e($date) . '</td><td class="t">' . ($thumb ?: '<div class="nt"></div>') . '</td><td><b>' . $e($it['title']) . '</b>'
+                . '<div class="m">' . $e($meta) . ' · ' . $e($review[$it['review_status']] ?? $it['review_status']) . '</div>'
+                . ($it['caption'] ? '<div class="c">' . nl2br($e($it['caption'])) . '</div>' : '') . '</td></tr>';
+        }
+        $html = '<html><head><meta charset="utf-8"><style>body{font-family:"DejaVu Sans";font-size:10px;color:#222}h1{font-size:20px;margin:0 0 4px}'
+            . '.sub{color:#777;margin-bottom:14px}table{width:100%;border-collapse:collapse}td{vertical-align:top;padding:8px 6px;border-bottom:1px solid #eee}'
+            . '.d{width:58px;font-weight:bold;white-space:nowrap}.t{width:92px}.t img{width:84px}.nt{width:84px;height:84px;background:#f2f2f4}.m{color:#888;margin:2px 0 4px}.c{white-space:pre-wrap}</style></head><body>'
+            . '<h1>Contentplan ' . $e($label) . '</h1><div class="sub">' . $e($client['name']) . ' · ' . count($items) . ' Einträge</div>'
+            . ($rows !== '' ? '<table>' . $rows . '</table>' : '<p>Für diesen Monat ist nichts geplant.</p>') . '</body></html>';
+        $pdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+        $pdf->loadHtml($html);
+        $pdf->setPaper('A4');
+        $pdf->render();
+        $res->getBody()->write((string)$pdf->output());
+        $name = 'Contentplan ' . $client['name'] . ' ' . $ym . '.pdf';
+        return $res->withHeader('Content-Type', 'application/pdf')
+            ->withHeader('Content-Disposition', "attachment; filename*=UTF-8''" . rawurlencode($name));
+    }
+
+    /** Handover ZIP: a folder per entry ("2026-12-12 Titel") with its newest media and caption.txt. */
+    public static function exportZip(Request $req, Response $res): Response
+    {
+        $mo = self::exportMonth($req);
+        if (!$mo) return Json::err($res, 'Not found', 404);
+        [$client, $items, $label, $ym] = $mo;
+        if (!$items) return Json::err($res, 'Für diesen Monat ist nichts geplant', 404);
+        $clean = static fn(string $s) => trim(preg_replace('~[\\\\/:*?"<>|\x00-\x1f]+~u', ' ', $s)) ?: 'Eintrag';
+        $tmp = [];
+        $members = [];
+        $review = ['pending' => 'offen', 'approved' => 'freigegeben', 'revision' => 'überarbeiten', 'rejected' => 'abgelehnt'];
+        foreach ($items as $it) {
+            $dir = $it['plan_date'] . ' ' . mb_substr($clean((string)$it['title']), 0, 60) . ' (' . $it['id'] . ')';
+            $txt = tempnam(sys_get_temp_dir(), 'cpcap');
+            $tmp[] = $txt;
+            file_put_contents($txt, $it['title'] . "\n" . date('d.m.Y', strtotime((string)$it['plan_date'])) . ($it['plan_time'] ? ' ' . substr((string)$it['plan_time'], 0, 5) : '')
+                . ' · ' . str_replace(',', ', ', (string)$it['platforms']) . ' · ' . ($review[$it['review_status']] ?? $it['review_status']) . "\n\n" . (string)$it['caption'] . "\n");
+            $members[] = ['path' => $txt, 'name' => $dir . '/caption.txt'];
+            $seen = [];
+            foreach (self::latestMedia((int)$it['id']) as $m) {
+                $abs = Storage::abs($m['path']);
+                if (!is_file($abs)) continue;
+                $n = $clean((string)$m['name']);
+                $n = isset($seen[$n]) ? $m['id'] . '-' . $n : $n;
+                $seen[$n] = true;
+                $members[] = ['path' => $abs, 'name' => $dir . '/' . $n];
+            }
+        }
+        register_shutdown_function(static function () use ($tmp) { foreach ($tmp as $f) @unlink($f); });
+        \Nyza\ZipStreamer::emit($members, 'Contentplan ' . $clean((string)$client['name']) . ' ' . $ym . '.zip');
+        return $res; // not reached: emit() streams and exits
     }
 
     /** For a customer portal: the shared months of the plan clients linked to this contact (newest first). */

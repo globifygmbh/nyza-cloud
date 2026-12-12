@@ -101,4 +101,12 @@ q "UPDATE cp_items SET review_status='pending' WHERE id=$I3"
 PT=$(curl -s "${A[@]}" -X POST -d '{"name":"Peak Portal","contact_id":'$CT'}' $B/api/portals | j '$d["portal"]["token"]')
 check "the portal lists the month with what's open" "$M/$Y 1 of 3 $TOK" "$(curl -s $B/api/portal/$PT | jr '$m = $d["content_plans"][0]; echo $m["month"] . "/" . $m["year"] . " " . $m["pending"] . " of " . $m["total"] . " " . $m["token"];')"
 check "a portal of another contact shows none" 0 "$(curl -s $B/api/portal/$(curl -s "${A[@]}" -X POST -d '{"name":"Leer"}' $B/api/portals | j '$d["portal"]["token"]') | j 'count($d["content_plans"] ?? [])')"
+
+# Monthly export: the PDF lists every entry, the ZIP has a folder per entry with caption.txt and the newest media.
+curl -s "$B/api/content-plan/export/pdf?client_id=$C&year=$Y&month=$M&token=$T" -o "$TMP/plan.pdf"
+check "the month PDF lists the entries" "1 1 1" "$(pdftotext "$TMP/plan.pdf" - | grep -c 'Contentplan') $(pdftotext "$TMP/plan.pdf" - | grep -c '^Story$') $(pdftotext "$TMP/plan.pdf" - | grep -c '^Reel$')"
+curl -s "$B/api/content-plan/export/zip?client_id=$C&year=$Y&month=$M&token=$T" -o "$TMP/plan.zip"
+check "the ZIP: a caption.txt per entry and the media" "3 2" "$(unzip -l "$TMP/plan.zip" | grep -c 'caption.txt') $(unzip -l "$TMP/plan.zip" | grep -c 'a.jpg')"
+check "caption.txt says title, platforms and approval" "1" "$(unzip -p "$TMP/plan.zip" "$D1 Story ($I2)/caption.txt" | grep -c 'freigegeben')"
+check "another client id isn't exported" 404 "$(code "$B/api/content-plan/export/pdf?client_id=999&year=$Y&month=$M&token=$T")"
 exit $fail

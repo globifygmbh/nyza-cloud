@@ -393,6 +393,7 @@ export const API = {
   // Apps · Content (TikTok/Reels/Shorts Planung)
   // ── Content Plan (per-client editorial calendar + monthly approval links) ──
   cpClients:        () => request('/api/content-plan/clients'),
+  cpExportUrl:      (kind, clientId, year, month) => url('/api/content-plan/export/' + kind) + '?client_id=' + clientId + '&year=' + year + '&month=' + month + '&token=' + (getToken() || ''),
   cpCreateClient:   (body) => request('/api/content-plan/clients', { method: 'POST', body }),
   cpUpdateClient:   (id, body) => request('/api/content-plan/clients/' + id, { method: 'PATCH', body }),
   cpDeleteClient:   (id) => request('/api/content-plan/clients/' + id, { method: 'DELETE' }),

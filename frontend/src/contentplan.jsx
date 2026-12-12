@@ -13,7 +13,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { API } from './api.js';
 import { Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, humanSize, AppSideNav } from './system.jsx';
 import { toast } from './toast.jsx';
-import { confirmDialog } from './overlays.jsx';
+import { confirmDialog, openContextMenu } from './overlays.jsx';
 
 // ───────────────────────── vocab ─────────────────────────────────────────────
 
@@ -814,6 +814,10 @@ export function ContentPlanApp({ onBack, switcher }) {
                   <IconBtn active={view === 'feed'} onClick={() => setView('feed')} size={28} title="Instagram-Raster" aria-pressed={view === 'feed'} style={{ borderRadius: 999 }}>{Ic.images(14)}</IconBtn>
                 </div>
                 )}
+                <Btn variant="glass" size="sm" icon={Ic.download(14)} onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.left, b.bottom + 4, [
+                  { label: 'Monatsplan als PDF', icon: Ic.filePdf(15), onClick: () => { location.href = API.cpExportUrl('pdf', client.id, year, month); } },
+                  { label: 'Übergabe-ZIP (Medien + Captions)', icon: Ic.archive(15), onClick: () => { location.href = API.cpExportUrl('zip', client.id, year, month); } },
+                ]); }}>{mobile ? null : 'Export'}</Btn>
                 <Btn variant="glass" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ date: (year === now.getFullYear() && month === now.getMonth() + 1) ? todayStr() : ymd(year, month, 1) })}>Eintrag</Btn>
               </div>
 
