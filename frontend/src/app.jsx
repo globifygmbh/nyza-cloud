@@ -5964,7 +5964,7 @@ function FolderView({
     openContextMenu(e.clientX, e.clientY, [
       !folder.encrypted && pasteItem(folder.id),
       !folder.encrypted && _clip && { separator: true },
-      !folder.encrypted && { label: 'Neuer Unterordner', icon: Ic.folder(15), onClick: () => setCreatingSubfolder(true) },
+      !folder.encrypted && { label: folder.kind === 'gallery' ? 'Neuer Abschnitt' : 'Neuer Unterordner', icon: Ic.folder(15), onClick: () => setCreatingSubfolder(true) },
       { label: 'Notiz erstellen', icon: Ic.fileGen(15), onClick: () => onNewText(folder.id) },
       { label: 'Hochladen', icon: Ic.upload(15), onClick: () => onUpload(folder.id) },
       { separator: true },
@@ -6001,8 +6001,9 @@ function FolderView({
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 32, fontWeight: 600, letterSpacing: -0.8, margin: 0 }}>{folder.name}</h1>
         </div>
 
-        {!folder.encrypted && !folderEmpty && <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>}
-        {creatingSubfolder && <NewFolderModal title="Neuer Unterordner" onCreate={async (n, k, t) => { try { await API.newFolder({ name: n, kind: k, tone: t, parent_id: folderId }); toast('Unterordner erstellt', 'success'); setCreatingSubfolder(false); load(); } catch (e) { toast(e.message, 'error'); } }} onCancel={() => setCreatingSubfolder(false)}/>}
+        {/* In a gallery the subfolders are its sections (Getting Ready, Trauung …): tabs on the share page. */}
+        {!folder.encrypted && !folderEmpty && <SectionHeader title={folder.kind === 'gallery' ? 'Abschnitte' : 'Unterordner'} count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>{folder.kind === 'gallery' ? 'Neuer Abschnitt' : 'Neuer Unterordner'}</Btn>}/>}
+        {creatingSubfolder && <NewFolderModal title={folder.kind === 'gallery' ? 'Neuer Abschnitt' : 'Neuer Unterordner'} onCreate={async (n, k, t) => { try { await API.newFolder({ name: n, kind: k, tone: t, parent_id: folderId }); toast('Unterordner erstellt', 'success'); setCreatingSubfolder(false); load(); } catch (e) { toast(e.message, 'error'); } }} onCancel={() => setCreatingSubfolder(false)}/>}
         {subfolders.length > 0 && (
           <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)', marginBottom: 32 }}>
             {subfolders.map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)} onDropFiles={onDropFiles} onContext={folderCtx}

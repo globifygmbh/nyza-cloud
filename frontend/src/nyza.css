@@ -191,6 +191,10 @@ input, textarea {
   background: var(--surface-hi); border: 1px solid var(--border); color: var(--fg); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
 }
 .nyza-pop-group { border-radius: var(--r-md); background: var(--surface-hi); border: 1px solid var(--border); padding: 4px; display: flex; flex-direction: column; }
+.nyza-gallery-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 22px; padding: 4px; border-radius: 999px; background: var(--surface-hi); border: 1px solid var(--border); width: max-content; max-width: 100%; }
+.nyza-gallery-tabs::-webkit-scrollbar { display: none; }
+.nyza-gallery-tabs button { flex-shrink: 0; height: 36px; padding: 0 18px; border: none; border-radius: 999px; background: transparent; color: var(--fg-2); font: inherit; font-size: 14px; font-weight: 540; cursor: pointer; }
+.nyza-gallery-tabs button.is-on { background: var(--accent-grad); color: #fff; box-shadow: 0 4px 12px -4px var(--accent-glow); }
 .nyza-batch { width: 100%; max-width: 1100px; height: min(90vh, 860px); border-radius: var(--r-xl); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 .nyza-batch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
 .nyza-batch-preview { min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--surface); border-right: 1px solid var(--border); overflow: hidden; }

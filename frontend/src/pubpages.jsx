@@ -247,7 +247,7 @@ export function PublicSharePage({ token }) {
   const currentSubfolders = isFolder ? (atRoot ? (data.subfolders || []) : (level?.subfolders || [])) : [];
   const items = isFolder ? (atRoot ? (data.files || []) : (level?.files || [])) : (data.file ? [data.file] : []);
   const curFolderId = atRoot ? null : stack[stack.length - 1]?.id; // ZIP only where the visitor is
-  const name = isFolder ? (atRoot ? data.folder.name : (stack[stack.length - 1]?.name || '')) : (data.file?.name || 'Geteilte Datei');
+  const name = isFolder ? (atRoot || (data.gallery && stack.length === 1 && (data.subfolders || []).some((x) => x.id === stack[0].id)) ? data.folder.name : (stack[stack.length - 1]?.name || '')) : (data.file?.name || 'Geteilte Datei'); // a gallery section keeps the gallery's title
   const totalSize = isFolder ? items.reduce((s, f) => s + (f.size || 0), 0) : (data.file?.size || 0);
   const galleryMode = isFolder && data.gallery;
   const images = items.filter((f) => f.kind === 'image');
@@ -294,6 +294,23 @@ export function PublicSharePage({ token }) {
     API.shareSelection(token, k, password).then((d) => { setPicks(new Set(d.file_ids || [])); setPickInfo(d); }).catch(() => {});
   }, [picking, token, password]);
   // Saves run one after another so a slow older request can't overwrite a newer list.
+  // Gallery sections = the gallery's subfolders, shown as tabs. A gallery without pictures of its own opens on the first one.
+  const sections = galleryMode ? (data.subfolders || []) : [];
+  const rootMedia = (data.files || []).some((f) => f.kind === 'image' || f.kind === 'video');
+  const switchSection = (s) => {
+    if (!s) { setStack([]); setLevel(null); return; }
+    setLevelLoading(true);
+    API.shareBrowseFolder(token, s.id, password)
+      .then((d) => { setLevel(d); setStack([s]); })
+      .catch((e) => toast(e.message, 'error'))
+      .finally(() => setLevelLoading(false));
+  };
+  const autoSection = useRef(false);
+  useEffect(() => {
+    if (!galleryMode || autoSection.current || rootMedia || !sections.length || stack.length) return;
+    autoSection.current = true;
+    switchSection(sections[0]);
+  }, [galleryMode, sections.length, rootMedia]);
   const saveChain = useRef(Promise.resolve());
   const queueSave = (body) => {
     const run = saveChain.current.then(() => API.putShareSelection(token, { key: pickKey.current, password, ...body }));
@@ -407,7 +424,14 @@ export function PublicSharePage({ token }) {
             </div>
           )}
 
-          {(!atRoot || currentSubfolders.length > 0) && (
+          {sections.length > 0 && stack.length <= 1 && (
+            <div className="nyza-gallery-tabs" role="tablist" aria-label="Abschnitte">
+              {rootMedia && <button type="button" role="tab" aria-selected={atRoot} className={atRoot ? 'is-on' : ''} onClick={() => switchSection(null)}>Übersicht</button>}
+              {sections.map((s) => <button key={s.id} type="button" role="tab" aria-selected={stack[0]?.id === s.id} className={stack[0]?.id === s.id ? 'is-on' : ''} onClick={() => stack[0]?.id !== s.id && switchSection(s)}>{s.name}</button>)}
+            </div>
+          )}
+
+          {!(sections.length > 0 && stack.length <= 1) && (!atRoot || currentSubfolders.length > 0) && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--fg-3)', flexWrap: 'wrap', marginBottom: 18 }}>
               <span style={{ cursor: 'pointer', color: 'var(--accent)', fontWeight: 540 }} onClick={() => goToDepth(-1)}>{data.folder?.name}</span>
               {stack.map((f, i) => (
@@ -421,7 +445,7 @@ export function PublicSharePage({ token }) {
             </div>
           )}
 
-          {currentSubfolders.length > 0 && (
+          {currentSubfolders.length > 0 && !(sections.length > 0 && atRoot) && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 14, marginBottom: 26 }}>
               {currentSubfolders.map((f) => <PortalFolderTile key={f.id} folder={f} onClick={() => enterFolder(f)} onDownload={data.allow_download ? () => { location.href = API.shareZipUrl(token, password, null, f.id); } : null}/>)}
             </div>
