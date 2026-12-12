@@ -283,24 +283,24 @@ final class PushRoutes
         return ['checked_users' => $checked, 'sent' => $sent, 'belege_imported' => $belege, 'abo_invoices' => $abo, 'mails' => $notify];
     }
 
-    /** Timed events starting within the next 15 minutes → reminder. */
+    /** Events whose chosen reminder time has come (remind_min before the start; negative = after, e.g. 9:00 on an all-day event). */
     private static function checkCalendar(int $uid, string $now): int
     {
-        $pdo = Database::pdo();
-        $until = date('Y-m-d H:i:s', strtotime($now) + 15 * 60);
-        $s = $pdo->prepare(
-            'SELECT id, title, starts_at FROM calendar_events '
-            . 'WHERE user_id = ? AND all_day = 0 AND starts_at >= ? AND starts_at <= ?'
+        $s = Database::pdo()->prepare(
+            'SELECT id, title, all_day, starts_at, remind_min FROM calendar_events '
+            . 'WHERE user_id = ? AND remind_min IS NOT NULL AND DATE_SUB(starts_at, INTERVAL remind_min MINUTE) BETWEEN ? AND ?'
         );
-        $s->execute([$uid, $now, $until]);
+        $s->execute([$uid, date('Y-m-d H:i:s', strtotime($now) - 6 * 3600), $now]); // 6 h back covers a missed cron run
         $n = 0;
         foreach ($s->fetchAll() as $e) {
-            $key = 'cal:' . (int)$e['id'];
-            if (!self::claim($uid, $key)) continue;
-            $time = date('H:i', strtotime((string)$e['starts_at']));
+            // Moving the event or changing the reminder arms it again.
+            if (!self::claim($uid, 'cal:' . (int)$e['id'] . ':' . $e['starts_at'] . ':' . $e['remind_min'])) continue;
+            $ts = strtotime((string)$e['starts_at']);
+            $day = date('Y-m-d', $ts);
+            $when = $day === date('Y-m-d', strtotime($now)) ? 'heute' : ($day === date('Y-m-d', strtotime($now . ' +1 day')) ? 'morgen' : 'am ' . date('d.m.', $ts));
             self::sendToUser($uid, [
-                'title' => 'Termin in Kürze',
-                'body'  => 'Termin in Kürze: ' . $e['title'] . ' um ' . $time,
+                'title' => 'Termin ' . $when . ((int)$e['all_day'] ? '' : ' um ' . date('H:i', $ts)),
+                'body'  => (string)$e['title'],
                 'url'   => '/',
             ]);
             $n++;

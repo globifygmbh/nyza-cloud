@@ -23,7 +23,11 @@ final class CalendarRoutes
 
     public static function mount(App $app): void
     {
+        // Public: calendar apps (iPhone, Google) can't log in, the secret token is the key.
+        $app->get('/api/calendar/feed/{uid:[0-9]+}/{token:[a-f0-9]{32}}.ics', [self::class, 'feed']);
         $app->group('/api/calendar', function (RouteCollectorProxy $g) {
+            $g->get('/feed-link',        [self::class, 'feedLink']);
+            $g->post('/feed-link/reset', [self::class, 'feedReset']);
             $g->get('/events',        [self::class, 'list']);
             $g->post('/events',       [self::class, 'create']);
             $g->patch('/events/{id}', [self::class, 'update']);
@@ -105,9 +109,9 @@ final class CalendarRoutes
         if ($title === '') return Json::err($res, 'Titel erforderlich', 422);
         $f = self::fields($b, true);
         Database::pdo()->prepare(
-            'INSERT INTO calendar_events (user_id, workspace_id, title, type, all_day, starts_at, ends_at, location, note, color, contact_id, person) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        )->execute([$uid, WorkspaceContext::of($uid), mb_substr($title, 0, 300), $f['type'], $f['all_day'], $f['starts_at'], $f['ends_at'], $f['location'], $f['note'], $f['color'], $f['contact_id'], $f['person']]);
+            'INSERT INTO calendar_events (user_id, workspace_id, title, type, all_day, starts_at, ends_at, location, note, color, contact_id, person, remind_min) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$uid, WorkspaceContext::of($uid), mb_substr($title, 0, 300), $f['type'], $f['all_day'], $f['starts_at'], $f['ends_at'], $f['location'], $f['note'], $f['color'], $f['contact_id'], $f['person'], $f['remind_min']]);
         $id = (int)Database::pdo()->lastInsertId();
         return Json::ok($res, ['event' => self::shape(self::joined($uid, $id))], 201);
     }
@@ -138,6 +142,94 @@ final class CalendarRoutes
         return Json::ok($res, ['ok' => true]);
     }
 
+    // ───── Calendar subscription (webcal) ─────────────────────────────────────
+    /** Secret per user; "Link erneuern" bumps the version, so the old link stops working. */
+    private static function feedToken(int $uid): string
+    {
+        $ver = \Nyza\Mailer::kv('cal_feed_v:' . $uid) ?? '1';
+        return substr(hash_hmac('sha256', 'calfeed:' . $uid . ':' . $ver, (string)getenv('JWT_SECRET')), 0, 32);
+    }
+
+    public static function feedLink(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        return Json::ok($res, ['path' => '/api/calendar/feed/' . $uid . '/' . self::feedToken($uid) . '.ics']);
+    }
+
+    public static function feedReset(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        \Nyza\Mailer::kvSet('cal_feed_v:' . $uid, (string)(((int)(\Nyza\Mailer::kv('cal_feed_v:' . $uid) ?? '1')) + 1));
+        return self::feedLink($req, $res);
+    }
+
+    /** The Kontogruppe's calendar as iCalendar, with each event's reminder as an alarm. */
+    public static function feed(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$args['uid'];
+        $u = Database::pdo()->prepare('SELECT active FROM users WHERE id = ?');
+        $u->execute([$uid]);
+        if ((int)$u->fetchColumn() !== 1 || !hash_equals(self::feedToken($uid), (string)$args['token'])) return Json::err($res, 'Not found', 404);
+        $s = Database::pdo()->prepare('SELECT e.*, c.name AS contact_name FROM calendar_events e LEFT JOIN contacts c ON c.id = e.contact_id WHERE e.workspace_id = ? AND e.ends_at >= ? ORDER BY e.starts_at');
+        $s->execute([WorkspaceContext::of($uid), date('Y-m-d', strtotime('-90 days'))]);
+        $res->getBody()->write(self::ics($s->fetchAll(), (\Nyza\Brand::forUser($uid)['name'] ?: 'Nyza') . ' Kalender', $req->getUri()->getHost() ?: 'nyza'));
+        return $res->withHeader('Content-Type', 'text/calendar; charset=utf-8')->withHeader('Cache-Control', 'no-cache')
+            ->withHeader('Content-Disposition', 'inline; filename="kalender.ics"');
+    }
+
+    /** RFC 5545 text. Times stay floating (no time zone), like in the app: 14:00 is 14:00 on the phone too. */
+    public static function ics(array $events, string $name, string $host): string
+    {
+        $esc = static fn(?string $v): string => str_replace(["\\", ';', ',', "\r\n", "\n", "\r"], ['\\\\', '\;', '\,', '\n', '\n', ''], (string)$v);
+        $out = '';
+        $line = static function (string $l) use (&$out): void { // fold at 75 bytes without splitting a UTF-8 character
+            $max = 75;
+            while (strlen($l) > $max) {
+                $cut = $max;
+                while ($cut > 0 && (ord($l[$cut]) & 0xC0) === 0x80) $cut--;
+                $out .= substr($l, 0, $cut) . "\r\n ";
+                $l = substr($l, $cut);
+                $max = 74;
+            }
+            $out .= $l . "\r\n";
+        };
+        foreach (['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Nyza Cloud//Kalender//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+                  'X-WR-CALNAME:' . $esc($name), 'REFRESH-INTERVAL;VALUE=DURATION:PT15M', 'X-PUBLISHED-TTL:PT15M'] as $l) $line($l);
+        $host = preg_replace('/[^a-z0-9.-]/i', '', $host) ?: 'nyza';
+        foreach ($events as $e) {
+            $start = strtotime((string)$e['starts_at']);
+            $end = strtotime((string)$e['ends_at']);
+            $allDay = (int)$e['all_day'] === 1 || $e['type'] === 'absence';
+            $stamp = gmdate('Ymd\THis\Z', strtotime((string)($e['updated_at'] ?? 'now')) ?: time());
+            $line('BEGIN:VEVENT');
+            $line('UID:event-' . (int)$e['id'] . '@' . $host);
+            $line('DTSTAMP:' . $stamp);
+            $line('LAST-MODIFIED:' . $stamp);
+            if ($allDay) {
+                $line('DTSTART;VALUE=DATE:' . date('Ymd', $start));
+                $line('DTEND;VALUE=DATE:' . date('Ymd', strtotime(date('Y-m-d', max($end, $start)) . ' +1 day'))); // end date is exclusive
+            } else {
+                $line('DTSTART:' . date('Ymd\THis', $start));
+                $line('DTEND:' . date('Ymd\THis', max($end, $start)));
+            }
+            $line('SUMMARY:' . $esc($e['title'] . (!empty($e['person']) ? ' – ' . $e['person'] : '')));
+            if (!empty($e['location'])) $line('LOCATION:' . $esc($e['location']));
+            $desc = trim((!empty($e['contact_name']) ? 'Kunde: ' . $e['contact_name'] . "\n" : '') . (string)($e['note'] ?? ''));
+            if ($desc !== '') $line('DESCRIPTION:' . $esc($desc));
+            if (isset($e['remind_min']) && $e['remind_min'] !== null) {
+                $m = (int)$e['remind_min'];
+                $line('BEGIN:VALARM');
+                $line('ACTION:DISPLAY');
+                $line('DESCRIPTION:' . $esc((string)$e['title']));
+                $line('TRIGGER:' . ($m > 0 ? '-' : '') . 'PT' . abs($m) . 'M');
+                $line('END:VALARM');
+            }
+            $line('END:VEVENT');
+        }
+        $line('END:VCALENDAR');
+        return $out;
+    }
+
     // ───── helpers ───────────────────────────────────────────────────────────
     private static function fields(array $b, bool $defaults): array
     {
@@ -151,6 +243,11 @@ final class CalendarRoutes
         if (array_key_exists('color', $b) || $defaults) { $v = trim((string)($b['color'] ?? 'violet')); $out['color'] = $v === '' ? 'violet' : mb_substr($v, 0, 20); }
         if (array_key_exists('contact_id', $b) || $defaults) { $v = $b['contact_id'] ?? null; $out['contact_id'] = ($v !== null && $v !== '' && (int)$v > 0) ? (int)$v : null; }
         if (array_key_exists('person', $b) || $defaults) $out['person'] = self::str($b['person'] ?? null, 120);
+        if (array_key_exists('remind_min', $b) || $defaults) {
+            // Not given on create: 15 min for timed events, none for all-day / absences (as before).
+            $v = array_key_exists('remind_min', $b) ? $b['remind_min'] : (empty($out['all_day']) && ($out['type'] ?? 'event') === 'event' ? 15 : null);
+            $out['remind_min'] = ($v === null || $v === '') ? null : max(-1440, min(40320, (int)$v)); // up to 4 weeks before
+        }
         // Guard: ensure end >= start.
         if (isset($out['starts_at'], $out['ends_at']) && strtotime($out['ends_at']) < strtotime($out['starts_at'])) {
             $out['ends_at'] = $out['starts_at'];
@@ -209,6 +306,7 @@ final class CalendarRoutes
             'contact_id'   => $r['contact_id'] !== null ? (int)$r['contact_id'] : null,
             'contact_name' => $r['contact_name'] ?? null,
             'person'       => $r['person'],
+            'remind_min'   => isset($r['remind_min']) ? (int)$r['remind_min'] : null,
             'created_by'   => isset($r['user_id']) ? (int)$r['user_id'] : null,
             'created_by_name' => $r['created_by_name'] ?? null,
         ];

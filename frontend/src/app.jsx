@@ -11635,6 +11635,7 @@ const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinute
 const dayInEvent = (e, day) => { const ds = new Date(day); ds.setHours(0, 0, 0, 0); const de = new Date(day); de.setHours(23, 59, 59, 0); return evStart(e) <= de && evEnd(e) >= ds; };
 
 function KalenderApp({ onBack }) {
+  const [subscribe, setSubscribe] = useState(false);
   const [view, setView] = useState(() => (window.innerWidth <= 760 ? 'day' : 'week')); // a week is ~41px per day on a phone
   const [anchor, setAnchor] = useState(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; });
   const [events, setEvents] = useState([]);
@@ -11678,7 +11679,8 @@ function KalenderApp({ onBack }) {
   return (
     <>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kalender']} search={q} onSearch={setQ}
-        right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => newAt(view === 'month' ? new Date() : anchor, 9)}>Termin</Btn>}/>
+        right={<><Btn variant="glass" size="sm" icon={Ic.calendar(14)} onClick={() => setSubscribe(true)}>Abonnieren</Btn><Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => newAt(view === 'month' ? new Date() : anchor, 9)}>Termin</Btn></>}/>
+      {subscribe && <CalendarSubscribe onClose={() => setSubscribe(false)}/>}
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '18px 24px 40px', display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
           <Btn variant="glass" size="sm" onClick={today}>Heute</Btn>
@@ -11833,6 +11835,36 @@ function EventComments({ eventId }) {
   );
 }
 
+/** Secret webcal link: the Kontogruppe's calendar in the iPhone / Mac / Google calendar, with the chosen reminders. */
+function CalendarSubscribe({ onClose }) {
+  const [path, setPath] = useState(null);
+  useEffect(() => { API.calendarFeedLink().then((d) => setPath(d.path)).catch((e) => toast(e.message, 'error')); }, []);
+  const url = path ? window.location.origin + BASE + path : '';
+  const copy = () => { if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast('Link kopiert', 'success')).catch(() => {}); };
+  const reset = async () => {
+    if (!await confirmDialog({ title: 'Neuen Link erstellen?', message: 'Der alte Link hört sofort auf zu funktionieren. Geräte, die ihn abonniert haben, musst du neu verbinden.', confirmLabel: 'Neuer Link' })) return;
+    try { const d = await API.calendarFeedReset(); setPath(d.path); toast('Neuer Link erstellt', 'success'); } catch (e) { toast(e.message, 'error'); }
+  };
+  const note = { fontSize: 12.5, color: 'var(--fg-3)', lineHeight: 1.5 };
+  return (
+    <PopCard title="Kalender abonnieren" onClose={onClose} maxWidth={460}>
+      <div style={{ padding: '0 6px 4px', display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13.5, lineHeight: 1.5 }}>
+        <div style={{ color: 'var(--fg-2)' }}>Alle Termine erscheinen im Kalender von iPhone, Mac oder Google, mit der Erinnerung, die du beim Termin wählst. Änderungen kommen nach ein paar Minuten an.</div>
+        <Btn variant="primary" icon={Ic.calendar(15)} disabled={!path} onClick={() => { window.location.href = url.replace(/^https?:/, 'webcal:'); }}>Im Kalender öffnen</Btn>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Abo-Link" style={{ flex: 1, minWidth: 0, height: 36, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-2)', fontFamily: 'inherit', fontSize: 12.5 }}/>
+          <Btn variant="glass" size="sm" disabled={!path} onClick={copy}>Kopieren</Btn>
+        </div>
+        <div style={note}>Am iPhone beim Abonnieren das Entfernen der Hinweise ausschalten, sonst kommen keine Erinnerungen. Google Kalender: Weitere Kalender → Per URL → Link einfügen.</div>
+        <div style={note}>Wer diesen Link hat, sieht eure Termine. <button type="button" onClick={reset} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit' }}>Neuen Link erstellen</button></div>
+      </div>
+    </PopCard>
+  );
+}
+
+// Reminder choices in minutes before the start; for all-day events negative = after midnight (−540 = 9:00 on the day).
+const REMIND_TIMED = [['', 'Keine'], [0, 'Zum Beginn'], [5, '5 Min. vorher'], [15, '15 Min. vorher'], [30, '30 Min. vorher'], [60, '1 Std. vorher'], [120, '2 Std. vorher'], [1440, '1 Tag vorher'], [2880, '2 Tage vorher'], [10080, '1 Woche vorher']];
+const REMIND_ALLDAY = [['', 'Keine'], [-540, 'Am Tag um 9:00'], [900, 'Am Vortag um 9:00'], [2340, '2 Tage vorher um 9:00'], [9540, '1 Woche vorher um 9:00']];
 function EventModal({ ev, contacts, onSave, onDelete, onClose }) {
   const pad = (n) => String(n).padStart(2, '0');
   const toDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -11854,13 +11886,17 @@ function EventModal({ ev, contacts, onSave, onDelete, onClose }) {
   const [busy, setBusy] = useState(false);
   const isAbsence = type === 'absence';
   const fullDay = allDay || isAbsence;
+  const [remind, setRemind] = useState(ev.id ? (ev.remind_min ?? '') : (fullDay ? '' : 15));
+  const remindOpts = fullDay ? REMIND_ALLDAY : REMIND_TIMED;
+  // Switching between timed and all-day: keep the choice only if it exists in the other list.
+  useEffect(() => { if (!remindOpts.some(([v]) => String(v) === String(remind))) setRemind(fullDay ? '' : 15); }, [fullDay]);
 
   const submit = async () => {
     if (!title.trim()) { toast('Titel erforderlich', 'error'); return; }
     const starts = fullDay ? `${sDate}T00:00` : `${sDate}T${sTime}`;
     const ends = fullDay ? `${eDate}T23:59` : `${eDate}T${eTime}`;
     setBusy(true);
-    await onSave({ id: ev.id, title: title.trim(), type, all_day: fullDay ? 1 : 0, starts_at: starts, ends_at: ends, location: location.trim() || null, person: person.trim() || null, contact_id: contactId || null, color, note: note.trim() || null });
+    await onSave({ id: ev.id, title: title.trim(), type, all_day: fullDay ? 1 : 0, starts_at: starts, ends_at: ends, location: location.trim() || null, person: person.trim() || null, contact_id: contactId || null, color, remind_min: remind === '' ? null : Number(remind), note: note.trim() || null });
     setBusy(false);
   };
   const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
@@ -11904,6 +11940,11 @@ function EventModal({ ev, contacts, onSave, onDelete, onClose }) {
               {FOLDER_SWATCHES.map((sw) => <button key={sw.key} onClick={() => setColor(sw.key)} style={{ width: 26, height: 26, borderRadius: '50%', cursor: 'pointer', background: sw.dot, border: color === sw.key ? '2px solid var(--fg)' : '2px solid transparent' }}/>)}
             </div>
           </div>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Erinnerung</span>
+            <select value={String(remind)} onChange={(e) => setRemind(e.target.value === '' ? '' : Number(e.target.value))} style={{ ...fld, cursor: 'pointer' }}>
+              {remindOpts.map(([v, l]) => <option key={l} value={String(v)}>{l}</option>)}
+            </select>
+          </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Notiz</span><textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="Optional" placeholder="Optional" style={{ ...fld, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/></label>
           {ev.id && <EventComments eventId={ev.id}/>}
         </div>
