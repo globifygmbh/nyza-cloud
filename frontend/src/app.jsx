@@ -6283,13 +6283,15 @@ function SnippetsApp({ onBack }) {
   };
 
   const catItems = [{ id: '', label: 'Alle', icon: Ic.fileGen(16), count: (items || []).length }, ...categories.map((c) => ({ id: c.name, label: c.name, icon: Ic.bolt(16), count: c.count }))];
+  const isPhone = useIsMobile();
   return (
     <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
       <AppSideNav title="Textbausteine" icon={Ic.fileGen(16)} items={catItems} active={cat} onSelect={setCat}/>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Textbausteine']} search={q} onSearch={setQ} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Baustein</Btn>}/>
+      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Textbausteine']} {...(isPhone ? {} : { search: q, onSearch: setQ })} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Baustein</Btn>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <div className="nyza-app-tabs" style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
+        {items && items.length > 0 && <PhoneSectionBar items={catItems.map((c) => ({ id: c.id, label: c.label, count: c.count }))} active={cat} onSelect={setCat} search={q} onSearch={setQ} placeholder="Bausteine suchen…"/>}
+        <div className="nyza-app-tabs nyza-hide-phone" style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
           {categories.length > 0 && (
             <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Kategorie" style={{ height: 38, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg)', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer' }}>
               <option value="">Alle Kategorien</option>
@@ -6726,6 +6728,7 @@ function ContactsApp({ onBack }) {
   const sub = (c) => [c.contact_person, c.email, c.phone].filter(Boolean)[0] || (c.city ? c.city : '');
 
   const customers = (all || []).filter((c) => c.is_customer).length;
+  const isPhone = useIsMobile();
   return (
     <>
       <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
@@ -6735,13 +6738,14 @@ function ContactsApp({ onBack }) {
       </AppSideNav>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kontakte']}
-        search={search} onSearch={setSearch}
+        {...(isPhone ? {} : { search, onSearch: setSearch })}
         right={<div style={{ display: 'flex', gap: 8 }}>
           <Btn variant="glass" size="sm" icon={Ic.archive(14)} className="nyza-app-tabs" aria-label="Altdaten-Import" title="Altdaten-Import" onClick={() => setImportOpen(true)}><span className="nyza-tb-label">Altdaten-Import</span></Btn>
           <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ kind: 'person' })}>Neuer Kontakt</Btn>
         </div>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <div className="nyza-app-tabs" style={{ display: 'inline-flex', gap: 4, padding: 4, marginBottom: 22, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+        <PhoneSectionBar items={[{ id: 'all', label: 'Alle', count: all ? all.length : undefined }, { id: 'customers', label: 'Kunden', count: all ? customers : undefined }]} active={filter} onSelect={setFilter} search={search} onSearch={setSearch} placeholder="Kontakte suchen…"/>
+        <div className="nyza-app-tabs nyza-hide-phone" style={{ display: 'inline-flex', gap: 4, padding: 4, marginBottom: 22, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
           {[{ id: 'all', label: 'Alle' }, { id: 'customers', label: 'Kunden' }].map((t) => {
             const on = filter === t.id;
             return (
@@ -9103,6 +9107,37 @@ export const DOC_STATUS = {
 function fmtEUR(n) { return (Number(n) || 0).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
 function fmtDateShort(s) { return s ? new Date(s + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'; }
 
+// Phones: one compact row instead of section pills + filter pills (which took almost half the screen):
+// a section menu ("Rechnungen ▾"), the search field and a small filter button with a dot when active.
+function PhoneSectionBar({ items, active, onSelect, search, onSearch, placeholder = 'Suchen…', filters, filter, onFilter }) {
+  const cur = items.find((i) => i.id === active) || items[0];
+  const pick = (e, list, current, onPick) => {
+    const b = e.currentTarget.getBoundingClientRect();
+    openContextMenu(b.left, b.bottom + 6, list.map((x) => ({ label: x.label + (x.count != null ? ' (' + x.count + ')' : ''), icon: x.id === current ? Ic.check(15) : (x.icon || <span style={{ width: 15 }}/>), onClick: () => onPick(x.id) })));
+  };
+  const filtered = filters && filter !== filters[0].id;
+  return (
+    <div className="nyza-phonebar">
+      {items.length > 1 && (
+        <button type="button" className="nyza-phonebar-sec" aria-haspopup="menu" aria-label={'Bereich: ' + cur.label} onClick={(e) => pick(e, items, active, onSelect)}>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cur.label}</span>{Ic.chevronD(14)}
+        </button>
+      )}
+      {onSearch && (
+        <label className="nyza-phonebar-search">
+          <span style={{ display: 'inline-flex', color: 'var(--fg-3)' }}>{Ic.search(15)}</span>
+          <input value={search || ''} onChange={(e) => onSearch(e.target.value)} placeholder={placeholder} aria-label={placeholder}/>
+        </label>
+      )}
+      {filters && (
+        <button type="button" className={'nyza-phonebar-filter' + (filtered ? ' is-on' : '')} aria-haspopup="menu" aria-label={'Filter: ' + (filters.find((f) => f.id === filter) || filters[0]).label} onClick={(e) => pick(e, filters, filter, onFilter)}>
+          {Ic.filter(17)}{filtered && <span className="nyza-phonebar-dot"/>}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function BuchhaltungApp({ onBack, onOpenSettings }) {
   const isMobile = useIsMobile();
   const [tab, setTab] = useState('invoice');
@@ -9226,7 +9261,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
       </AppSideNav>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Buchhaltung']}
-        {...((tab === 'invoice' || tab === 'offer') && docs && docs.length ? { search: docQ, onSearch: setDocQ } : {})}
+        {...(!isMobile && (tab === 'invoice' || tab === 'offer') && docs && docs.length ? { search: docQ, onSearch: setDocQ } : {})}
         right={<div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         {companies.length > 1 && (
           <select value={activeCompany} onChange={(e) => switchCompany(e.target.value)} title="Firma" style={{ height: 32, padding: '0 10px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 12.5, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer', maxWidth: 180 }}>
@@ -9236,7 +9271,10 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
         {newBtn}
       </div>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <div className="no-scrollbar nyza-app-tabs" style={{ overflowX: 'auto', marginBottom: 22, maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
+        <PhoneSectionBar items={tabs.map((t) => ({ id: t.id, label: t.label }))} active={tab} onSelect={(id) => { setTab(id); setDocStatus('all'); }}
+          {...((tab === 'invoice' || tab === 'offer') ? { search: docQ, onSearch: setDocQ, placeholder: 'Kunde, Nummer, Betrag…' } : {})}
+          {...(tab === 'invoice' && docs ? { filters: STATUS_FILTERS.map(([k, l]) => ({ id: k, label: l, count: statusCount(k) })), filter: docStatus, onFilter: setDocStatus } : {})}/>
+        <div className="no-scrollbar nyza-app-tabs nyza-hide-phone" style={{ overflowX: 'auto', marginBottom: 22, maxWidth: '100%', WebkitOverflowScrolling: 'touch' }}>
           <div style={{ display: 'inline-flex', gap: 4, padding: 4, width: 'max-content', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
             {tabs.map((t) => {
               const on = tab === t.id;
@@ -9395,7 +9433,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                 {kpi('Entwürfe', String(drafts.length), drafts.length ? fmtEUR(drafts.reduce((a, d) => a + (Number(d.gross) || 0), 0)) + ' noch nicht fertig' : 'alles fertiggestellt', '#a78bfa')}
               </div>
             )}
-            <div className="nyza-app-tabs" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+            <div className="nyza-app-tabs nyza-hide-phone" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
               {tab === 'invoice' && (
                 <div className="nyza-app-tabs" style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', overflowX: 'auto' }}>
                   {[['all', 'Alle'], ['open', 'Offen'], ['overdue', 'Überfällig'], ['paid', 'Bezahlt']].map(([k, l]) => (
@@ -11630,8 +11668,9 @@ function SignaturesApp({ onBack }) {
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Signaturen']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setCreating(true)}>Neue Signatur</Btn>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
+        {items && items.length > 0 && <PhoneSectionBar items={sigNav} active={st} onSelect={setSt}/>}
         {items && items.length > 0 && (
-          <div className="nyza-app-tabs no-scrollbar" style={{ overflowX: 'auto', marginBottom: 16 }}>
+          <div className="nyza-app-tabs nyza-hide-phone no-scrollbar" style={{ overflowX: 'auto', marginBottom: 16 }}>
             <div style={{ display: 'inline-flex', gap: 4, padding: 4, width: 'max-content', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
               {sigNav.map((t) => <button key={t.id} type="button" onClick={() => setSt(t.id)} aria-pressed={st === t.id} style={{ height: 32, padding: '0 14px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 540, whiteSpace: 'nowrap', background: st === t.id ? 'var(--accent-grad)' : 'transparent', color: st === t.id ? '#fff' : 'var(--fg-2)' }}>{t.label} <span style={{ opacity: 0.7 }}>{t.count}</span></button>)}
             </div>
