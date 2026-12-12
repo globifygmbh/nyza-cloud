@@ -9713,6 +9713,10 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
   const [products, setProducts] = useState([]);
   const [contacts, setContacts] = useState([]);
   const [exps, setExps] = useState(null);
+  const [batch, setBatch] = useState(null); // File[] of the receipt batch
+  const batchInput = useRef(null);
+  const startBatch = (fs) => { const ok = [...fs].filter(isReceiptFile); if (ok.length) setBatch(ok); else toast('Nur PDFs und Bilder', 'error'); };
+  const [batchOver, batchDrop] = useFileDrop(startBatch);
   const [rep, setRep] = useState(null);
   const [repYear, setRepYear] = useState(() => new Date().getFullYear());
   const [repPeriod, setRepPeriod] = useState('year');
@@ -9815,7 +9819,7 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
   }));
   const newBtn = tab === 'products' ? <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setProdEditing({})}>Produkt</Btn>
     : tab === 'subscriptions' ? <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setSubEditing({ interval_unit: 'monthly', tax_rate: 20, active: 1 })}>Neues Abo</Btn>
-    : tab === 'expenses' ? <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setExpEditing({ category: 'Sonstiges', tax_rate: 20, deductible: 1 })}>Neue Ausgabe</Btn>
+    : tab === 'expenses' ? <div style={{ display: 'flex', gap: 8 }}><Btn variant="glass" size="sm" icon={Ic.layers(14)} onClick={() => batchInput.current && batchInput.current.click()}>Belege-Stapel</Btn><Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setExpEditing({ category: 'Sonstiges', tax_rate: 20, deductible: 1 })}>Neue Ausgabe</Btn></div>
     : tab === 'reports' ? <div style={{ display: 'flex', gap: 8 }}><Btn variant="glass" size="sm" icon={Ic.fileGen(14)} onClick={() => setImportOpen(true)}>CSV-Import</Btn><Btn variant="glass" size="sm" icon={Ic.archive(14)} onClick={() => setLegacyImportOpen(true)}>Altdaten-Import</Btn><Btn variant="glass" size="sm" icon={Ic.download(14)} onClick={() => { window.location.href = API.datevUrl(repYear, periodOpts(repPeriod)); }}>DATEV-CSV</Btn></div>
     : <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ type: tab })}>{tab === 'offer' ? 'Neues Angebot' : 'Neue Rechnung'}</Btn>;
 
@@ -9871,8 +9875,9 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
           <AuswertungView data={rep} year={repYear} onYear={(dy) => setRepYear((y) => y + dy)} period={repPeriod} onPeriod={setRepPeriod}/>
         ) : tab === 'ledger' ? (
           <DoppikView/>
-        ) : tab === 'expenses' ? (
-          exps === null ? (
+        ) : tab === 'expenses' ? (<div {...batchDrop} style={{ position: 'relative', minHeight: 200 }}>
+          <DropOverlay show={batchOver} target="Belege-Stapel"/>
+          {exps === null ? (
             <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
           ) : exps.length === 0 ? (
             <EmptyHint icon={Ic.archive(40)} title="Keine Ausgaben" desc="Erfasse Kosten mit USt/Vorsteuer und hänge optional einen Beleg an."
@@ -9904,8 +9909,8 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
                 </div>
               ))}
             </div>
-          )
-        ) : tab === 'subscriptions' ? (
+          )}
+        </div>) : tab === 'subscriptions' ? (
           subs === null ? (
             <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
           ) : subs.length === 0 ? (
@@ -10102,6 +10107,8 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
       {prodEditing && <ProductModal product={prodEditing} onSave={saveProduct} onClose={() => setProdEditing(null)}/>}
       {subEditing && <SubscriptionModal sub={subEditing} contacts={contacts} onSave={saveSub} onClose={() => setSubEditing(null)}/>}
       {expEditing && <ExpenseModal exp={expEditing} contacts={contacts} onSave={saveExp} onClose={() => setExpEditing(null)} onChanged={load}/>}
+      <input ref={batchInput} type="file" multiple accept="application/pdf,image/*" style={{ display: 'none' }} onChange={(e) => { if (e.target.files?.length) startBatch(e.target.files); e.target.value = ''; }}/>
+      {batch && <ReceiptBatch files={batch} existing={exps || []} onClose={() => setBatch(null)} onSaved={load}/>}
       {importOpen && <ImportModal onClose={() => setImportOpen(false)} onDone={() => { setImportOpen(false); load(); }}/>}
       {legacyImportOpen && <LegacyImportModal onClose={() => setLegacyImportOpen(false)} onDone={() => load()}/>}
       {tagTarget && (() => {
@@ -11280,6 +11287,134 @@ function DmsFilePicker({ onPick, onClose }) {
                 <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{humanSize(f.size || 0)}</span>
               </button>
             ))}
+        </div>
+      </Glass>
+    </div>
+  );
+}
+
+/** Many receipts at once: text recognition fills each one (no AI), flip with ← →, save one by one or all together. */
+const isReceiptFile = (f) => /^image\//.test(f.type) || f.type === 'application/pdf' || /\.(pdf|jpe?g|png|heic|webp)$/i.test(f.name);
+function ReceiptBatch({ files, existing = [], onClose, onSaved }) {
+  const [items, setItems] = useState(() => files.map((f, i) => ({
+    key: i + ':' + f.name, file: f, url: URL.createObjectURL(f), state: 'ocr', touched: false,
+    exp_date: todayKeyLocal(), vendor: '', gross: '', tax_rate: 20, category: 'Sonstiges', description: '', paid: true, deductible: true,
+  })));
+  const [idx, setIdx] = useState(0);
+  const itemsRef = useRef(items); itemsRef.current = items;
+  const patch = (i, p) => setItems((prev) => prev.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  useEffect(() => () => itemsRef.current.forEach((x) => URL.revokeObjectURL(x.url)), []);
+  // One after the other: the server runs tesseract, parallel requests would only queue there.
+  useEffect(() => {
+    let stop = false;
+    (async () => {
+      for (let i = 0; i < files.length && !stop; i++) {
+        let found = {}, err = null;
+        try {
+          const s = (await API.ocrReceipt(files[i])).suggestion || {};
+          if (s.date) found.exp_date = s.date;
+          if (s.gross != null) found.gross = Number(s.gross).toFixed(2).replace('.', ',');
+          if (s.tax_rate != null) found.tax_rate = s.tax_rate;
+          if (s.vendor) found.vendor = s.vendor;
+        } catch (e) { err = e.message; }
+        if (stop) return;
+        // Never overwrite what was typed while the recognition was still running.
+        setItems((prev) => prev.map((x, j) => (j !== i ? x : { ...x, ...(x.touched ? {} : found), state: x.state === 'ocr' ? 'ready' : x.state, ocrError: err })));
+      }
+    })();
+    return () => { stop = true; };
+  }, []);
+  const it = items[idx];
+  const edit = (p) => patch(idx, { ...p, touched: true });
+  const g = Number(String(it.gross).replace(',', '.')) || 0, r = Number(it.tax_rate) || 0;
+  const net = r > 0 ? Math.round((g / (1 + r / 100)) * 100) / 100 : g;
+  const dupe = g > 0 && existing.find((x) => Math.abs((Number(x.gross) || 0) - g) < 0.005 && (x.exp_date || '').slice(0, 10) === it.exp_date);
+  const left = items.filter((x) => x.state !== 'saved').length;
+  const nextOpen = (from) => { for (let k = 1; k <= items.length; k++) { const j = (from + k) % items.length; if (itemsRef.current[j].state !== 'saved') return j; } return from; };
+  const saveOne = async (i) => {
+    const x = itemsRef.current[i];
+    if (x.state === 'saved' || x.state === 'saving') return true;
+    const gross = Number(String(x.gross).replace(',', '.')) || 0;
+    patch(i, { state: 'saving' });
+    try {
+      const res = await API.newExpense({ exp_date: x.exp_date || null, vendor: x.vendor.trim() || null, category: x.category, description: x.description.trim() || null, gross, tax_rate: Number(x.tax_rate) || 0, deductible: x.deductible ? 1 : 0, paid_at: x.paid ? (x.exp_date || todayKeyLocal()) : '' });
+      if (res && res.expense) await API.uploadExpenseReceipt(res.expense.id, x.file);
+      patch(i, { state: 'saved' });
+      return true;
+    } catch (e) { patch(i, { state: 'ready' }); toast(e.message, 'error'); return false; }
+  };
+  const allDone = () => itemsRef.current.every((x) => x.state === 'saved');
+  const saveAndNext = async () => {
+    if (!await saveOne(idx)) return;
+    onSaved();
+    if (allDone()) { toast(items.length === 1 ? 'Beleg gespeichert' : 'Alle ' + items.length + ' Belege gespeichert', 'success'); onClose(); } else setIdx(nextOpen(idx));
+  };
+  const saveAll = async () => {
+    let ok = 0;
+    for (let i = 0; i < itemsRef.current.length; i++) if (itemsRef.current[i].state !== 'saved' && await saveOne(i)) ok++;
+    onSaved();
+    if (ok) toast(ok + (ok === 1 ? ' Beleg' : ' Belege') + ' gespeichert', 'success');
+    if (allDone()) onClose();
+  };
+  useEffect(() => {
+    const k = (e) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveAndNext(); return; }
+      if (e.target.closest && e.target.closest('input, textarea, select')) return;
+      if (e.key === 'ArrowRight') setIdx((i) => Math.min(items.length - 1, i + 1));
+      if (e.key === 'ArrowLeft') setIdx((i) => Math.max(0, i - 1));
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+  const fld = { height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' };
+  const lbl = (t, el) => <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>{t}</span>{el}</label>;
+  const dot = { ocr: 'var(--fg-4)', ready: 'var(--accent)', saving: 'var(--accent)', saved: '#22c55e' };
+  const isPdf = it.file.type === 'application/pdf' || /\.pdf$/i.test(it.file.name);
+  return (
+    <div className="nyza-modal-backdrop" onClick={onClose}>
+      <Glass role="dialog" aria-modal="true" aria-label="Belege-Stapel" className="nyza-batch" onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--border)' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 650 }}>Belege-Stapel</div>
+            <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>Beleg {idx + 1} von {items.length} · {left ? left + ' offen' : 'alle gespeichert'}</div>
+          </div>
+          <IconBtn size={34} title="Vorheriger Beleg (←)" disabled={idx === 0} onClick={() => setIdx(idx - 1)} style={{ borderRadius: 999, border: '1px solid var(--border)' }}>{Ic.chevronL(16)}</IconBtn>
+          <IconBtn size={34} title="Nächster Beleg (→)" disabled={idx === items.length - 1} onClick={() => setIdx(idx + 1)} style={{ borderRadius: 999, border: '1px solid var(--border)' }}>{Ic.chevronR(16)}</IconBtn>
+          <IconBtn size={34} title="Schließen" onClick={onClose} style={{ borderRadius: 999, border: '1px solid var(--border)' }}>{Ic.close(16)}</IconBtn>
+        </div>
+        <div className="nyza-batch-body">
+          <div className="nyza-batch-preview">
+            {isPdf ? <iframe title={it.file.name} src={it.url} style={{ width: '100%', height: '100%', border: 0, background: '#fff' }}/>
+              : <img src={it.url} alt={it.file.name} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}/>}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, overflowY: 'auto', minHeight: 0 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={it.file.name}>{it.file.name}</div>
+            {it.state === 'ocr' && <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--fg-2)' }}>{Ic.loader(14)} Texterkennung läuft …</div>}
+            {it.ocrError && <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>Nichts erkannt ({it.ocrError}). Bitte selbst ausfüllen.</div>}
+            {it.state === 'saved' && <div style={{ fontSize: 13, color: '#22c55e', fontWeight: 600 }}>Gespeichert</div>}
+            {lbl('Lieferant', <input value={it.vendor} onChange={(e) => edit({ vendor: e.target.value })} style={fld} disabled={it.state === 'saved'}/>)}
+            <div style={{ display: 'flex', gap: 10 }}>
+              {lbl('Datum', <input type="date" value={it.exp_date} onChange={(e) => edit({ exp_date: e.target.value })} style={fld} disabled={it.state === 'saved'}/>)}
+              {lbl('Brutto €', <input inputMode="decimal" value={it.gross} onChange={(e) => edit({ gross: e.target.value })} style={fld} disabled={it.state === 'saved'}/>)}
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              {lbl('USt %', <select value={it.tax_rate} onChange={(e) => edit({ tax_rate: Number(e.target.value) })} style={{ ...fld, cursor: 'pointer' }} disabled={it.state === 'saved'}>{[20, 13, 10, 19, 7, 0].map((v) => <option key={v} value={v}>{v}</option>)}</select>)}
+              {lbl('Kategorie', <select value={it.category} onChange={(e) => edit({ category: e.target.value })} style={{ ...fld, cursor: 'pointer' }} disabled={it.state === 'saved'}>{EXP_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>)}
+            </div>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>Netto {fmtEUR(net)} · USt {fmtEUR(g - net)}</div>
+            {lbl('Notiz', <input value={it.description} onChange={(e) => edit({ description: e.target.value })} style={fld} disabled={it.state === 'saved'}/>)}
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}><input type="checkbox" className="nyza-check" checked={it.paid} onChange={(e) => edit({ paid: e.target.checked })} disabled={it.state === 'saved'}/>Schon bezahlt</label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}><input type="checkbox" className="nyza-check" checked={it.deductible} onChange={(e) => edit({ deductible: e.target.checked })} disabled={it.state === 'saved'}/>Vorsteuer abziehbar</label>
+            {dupe && it.state !== 'saved' && <div style={{ fontSize: 12.5, color: '#eab308' }}>Achtung: Es gibt schon eine Ausgabe über {fmtEUR(g)} am selben Tag{dupe.vendor ? ' (' + dupe.vendor + ')' : ''}.</div>}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 4 }}>
+              {items.map((x, j) => <button key={x.key} type="button" title={x.file.name} onClick={() => setIdx(j)} style={{ width: 26, height: 26, borderRadius: 7, border: '1.5px solid ' + (j === idx ? 'var(--fg)' : 'var(--border)'), background: 'var(--surface-hi)', color: dot[x.state], fontSize: 11, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{x.state === 'saved' ? '✓' : j + 1}</button>)}
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '12px 16px', borderTop: '1px solid var(--border)', flexWrap: 'wrap' }}>
+          {left > 1 && <Btn variant="glass" onClick={saveAll}>Alle speichern ({left})</Btn>}
+          <Btn variant="primary" icon={Ic.check(14)} disabled={it.state === 'saved' || it.state === 'saving'} onClick={saveAndNext}>{left > 1 ? 'Speichern & weiter' : 'Speichern'}</Btn>
         </div>
       </Glass>
     </div>

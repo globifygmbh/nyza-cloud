@@ -158,7 +158,7 @@ final class Ocr
     private static function findVendor(string $text): ?string
     {
         foreach (preg_split('/\r?\n/', $text) ?: [] as $ln) {
-            $ln = trim($ln);
+            $ln = trim((string)preg_split('/\s+[·|•]\s+|\s{3,}/u', trim($ln))[0]); // sender lines like "Firma · Straße 1 · Ort": keep the name
             if (mb_strlen($ln) < 3 || mb_strlen($ln) > 60) continue;
             if (!preg_match('/\p{L}{3,}/u', $ln)) continue;            // needs letters
             if (preg_match('/^\d/', $ln)) continue;                    // skip number/date lines

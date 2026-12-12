@@ -191,6 +191,14 @@ input, textarea {
   background: var(--surface-hi); border: 1px solid var(--border); color: var(--fg); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
 }
 .nyza-pop-group { border-radius: var(--r-md); background: var(--surface-hi); border: 1px solid var(--border); padding: 4px; display: flex; flex-direction: column; }
+.nyza-batch { width: 100%; max-width: 1100px; height: min(90vh, 860px); border-radius: var(--r-xl); padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.nyza-batch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+.nyza-batch-preview { min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--surface); border-right: 1px solid var(--border); overflow: hidden; }
+@media (max-width: 760px) {
+  .nyza-batch { height: 100dvh; max-height: none; border-radius: 0; }
+  .nyza-batch-body { grid-template-columns: 1fr; grid-template-rows: 38vh minmax(0, 1fr); }
+  .nyza-batch-preview { border-right: 0; border-bottom: 1px solid var(--border); }
+}
 .nyza-bell-badge {
   position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
   background: #ef4444; color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center;
