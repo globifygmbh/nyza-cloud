@@ -112,7 +112,20 @@ function Chips({ options, value, onChange, render }) {
  * Shows the first 'result' media (falls back to 'idea'), in a 4:5 feed frame or
  * a 9:16 story frame depending on the item's formats.
  */
+// Where the app's own UI covers a 9:16 video (percent of the frame): keep text and faces out of these bands.
+// shortcut: rounded from the platforms' published guides, re-check when an app redesigns its player.
+const SAFE_ZONES = {
+  instagram: { label: 'Instagram', top: 14, bottom: 35, left: 6, right: 12 },
+  tiktok:    { label: 'TikTok',    top: 8,  bottom: 25, left: 6, right: 13 },
+  youtube:   { label: 'Shorts',    top: 8,  bottom: 25, left: 6, right: 14 },
+  facebook:  { label: 'Facebook',  top: 14, bottom: 35, left: 6, right: 12 },
+};
+
 export function ContentPreview({ item, clientName, mediaUrl, style = {} }) {
+  const platforms = (item.platforms || []).filter((p) => SAFE_ZONES[p]);
+  const [platform, setPlatform] = useState(platforms[0] || 'instagram');
+  const [safe, setSafe] = useState(false);
+  const zone = SAFE_ZONES[platforms.includes(platform) ? platform : (platforms[0] || 'instagram')];
   const media = (item.media || []);
   const main = media.find((m) => m.kind === 'result' && (m.is_image || m.is_video)) || media.find((m) => m.is_image || m.is_video);
   const formats = item.formats || [];
@@ -124,6 +137,14 @@ export function ContentPreview({ item, clientName, mediaUrl, style = {} }) {
 
   return (
     <div style={{ width: '100%', maxWidth: 300, margin: '0 auto', ...style }}>
+      {(platforms.length > 1 || tall) && (
+        <div style={{ display: 'flex', gap: 6, justifyContent: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
+          {platforms.length > 1 && platforms.map((p) => (
+            <button key={p} type="button" onClick={() => setPlatform(p)} aria-pressed={zone === SAFE_ZONES[p]} style={{ height: 26, padding: '0 10px', borderRadius: 999, border: '1px solid var(--border)', background: zone === SAFE_ZONES[p] ? 'var(--accent-grad)' : 'var(--surface-hi)', color: zone === SAFE_ZONES[p] ? '#fff' : 'var(--fg-2)', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>{SAFE_ZONES[p].label}</button>
+          ))}
+          {tall && <button type="button" onClick={() => setSafe((v) => !v)} aria-pressed={safe} title="Zeigt, was die App-Oberfläche verdeckt" style={{ height: 26, padding: '0 10px', borderRadius: 999, border: '1px solid ' + (safe ? '#ef4444' : 'var(--border)'), background: safe ? 'color-mix(in oklab, #ef4444 18%, transparent)' : 'var(--surface-hi)', color: safe ? '#ef4444' : 'var(--fg-2)', fontSize: 11.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>Safe Zones</button>}
+        </div>
+      )}
       <div style={{ borderRadius: 28, background: '#000', padding: 8, boxShadow: '0 20px 50px -20px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.08)' }}>
         <div style={{ borderRadius: 22, overflow: 'hidden', background: '#0b0b0f', color: '#fff', fontFamily: 'inherit', position: 'relative', aspectRatio: tall ? '9 / 17.5' : '9 / 16.5', display: 'flex', flexDirection: 'column' }}>
           {!tall && (
@@ -140,6 +161,16 @@ export function ContentPreview({ item, clientName, mediaUrl, style = {} }) {
                 : <img src={mediaUrl(main.id)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
             ) : (
               <div style={{ color: 'rgba(255,255,255,0.35)', fontSize: 11.5, textAlign: 'center', padding: 20 }}>{Ic.images(26)}<div style={{ marginTop: 8 }}>Noch kein Bild/Video</div></div>
+            )}
+            {tall && safe && (
+              <div aria-hidden style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}>
+                {[{ top: 0, left: 0, right: 0, height: zone.top + '%' }, { bottom: 0, left: 0, right: 0, height: zone.bottom + '%' },
+                  { top: zone.top + '%', bottom: zone.bottom + '%', left: 0, width: zone.left + '%' }, { top: zone.top + '%', bottom: zone.bottom + '%', right: 0, width: zone.right + '%' }]
+                  .map((r, k) => <div key={k} style={{ position: 'absolute', ...r, background: 'rgba(239,68,68,0.32)' }}/>)}
+                <div style={{ position: 'absolute', top: zone.top + '%', bottom: zone.bottom + '%', left: zone.left + '%', right: zone.right + '%', border: '1.5px dashed rgba(255,255,255,0.9)', borderRadius: 4, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+                  <span style={{ fontSize: 9.5, fontWeight: 700, background: 'rgba(0,0,0,0.6)', padding: '2px 6px', borderRadius: 4, marginBottom: 4 }}>sicherer Bereich · {zone.label}</span>
+                </div>
+              </div>
             )}
             {tall && (<>
               <div style={{ position: 'absolute', top: 8, left: 8, right: 8, display: 'flex', gap: 3 }}>{[0, 1, 2].map((i) => <div key={i} style={{ flex: 1, height: 2.5, borderRadius: 2, background: i === 0 ? '#fff' : 'rgba(255,255,255,0.35)' }}/>)}</div>
@@ -170,6 +201,39 @@ export function ContentPreview({ item, clientName, mediaUrl, style = {} }) {
         </div>
       </div>
       <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--fg-4)', marginTop: 8 }}>Vorschau — Orientierung, nicht pixelgenau</div>
+    </div>
+  );
+}
+
+// ───────────────────────── Instagram grid ───────────────────────────────────
+
+/** The month's feed posts as the profile grid shows them: three columns, newest top left, 3:4 tiles. */
+export function FeedGrid({ items, mediaUrl, onItem }) {
+  const posts = items.filter((it) => (it.formats || []).some((f) => f === 'post' || f === 'reel'))
+    .slice().sort((a, b) => (b.plan_date + (b.plan_time || '')).localeCompare(a.plan_date + (a.plan_time || '')));
+  if (!posts.length) return <div style={{ padding: 30, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13 }}>Keine Beiträge oder Reels in diesem Monat.</div>;
+  return (
+    <div style={{ maxWidth: 420, margin: '0 auto' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 2, borderRadius: 10, overflow: 'hidden' }}>
+        {posts.map((it) => {
+          const media = it.media || [];
+          const all = media.filter((m) => m.kind === 'result');
+          const latest = Math.max(1, ...all.map((m) => m.version || 1));
+          const main = all.find((m) => (m.version || 1) === latest && (m.is_image || m.is_video)) || media.find((m) => m.is_image || m.is_video);
+          const rv = CP_REVIEW[it.review_status] || CP_REVIEW.pending;
+          return (
+            <button key={it.id} type="button" onClick={() => onItem && onItem(it)} title={it.title + ' · ' + new Date(it.plan_date + 'T00:00:00').toLocaleDateString('de-DE')}
+              style={{ position: 'relative', aspectRatio: '3 / 4', border: 'none', padding: 0, background: '#1a1a22', cursor: 'pointer', overflow: 'hidden', color: 'rgba(255,255,255,0.6)', fontFamily: 'inherit' }}>
+              {main ? (main.is_video ? <video src={mediaUrl(main.id)} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}/>
+                : <img src={mediaUrl(main.id)} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}/>)
+                : <span style={{ fontSize: 10.5, padding: 6, display: 'block' }}>{it.title}</span>}
+              {(it.formats || []).includes('reel') && <span style={{ position: 'absolute', top: 5, right: 5, color: '#fff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.7))' }}>{Ic.fileVid(12)}</span>}
+              <span title={rv.label} style={{ position: 'absolute', left: 5, bottom: 5, width: 9, height: 9, borderRadius: '50%', background: rv.color, boxShadow: '0 0 0 1.5px rgba(0,0,0,0.5)' }}/>
+            </button>
+          );
+        })}
+      </div>
+      <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--fg-4)', marginTop: 8 }}>So wirkt der Monat im Profil-Raster (neueste oben links)</div>
     </div>
   );
 }
@@ -747,12 +811,15 @@ export function ContentPlanApp({ onBack, switcher }) {
                 <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
                   <IconBtn active={view === 'calendar'} onClick={() => setView('calendar')} size={28} title="Kalender" aria-pressed={view === 'calendar'} style={{ borderRadius: 999 }}>{Ic.grid(14)}</IconBtn>
                   <IconBtn active={view === 'list'} onClick={() => setView('list')} size={28} title="Liste" aria-pressed={view === 'list'} style={{ borderRadius: 999 }}>{Ic.list(14)}</IconBtn>
+                  <IconBtn active={view === 'feed'} onClick={() => setView('feed')} size={28} title="Instagram-Raster" aria-pressed={view === 'feed'} style={{ borderRadius: 999 }}>{Ic.images(14)}</IconBtn>
                 </div>
                 )}
                 <Btn variant="glass" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ date: (year === now.getFullYear() && month === now.getMonth() + 1) ? todayStr() : ymd(year, month, 1) })}>Eintrag</Btn>
               </div>
 
-              {items === null ? <div style={{ color: 'var(--fg-3)', padding: 30, textAlign: 'center' }}>{Ic.loader(22)}</div> : (
+              {items === null ? <div style={{ color: 'var(--fg-3)', padding: 30, textAlign: 'center' }}>{Ic.loader(22)}</div> : view === 'feed' && !mobile ? (
+                <FeedGrid items={items} mediaUrl={(id) => API.cpMediaUrl(id)} onItem={(it) => setEditing({ item: it })}/>
+              ) : (
                 <MonthGrid year={year} month={month} items={items} mobile={mobile || view === 'list'} highlightGaps
                   onDay={(date) => setEditing({ date })}
                   onItem={(it) => setEditing({ item: it })}
@@ -894,6 +961,7 @@ export function PublicContentPlanPage({ token }) {
   const [pwInput, setPwInput] = useState('');
   const [open, setOpen] = useState(null);
   const [filter, setFilter] = useState('all');
+  const [view, setView] = useState('calendar'); // calendar | feed (the Instagram grid)
 
   const load = (p) => {
     setState({ status: 'loading' });
@@ -967,11 +1035,17 @@ export function PublicContentPlanPage({ token }) {
         {[['all', 'Alle', 'var(--fg-2)', stats.total], ['pending', 'Offen', CP_REVIEW.pending.color, stats.pending], ['approved', 'Freigegeben', CP_REVIEW.approved.color, stats.approved], ['revision', 'Überarbeiten', CP_REVIEW.revision.color, stats.revision], ['rejected', 'Abgelehnt', CP_REVIEW.rejected.color, stats.rejected]].map(([k, label, col, n]) => (
           <button key={k} onClick={() => setFilter(k)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 999, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', color: filter === k ? '#fff' : col, background: filter === k ? col : 'color-mix(in oklab, ' + col + ' 12%, transparent)', border: '1.5px solid ' + col }}>{label}<span style={{ opacity: 0.75, fontWeight: 500 }}>{n}</span></button>
         ))}
+        <span style={{ flex: 1 }}/>
+        <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+          <IconBtn active={view === 'calendar'} onClick={() => setView('calendar')} size={28} title="Kalender" aria-pressed={view === 'calendar'} style={{ borderRadius: 999 }}>{Ic.calendar(14)}</IconBtn>
+          <IconBtn active={view === 'feed'} onClick={() => setView('feed')} size={28} title="Instagram-Raster" aria-pressed={view === 'feed'} style={{ borderRadius: 999 }}>{Ic.images(14)}</IconBtn>
+        </div>
       </div>
 
       {items.length === 0 ? (
         <Glass style={{ padding: 30, borderRadius: 'var(--r-xl)', textAlign: 'center', color: 'var(--fg-3)' }}>{Ic.calendar(28)}<div style={{ marginTop: 8 }}>Für diesen Monat ist noch nichts eingeplant.</div></Glass>
       ) : (
+        view === 'feed' ? <FeedGrid items={shown} mediaUrl={(id) => API.cpPublicMediaUrl(token, id, pw)} onItem={(it) => setOpen(it)}/> :
         <MonthGrid year={data.year} month={data.month} items={shown} mobile={mobile}
           onItem={(it) => setOpen(it)}
           renderChip={(it) => <ItemChip item={it} mediaUrl={(id) => API.cpPublicMediaUrl(token, id, pw)}/>}/>
