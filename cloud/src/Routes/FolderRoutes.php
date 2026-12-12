@@ -23,6 +23,7 @@ final class FolderRoutes
             $g->post('',          [self::class, 'create']);
             $g->get('/{id}',      [self::class, 'show']);
             $g->patch('/{id}',    [self::class, 'rename']);
+            $g->post('/{id}/copy', [self::class, 'copy']);
             $g->post('/{id}/pin', [self::class, 'pin']);
             $g->post('/{id}/lock',   [self::class, 'lock']);
             $g->post('/{id}/unlock', [self::class, 'unlock']);
@@ -30,6 +31,57 @@ final class FolderRoutes
             $g->post('/{id}/restore', [self::class, 'restore']);
             $g->delete('/{id}',   [self::class, 'delete']);
         })->add(new AuthMiddleware());
+    }
+
+    /**
+     * Copy a folder with everything below it into parent_id (null = top level).
+     * Same parent = duplicate ("Name (Kopie)"). Not into itself, not from or into encrypted folders.
+     */
+    public static function copy(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $pdo = Database::pdo();
+        $id = (int)$args['id'];
+        $b = (array)$req->getParsedBody();
+        $parent = array_key_exists('parent_id', $b) && $b['parent_id'] !== null ? (int)$b['parent_id'] : null;
+        $all = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND deleted_at IS NULL');
+        $all->execute([$uid]);
+        $byId = []; $kids = [];
+        foreach ($all->fetchAll() as $f) { $byId[(int)$f['id']] = $f; $kids[(int)($f['parent_id'] ?? 0)][] = (int)$f['id']; }
+        if (!isset($byId[$id])) return Json::err($res, 'Ordner nicht gefunden', 404);
+        if ($parent !== null && !isset($byId[$parent])) return Json::err($res, 'Zielordner nicht gefunden', 404);
+        $tree = [$id];
+        for ($i = 0; $i < count($tree); $i++) foreach ($kids[$tree[$i]] ?? [] as $k) $tree[] = $k;
+        if ($parent !== null && in_array($parent, $tree, true)) return Json::err($res, 'Ein Ordner kann nicht in sich selbst kopiert werden', 422);
+        foreach ($tree as $t) if (!empty($byId[$t]['encrypted'])) return Json::err($res, 'Verschlüsselte Ordner lassen sich nicht kopieren', 422, 'encrypted');
+        if ($parent !== null && !empty($byId[$parent]['encrypted'])) return Json::err($res, 'In verschlüsselte Ordner kann nicht kopiert werden', 422, 'encrypted');
+        $place = implode(',', array_fill(0, count($tree), '?'));
+        $fs = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND folder_id IN ($place) AND deleted_at IS NULL");
+        $fs->execute(array_merge([$uid], $tree));
+        $files = [];
+        foreach ($fs->fetchAll() as $f) $files[(int)$f['folder_id']][] = $f;
+        $total = array_sum(array_map(fn($l) => array_sum(array_map(fn($f) => (int)$f['size'], $l)), $files));
+        $u = $pdo->prepare('SELECT storage_quota, storage_used FROM users WHERE id = ?'); $u->execute([$uid]); $q = $u->fetch();
+        if ($q && (int)$q['storage_used'] + $total > (int)$q['storage_quota']) return Json::err($res, 'Nicht genug Speicherplatz', 413, 'quota_exceeded');
+
+        // Top folder name: free among the target's subfolders ("Name (Kopie)", "Name (Kopie 2)" …).
+        $taken = array_map(fn($k) => mb_strtolower((string)$byId[$k]['name']), $kids[$parent ?? 0] ?? []);
+        $name = (string)$byId[$id]['name'];
+        if (in_array(mb_strtolower($name), $taken, true)) {
+            for ($n = 1; ; $n++) { $cand = $name . ($n === 1 ? ' (Kopie)' : " (Kopie $n)"); if (!in_array(mb_strtolower($cand), $taken, true)) { $name = $cand; break; } }
+        }
+        // lock_hash travels along, so a PIN-locked folder doesn't come out unlocked as a copy
+        $ins = $pdo->prepare('INSERT INTO folders (user_id, parent_id, name, kind, tone, auto_rename, lock_hash) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $copyTree = function (int $from, ?int $to, string $as) use (&$copyTree, $byId, $kids, $files, $ins, $pdo, $uid): int {
+            $src = $byId[$from];
+            $ins->execute([$uid, $to, $as, $src['kind'] ?? 'normal', $src['tone'] ?? 'violet', (int)($src['auto_rename'] ?? 0), $src['lock_hash'] ?? null]);
+            $newId = (int)$pdo->lastInsertId();
+            foreach ($files[$from] ?? [] as $f) FileRoutes::copyRow($uid, $f, $newId);
+            foreach ($kids[$from] ?? [] as $k) $copyTree($k, $newId, (string)$byId[$k]['name']);
+            return $newId;
+        };
+        $newId = $copyTree($id, $parent, $name);
+        return Json::ok($res, ['ok' => true, 'folder_id' => $newId, 'files' => array_sum(array_map('count', $files)), 'folders' => count($tree)], 201);
     }
 
     public static function list(Request $req, Response $res): Response

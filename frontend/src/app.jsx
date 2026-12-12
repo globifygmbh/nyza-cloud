@@ -2323,6 +2323,8 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
   const [h0, h1] = t.h;
   const cc = t.c;
   const [dropOver, setDropOver] = useState(false);
+  const clip = useClip();
+  const isCut = clip?.mode === 'cut' && clip.folders.includes(folder.id);
   const meta = ((folder.item_count || 0) === 1 ? '1 Datei' : (folder.item_count || 0) + ' Dateien') + (folder.total_size > 0 ? ' · ' + humanSize(folder.total_size) : '');
   const chip = { width: 24, height: 24, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.18)', color: '#fff', backdropFilter: 'blur(6px)', flexShrink: 0 };
   return (
@@ -2331,7 +2333,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
       onClick={selecting && onToggleSelect ? () => onToggleSelect(folder.id) : onClick}
       onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined}
       className="nyza-folder" style={{
-        position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18,
+        position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18, opacity: isCut ? 0.45 : 1,
         outline: selected ? '3px solid var(--accent)' : 'none', outlineOffset: 3,
         transition: 'transform .25s cubic-bezier(.2,.8,.2,1)',
       }}
@@ -2395,8 +2397,11 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
   const isImage = file.kind === 'image' && imgOk;
   const isNew = !!file.uploader_name;
   const starred = !!file.starred;
+  const clip = useClip();
+  const isCut = clip?.mode === 'cut' && clip.files.includes(file.id); // shown faded until it is pasted
   return (
     <div className="nyza-tile" role="button" tabIndex={0} onKeyDown={pressKey} aria-label={file.name} style={{
+      opacity: isCut ? 0.45 : 1,
       borderRadius: 'var(--r-md)', background: 'var(--surface)',
       border: '1px solid ' + (selected ? 'var(--accent)' : 'var(--border)'),
       overflow: 'hidden', cursor: 'pointer', position: 'relative',
@@ -4424,6 +4429,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   // a token bumped to force child views to reload after uploads/changes
   const [refreshTick, setRefreshTick] = useState(0);
   const refreshAll = () => { loadStats(); loadFolders(); loadAllFolders(); setRefreshTick((t) => t + 1); };
+  useEffect(() => { const fn = () => refreshAll(); window.addEventListener('nyza-refresh', fn); return () => window.removeEventListener('nyza-refresh', fn); });
 
   const onLabelFile = async (f, label) => {
     try {
@@ -4922,12 +4928,60 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
 }
 
 // Context-menu item builders — shared by the grid, list and folder cards.
+// ───── Clipboard: Rechtsklick → Kopieren/Ausschneiden, then Einfügen in a folder ─────────
+// Copy stays in the clipboard (paste as often as you like), cut is cleared after the move.
+let _clip = null; // { mode: 'copy'|'cut', files: [ids], folders: [ids] }
+const _clipSubs = new Set();
+function setClip(c) { _clip = c && (c.files.length || c.folders.length) ? c : null; _clipSubs.forEach((f) => f(_clip)); }
+function useClip() {
+  const [c, set] = useState(_clip);
+  useEffect(() => { _clipSubs.add(set); return () => _clipSubs.delete(set); }, []);
+  return c;
+}
+const clipCount = (c) => (c ? c.files.length + c.folders.length : 0);
+const clipItems = (n) => n + (n === 1 ? ' Element' : ' Elemente');
+function clipTake(mode, files, folders) {
+  setClip({ mode, files: files || [], folders: folders || [] });
+  const n = (files || []).length + (folders || []).length;
+  toast(clipItems(n) + (mode === 'cut' ? ' ausgeschnitten' : ' kopiert') + ' · Rechtsklick → Einfügen', 'success');
+}
+async function pasteClip(target) {
+  const c = _clip;
+  if (!c) return;
+  const n = clipCount(c);
+  try {
+    if (c.mode === 'cut') {
+      if (c.files.length) await API.moveFiles(c.files, target);
+      for (const id of c.folders) if (id !== target) await API.moveFolder(id, target);
+      setClip(null);
+      toast(clipItems(n) + ' verschoben', 'success');
+    } else {
+      if (c.files.length) await API.copyFiles(c.files, target);
+      for (const id of c.folders) await API.copyFolder(id, target);
+      toast(clipItems(n) + ' kopiert', 'success');
+    }
+  } catch (e) { toast(e.message, 'error'); }
+  window.dispatchEvent(new Event('nyza-refresh'));
+}
+async function duplicate(kind, item) {
+  try {
+    if (kind === 'file') await API.copyFiles([item.id], item.folder_id ?? null);
+    else await API.copyFolder(item.id, item.parent_id ?? null);
+    toast('Kopie erstellt', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+  window.dispatchEvent(new Event('nyza-refresh'));
+}
+/** "Einfügen" entry for a background or folder menu; null when the clipboard is empty. */
+const pasteItem = (target, label = 'Einfügen') => (_clip ? { label: label + ' (' + clipItems(clipCount(_clip)) + ')', icon: Ic.copy(15), onClick: () => pasteClip(target) } : null);
+
 function fileMenuItems(file, o) {
   if (o.multi) {
     return [
       { header: o.count + ' ausgewählt' },
       { label: 'Als ZIP herunterladen', icon: Ic.download(15), onClick: o.onZip },
       o.onMoveMany && { label: 'Verschieben', icon: Ic.folder(15), onClick: o.onMoveMany },
+      o.ids && { label: 'Kopieren', icon: Ic.copy(15), onClick: () => clipTake('copy', o.ids, o.folderIds) },
+      o.ids && { label: 'Ausschneiden', icon: Ic.folderUp(15), onClick: () => clipTake('cut', o.ids, o.folderIds) },
       { separator: true },
       { label: 'In den Papierkorb', icon: Ic.trash(15), danger: true, onClick: o.onDeleteMany },
     ];
@@ -4951,6 +5005,9 @@ function fileMenuItems(file, o) {
     o.onShare && { label: 'Teilen (Link)', icon: Ic.share(15), onClick: () => o.onShare(file) },
     o.onShareInternal && { label: 'Intern teilen (Mitglieder)', icon: Ic.users(15), onClick: () => o.onShareInternal(file) },
     o.onMove && { label: 'Verschieben', icon: Ic.folder(15), onClick: () => o.onMove(file) },
+    !file.encrypted && { label: 'Kopieren', icon: Ic.copy(15), onClick: () => clipTake('copy', [file.id], []) },
+    !file.encrypted && { label: 'Ausschneiden', icon: Ic.folderUp(15), onClick: () => clipTake('cut', [file.id], []) },
+    !file.encrypted && { label: 'Duplizieren', icon: Ic.copy(15), onClick: () => duplicate('file', file) },
     o.onTags && { label: 'Tags…', icon: Ic.bolt(15), onClick: () => o.onTags(file) },
     o.onVersions && { label: 'Versionsverlauf', icon: Ic.clock(15), onClick: () => o.onVersions(file) },
     { separator: true },
@@ -4963,6 +5020,10 @@ function folderMenuItems(folder, o) {
     o.onPin && { label: folder.pinned ? 'Lösen' : 'Anpinnen', icon: Ic.pin(15), onClick: () => o.onPin(folder) },
     o.onRename && { label: 'Umbenennen', icon: Ic.fileGen(15), onClick: () => o.onRename(folder) },
     o.onMove && { label: 'Verschieben', icon: Ic.folder(15), onClick: () => o.onMove(folder) },
+    !folder.encrypted && { label: 'Kopieren', icon: Ic.copy(15), onClick: () => clipTake('copy', [], [folder.id]) },
+    { label: 'Ausschneiden', icon: Ic.folderUp(15), onClick: () => clipTake('cut', [], [folder.id]) },
+    !folder.encrypted && { label: 'Duplizieren', icon: Ic.copy(15), onClick: () => duplicate('folder', folder) },
+    !folder.encrypted && pasteItem(folder.id, 'Hier einfügen'),
     o.onShare && { label: 'Teilen (Link)', icon: Ic.share(15), onClick: () => o.onShare(folder) },
     o.onShareInternal && { label: 'Intern teilen (Mitglieder)', icon: Ic.users(15), onClick: () => o.onShareInternal(folder) },
     o.onLock && (folder.locked
@@ -5059,6 +5120,8 @@ function FilesView({
     if (e.target.closest('[data-fid]') || e.target.closest('[data-folder-card]')) return;
     e.preventDefault();
     openContextMenu(e.clientX, e.clientY, [
+      pasteItem(null),
+      _clip && { separator: true },
       { label: 'Neuer Ordner', icon: Ic.plus(15), onClick: () => setCreatingFolder(true) },
       { label: 'Notiz erstellen', icon: Ic.fileGen(15), onClick: onNewText },
       { label: 'Hochladen', icon: Ic.upload(15), onClick: onUpload },
@@ -5434,7 +5497,7 @@ function FolderView({
     const multi = selected.has(f.id) && selected.size > 1;
     if (!multi) selectThis && selectThis();
     openContextMenu(e.clientX, e.clientY, fileMenuItems(f, {
-      multi, count: selected.size,
+      multi, count: selected.size, ids: [...selected], folderIds: [...selectedFolders],
       onOpen: (x) => onOpenFile(x, files), onDownload: onDownloadFile, onUnzip,
       onToggleStar, onShare: onShareFile, onShareInternal: onShareInternalFile, onMove: (x) => onMoveFiles([x.id]),
       onVersions, onDelete: onDeleteFile, onLabel: onLabelFile, onTags: (x) => setTagTarget(x),
@@ -5450,6 +5513,8 @@ function FolderView({
     if (e.target.closest('[data-fid]')) return;
     e.preventDefault();
     openContextMenu(e.clientX, e.clientY, [
+      !folder.encrypted && pasteItem(folder.id),
+      !folder.encrypted && _clip && { separator: true },
       !folder.encrypted && { label: 'Neuer Unterordner', icon: Ic.folder(15), onClick: () => setCreatingSubfolder(true) },
       { label: 'Notiz erstellen', icon: Ic.fileGen(15), onClick: () => onNewText(folder.id) },
       { label: 'Hochladen', icon: Ic.upload(15), onClick: () => onUpload(folder.id) },

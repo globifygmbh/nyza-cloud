@@ -24,6 +24,7 @@ final class FileRoutes
             $g->post('',                      [self::class, 'upload']);
             $g->post('/text',                 [self::class, 'createText']);
             $g->post('/move',                 [self::class, 'moveBulk']);
+            $g->post('/copy',                 [self::class, 'copyBulk']);
             // Resumable chunked upload for large owner files.
             $g->post('/chunk/init',           [self::class, 'chunkInit']);
             $g->post('/chunk/{sid}',          [self::class, 'chunkAppend']);
@@ -248,6 +249,46 @@ final class FileRoutes
         Database::pdo()->prepare("UPDATE files SET folder_id = ? WHERE user_id = ? AND id IN ($place)")
             ->execute(array_merge([$target, $uid], $ids));
         return Json::ok($res, ['ok' => true, 'moved' => count($ids)]);
+    }
+
+    /** Copy files into a folder (null = top level). Same folder = duplicate with a numbered name. */
+    public static function copyBulk(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $b = (array) $req->getParsedBody();
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)($b['file_ids'] ?? [])))));
+        $target = array_key_exists('folder_id', $b) && $b['folder_id'] !== null ? (int)$b['folder_id'] : null;
+        if (!$ids) return Json::err($res, 'Keine Dateien gewählt', 422);
+        if ($target !== null && !self::folderOwned($uid, $target)) return Json::err($res, 'Zielordner nicht gefunden', 404);
+        if ($target !== null && FolderRoutes::isEncrypted($target)) return Json::err($res, 'In verschlüsselte Ordner kann nicht kopiert werden', 422, 'encrypted');
+        $place = implode(',', array_fill(0, count($ids), '?'));
+        $s = Database::pdo()->prepare("SELECT * FROM files WHERE user_id = ? AND id IN ($place) AND deleted_at IS NULL");
+        $s->execute(array_merge([$uid], $ids));
+        $rows = $s->fetchAll();
+        if (array_filter($rows, fn($r) => !empty($r['enc_meta']))) return Json::err($res, 'Dateien aus verschlüsselten Ordnern lassen sich nicht kopieren', 422, 'encrypted');
+        if (!self::quotaOk($uid, array_sum(array_map(fn($r) => (int)$r['size'], $rows)))) return Json::err($res, 'Nicht genug Speicherplatz', 413, 'quota_exceeded');
+        $new = [];
+        foreach ($rows as $r) $new[] = self::copyRow($uid, $r, $target);
+        return Json::ok($res, ['ok' => true, 'copied' => count($new), 'ids' => $new]);
+    }
+
+    /**
+     * Copy one file row with its bytes into $target (a free name there, e.g. "Bild (2).jpg").
+     * Caller checked ownership, encryption and quota. Keeps label, capture date and preview.
+     */
+    public static function copyRow(int $uid, array $r, ?int $target): int
+    {
+        $src = Storage::abs((string)$r['storage_path']);
+        $rel = Storage::relPath($uid, (string)$r['name']);
+        if (!is_file($src) || !@copy($src, Storage::abs($rel))) throw new \DomainException('„' . $r['name'] . '“ konnte nicht kopiert werden', 500);
+        $pdo = Database::pdo();
+        $pdo->prepare('INSERT INTO files (user_id, folder_id, name, storage_path, mime_type, size, kind, hue, taken_at, label, has_poster) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$uid, $target, self::uniqueName($uid, $target, (string)$r['name']), $rel, $r['mime_type'], (int)$r['size'], $r['kind'], $r['hue'], $r['taken_at'] ?? null, $r['label'] ?? null, (int)($r['has_poster'] ?? 0)]);
+        $id = (int)$pdo->lastInsertId();
+        $pdo->prepare('UPDATE users SET storage_used = storage_used + ? WHERE id = ?')->execute([(int)$r['size'], $uid]);
+        $thumb = Storage::root() . '/thumbs/' . (int)$r['id'] . '.jpg';
+        if (is_file($thumb)) @copy($thumb, Storage::root() . '/thumbs/' . $id . '.jpg');
+        return $id;
     }
 
     private static function folderOwned(int $uid, int $fid): bool
