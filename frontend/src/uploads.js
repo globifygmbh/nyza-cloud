@@ -25,12 +25,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let lockSeq = 0;
 const lockPrefix = 'nyza-upload-' + Math.random().toString(36).slice(2) + '-';
 export function withUploadLock(fn) {
-  if (typeof navigator === 'undefined' || !navigator.locks || !navigator.locks.request) return fn();
+  const run = () => withWakeLock(fn);
+  if (typeof navigator === 'undefined' || !navigator.locks || !navigator.locks.request) return run();
   try {
-    return navigator.locks.request(lockPrefix + (++lockSeq), fn);
+    return navigator.locks.request(lockPrefix + (++lockSeq), run);
   } catch {
-    return fn();
+    return run();
   }
+}
+
+// Phones stop a web page as soon as the screen locks or the app goes to the
+// background — no browser API can upload from there (that needs a native app).
+// What we can do: keep the screen awake while uploading, so an idle phone doesn't
+// lock itself mid-upload. Re-acquired when the page comes back (the OS drops it on hide).
+async function withWakeLock(fn) {
+  if (typeof navigator === 'undefined' || !navigator.wakeLock) return fn();
+  let lock = null;
+  const grab = async () => { try { if (document.visibilityState === 'visible') lock = await navigator.wakeLock.request('screen'); } catch { lock = null; } };
+  const onVis = () => { if (document.visibilityState === 'visible' && (!lock || lock.released)) grab(); };
+  await grab();
+  document.addEventListener('visibilitychange', onVis);
+  try { return await fn(); }
+  finally { document.removeEventListener('visibilitychange', onVis); try { lock && !lock.released && lock.release(); } catch {} }
 }
 
 async function appendWithRetry(appendFn, sid, blob, onChunkProgress) {

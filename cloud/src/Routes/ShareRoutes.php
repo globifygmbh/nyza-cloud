@@ -27,6 +27,7 @@ final class ShareRoutes
             $g->get('/{id}/events', [self::class, 'events']);
             $g->get('/{id}/selections', [self::class, 'selections']);
             $g->delete('/{id}/selections/{sid}', [self::class, 'deleteSelection']);
+            $g->patch('/{id}/selections/{sid}', [self::class, 'patchSelection']);
             $g->post('/{id}/notify', [self::class, 'notify']);
         })->add(new AuthMiddleware());
 
@@ -132,15 +133,7 @@ final class ShareRoutes
         $body = mb_substr($body, 0, 5000);
         Database::pdo()->prepare("INSERT INTO comments (file_id, user_id, author_name, body, source) VALUES (?, NULL, ?, ?, 'guest')")
             ->execute([(int)$args['id'], $name, $body]);
-        // notify owner by mail (best-effort)
-        try {
-            $o = Database::pdo()->prepare('SELECT u.email, u.name, f.name AS fname FROM files f JOIN users u ON u.id = f.user_id WHERE f.id = ?');
-            $o->execute([(int)$args['id']]);
-            if ($row = $o->fetch()) {
-                \Nyza\Mailer::send($row['email'], 'Neues Feedback: ' . $row['fname'],
-                    "$name hat die Datei \"{$row['fname']}\" kommentiert:\n\n$body\n\n— Nyza Cloud");
-            }
-        } catch (\Throwable $e) {}
+        // Owner mail: bundled by the cron after 30 quiet minutes (Notify::comments).
         return Json::ok($res, ['comments' => FileRoutes::listComments((int)$args['id'])], 201);
     }
 
@@ -276,12 +269,31 @@ final class ShareRoutes
                 $files = array_map(fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'kind' => $r['kind']], $f->fetchAll());
             }
             if (!$files && !$row['submitted_at']) continue; // empty drafts aren't worth showing
+            $comments = [];
+            if ($files) { // the client's comments on the picked images, for the checklist
+                $fids = array_column($files, 'id');
+                $cq = $pdo->prepare("SELECT file_id, author_name, body, created_at FROM comments WHERE source = 'guest' AND file_id IN (" . implode(',', array_fill(0, count($fids), '?')) . ") ORDER BY created_at");
+                $cq->execute($fids);
+                foreach ($cq->fetchAll() as $c) $comments[(int)$c['file_id']][] = ['author' => $c['author_name'], 'body' => $c['body'], 'at' => $c['created_at']];
+            }
             $out[] = [
                 'id' => (int)$row['id'], 'name' => $row['name'], 'email' => $row['email'], 'note' => $row['note'],
                 'submitted_at' => $row['submitted_at'], 'updated_at' => $row['updated_at'], 'files' => $files,
+                'done_ids' => array_values(array_map('intval', json_decode((string)($row['done_ids'] ?? ''), true) ?: [])),
+                'comments' => (object)$comments,
             ];
         }
         return Json::ok($res, ['selections' => $out]);
+    }
+
+    /** Owner's checklist: which picked files are already edited. */
+    public static function patchSelection(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $ids = array_values(array_unique(array_map('intval', (array)(((array)$req->getParsedBody())['done_ids'] ?? []))));
+        Database::pdo()->prepare('UPDATE share_selections s JOIN share_links l ON l.id = s.share_id SET s.done_ids = ? WHERE s.id = ? AND l.id = ? AND l.user_id = ?')
+            ->execute([json_encode(array_slice($ids, 0, 5000)), (int)$args['sid'], (int)$args['id'], $uid]);
+        return Json::ok($res, ['ok' => true, 'done_ids' => $ids]);
     }
 
     public static function deleteSelection(Request $req, Response $res, array $args): Response
@@ -493,6 +505,7 @@ final class ShareRoutes
         if (array_key_exists('gallery', $b)) { $sets[] = 'gallery = ?'; $params[] = ($share['folder_id'] && !empty($b['gallery'])) ? 1 : 0; }
         if (array_key_exists('show_info', $b)) { $sets[] = 'show_info = ?'; $params[] = (int)(bool)$b['show_info']; }
         if (array_key_exists('show_labels', $b)) { $sets[] = 'show_labels = ?'; $params[] = (int)(bool)$b['show_labels']; }
+        if (array_key_exists('notify_owner', $b)) { $sets[] = 'notify_owner = ?'; $params[] = !empty($b['notify_owner']) ? 1 : 0; }
         if (array_key_exists('selection', $b)) { $sets[] = 'selection = ?'; $params[] = ($share['folder_id'] && !empty($b['selection'])) ? 1 : 0; }
         if (array_key_exists('selection_max', $b)) { $sets[] = 'selection_max = ?'; $params[] = self::selMax($b['selection_max']); }
         if (array_key_exists('cover_file_id', $b)) { $sets[] = 'cover_file_id = ?'; $params[] = !empty($b['cover_file_id']) ? (int)$b['cover_file_id'] : null; }

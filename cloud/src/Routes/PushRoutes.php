@@ -269,6 +269,10 @@ final class PushRoutes
         $belege = 0;
         try { $belege = \Nyza\Routes\MailRoutes::cronImport(); } catch (\Throwable $e) {}
 
+        // Bundled owner mails (link activity, uploads, picks, comments, expiring links).
+        $notify = [];
+        try { $notify = \Nyza\Notify::run(); } catch (\Throwable $e) {}
+
         // Abos with automatic invoicing (and optional mailing).
         $abo = 0;
         try { $abo = \Nyza\Routes\SubscriptionRoutes::cronRun(); } catch (\Throwable $e) {}
@@ -276,7 +280,7 @@ final class PushRoutes
         // Backfill capture times from EXIF (gallery sort) — bounded per run.
         try { \Nyza\Routes\FileRoutes::backfillTakenAt(null, 300); } catch (\Throwable $e) {}
 
-        return ['checked_users' => $checked, 'sent' => $sent, 'belege_imported' => $belege, 'abo_invoices' => $abo];
+        return ['checked_users' => $checked, 'sent' => $sent, 'belege_imported' => $belege, 'abo_invoices' => $abo, 'mails' => $notify];
     }
 
     /** Timed events starting within the next 15 minutes → reminder. */

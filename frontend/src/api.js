@@ -175,6 +175,7 @@ function pubRaw(path, blob, onProgress) {
 
 export const API = {
   // Auth — single-user model. Registration happens once via the setup wizard.
+  portalMailLink: (token) => request('/api/portal/' + token + '/mail-link', { method: 'POST', body: {}, skipAuth: true }),
   forgotPassword: (email) => request('/api/auth/forgot', { method: 'POST', body: { email }, skipAuth: true }),
   resetInfo:      (token) => request('/api/auth/reset/' + token, { skipAuth: true }),
   resetPassword:  (token, password) => request('/api/auth/reset', { method: 'POST', body: { token, password }, skipAuth: true }),
@@ -210,6 +211,7 @@ export const API = {
   deleteFolder: (id)     => request('/api/folders/' + id, { method: 'DELETE' }),
 
   // Files
+  rootFiles:   () => request('/api/files?root=1&limit=200'),
   files:       (folder) => request('/api/files' + (folder ? '?folder_id=' + folder : '')),
   starredFiles:() => request('/api/files?starred=1'),
   recentFiles: () => request('/api/files/recent'),
@@ -280,6 +282,9 @@ export const API = {
   notifyShare:      (id, body) => request('/api/shares/' + id + '/notify', { method: 'POST', body }),
   docPreview:  (body) => request('/api/documents/preview', { method: 'POST', body }).then((r) => r.text()),
   shareEvents: (id) => request('/api/shares/' + id + '/events'),
+  saveSelectionDone:    (id, sid, done_ids) => request('/api/shares/' + id + '/selections/' + sid, { method: 'PATCH', body: { done_ids } }),
+  devices:        () => request('/api/auth/devices'),
+  logoutOthers:   () => request('/api/auth/logout-others', { method: 'POST', body: {} }),
   shareSelections:      (id) => request('/api/shares/' + id + '/selections'),
   deleteShareSelection: (id, sid) => request('/api/shares/' + id + '/selections/' + sid, { method: 'DELETE' }),
   shareSelection:    (token, key, password) => request('/api/s/' + token + '/selection?key=' + encodeURIComponent(key) + (password ? '&p=' + encodeURIComponent(password) : ''), { skipAuth: true }),

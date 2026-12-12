@@ -368,10 +368,7 @@ final class UploadLinkRoutes
                 'upload_link_id' => (int)$link['id'], 'uploader_name' => $uploaderName,
             ])]);
 
-        // notification (best-effort, no-op if SMTP not configured)
-        if ((int)$link['notify_email']) {
-            self::notifyOwner((int)$link['user_id'], $link['title'], $name, $size, $uploaderName);
-        }
+        // Owner mail: bundled by the cron (Notify::uploads) — one mail per burst, not per file.
 
         return Json::ok($res, [
             'file' => [
@@ -380,20 +377,5 @@ final class UploadLinkRoutes
                 'uploader_name' => $uploaderName,
             ],
         ], 201);
-    }
-
-    private static function notifyOwner(int $userId, string $linkTitle, string $fileName, int $size, ?string $uploader): void
-    {
-        $stmt = Database::pdo()->prepare('SELECT email, name FROM users WHERE id = ?');
-        $stmt->execute([$userId]);
-        $u = $stmt->fetch();
-        if (!$u) return;
-
-        $body = "Hi {$u['name']},\n\nNeue Datei wurde via Upload-Link \"$linkTitle\" hochgeladen:\n\n"
-              . "  Datei: $fileName\n"
-              . "  Größe: " . Storage::humanSize($size) . "\n"
-              . ($uploader ? "  Von: $uploader\n" : '')
-              . "\n— Nyza Cloud";
-        \Nyza\Mailer::send($u['email'], 'Neue Datei: ' . $linkTitle, $body);
     }
 }

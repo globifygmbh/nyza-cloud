@@ -211,6 +211,25 @@ final class FormRoutes
                 ->execute([$subId, $key, mb_substr($name, 0, 255), $rel, mb_substr($mime, 0, 100), (int)$file->getSize()]);
         }
 
+        // Owner mail with the answers (forms are one-off submissions, so no bundling needed).
+        try {
+            $o = $pdo->prepare('SELECT email FROM users WHERE id = ?'); $o->execute([(int)$f['user_id']]);
+            $to = (string)$o->fetchColumn();
+            if ($to !== '' && \Nyza\RateLimiter::allow('form_mail:' . (int)$f['id'], 60, 3600)) {
+                $rows = []; $replyTo = null;
+                foreach ($fields as $fld) {
+                    $k = (string)($fld['key'] ?? '');
+                    if ($k === '' || !isset($data[$k]) || $data[$k] === '') continue;
+                    $rows[] = [(string)($fld['label'] ?? $k), mb_substr($data[$k], 0, 500)];
+                    if (!$replyTo && filter_var($data[$k], FILTER_VALIDATE_EMAIL)) $replyTo = $data[$k];
+                }
+                $title = (string)($f['title'] ?? 'Formular');
+                $text = "Neue Einsendung: $title\n\n" . implode("\n", array_map(fn($r) => $r[0] . ': ' . $r[1], $rows));
+                \Nyza\Mailer::send($to, 'Neue Einsendung: ' . $title, $text, $replyTo, null,
+                    \Nyza\Mailer::html(['title' => 'Neue Einsendung: ' . $title, 'rows' => $rows, 'note' => $replyTo ? 'Antworten geht direkt an ' . $replyTo . '.' : null]));
+            }
+        } catch (\Throwable $e) {}
+
         return Json::ok($res, ['ok' => true], 201);
     }
 

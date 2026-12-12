@@ -36,6 +36,7 @@ final class PortalRoutes
 
         // Public (customer side).
         $app->post('/api/portal/{token}/unlock',     [self::class, 'unlock']);
+        $app->post('/api/portal/{token}/mail-link',  [self::class, 'mailLink']);
         $app->get('/api/portal/{token}',             [self::class, 'publicShow']);
         $app->get('/api/portal/{token}/file/{id}',   [self::class, 'publicFile']);
         $app->get('/api/portal/{token}/file/{id}/thumb', [self::class, 'publicThumb']);
@@ -736,7 +737,38 @@ final class PortalRoutes
     private static function pwOk(array $p, Request $req): bool
     {
         $pw = $req->getQueryParams()['p'] ?? (((array)$req->getParsedBody())['password'] ?? null);
+        if ($pw !== null && str_starts_with((string)$pw, 'mk.')) return self::magicOk($p, (string)$pw);
         return $pw !== null && password_verify((string)$pw, (string)$p['password_hash']);
+    }
+
+    /** Mail-link access key: "mk.<expiry>.<hmac>" — valid 24 h, bound to this portal and its current password. */
+    private static function magicKey(array $p, int $exp): string
+    {
+        return 'mk.' . $exp . '.' . substr(hash_hmac('sha256', $p['token'] . '|' . $exp . '|' . $p['password_hash'], \Nyza\Auth::secret()), 0, 40);
+    }
+
+    private static function magicOk(array $p, string $key): bool
+    {
+        if (!preg_match('/^mk\.(\d{10})\.[a-f0-9]{40}$/', $key, $m) || (int)$m[1] < time()) return false;
+        return hash_equals(self::magicKey($p, (int)$m[1]), $key);
+    }
+
+    /** Customer asks for a login link instead of typing the password; goes only to the portal contact's own address. */
+    public static function mailLink(Request $req, Response $res, array $args): Response
+    {
+        $p = self::byToken((string)$args['token']);
+        if (!$p || !$p['password_hash']) return Json::err($res, 'Not found', 404);
+        if (!\Nyza\RateLimiter::allow('portal_mail:' . $p['id'], 3, 3600)) return Json::err($res, 'Zu viele Anfragen — bitte später erneut', 429, 'rate_limited');
+        $email = null;
+        if ($p['contact_id']) { $c = Database::pdo()->prepare('SELECT email FROM contacts WHERE id = ?'); $c->execute([(int)$p['contact_id']]); $email = trim((string)$c->fetchColumn()); }
+        $base = \Nyza\Mailer::kv('app_url');
+        if (!$email || !filter_var($email, FILTER_VALIDATE_EMAIL) || !$base) return Json::err($res, 'Für dieses Portal ist keine E-Mail hinterlegt — bitte das Passwort verwenden.', 422, 'no_email');
+        $link = rtrim($base, '/') . '/portal/' . $p['token'] . '#k=' . self::magicKey($p, time() + 86400);
+        $html = \Nyza\Mailer::html(['title' => 'Dein Zugang zu „' . $p['name'] . '“', 'intro' => 'Mit diesem Link kommst du ohne Passwort in dein Kundenportal. Er gilt 24 Stunden.',
+            'cta_label' => 'Portal öffnen', 'cta_url' => $link, 'note' => 'Du hast den Link nicht angefordert? Dann kannst du diese Mail ignorieren.']);
+        if (!\Nyza\Mailer::send($email, 'Zugang zu „' . $p['name'] . '“', "Portal öffnen (24 h gültig): $link", null, null, $html)) return Json::err($res, 'Mail konnte nicht verschickt werden', 502);
+        $masked = preg_replace('/^(.).*(@.*)$/', '$1•••$2', $email);
+        return Json::ok($res, ['ok' => true, 'to' => $masked]);
     }
 
     private static function owned(int $uid, int $id): bool

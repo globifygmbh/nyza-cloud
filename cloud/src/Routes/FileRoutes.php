@@ -71,6 +71,9 @@ final class FileRoutes
         if ($starred) {
             $stmt = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND deleted_at IS NULL AND starred = 1 ORDER BY pinned DESC, created_at DESC LIMIT $limit");
             $stmt->execute([$uid]);
+        } elseif (isset($q['root'])) { // files on the top level (no folder) — shown on "Meine Dateien"
+            $stmt = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND folder_id IS NULL AND deleted_at IS NULL ORDER BY pinned DESC, created_at DESC LIMIT $limit");
+            $stmt->execute([$uid]);
         } elseif ($folder === null) {
             $stmt = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND deleted_at IS NULL ORDER BY pinned DESC, created_at DESC LIMIT $limit");
             $stmt->execute([$uid]);

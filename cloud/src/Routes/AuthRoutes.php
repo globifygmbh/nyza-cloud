@@ -38,6 +38,8 @@ final class AuthRoutes
         $app->post('/api/auth/2fa/disable',     [self::class, 'twoFactorDisable'])->add(new AuthMiddleware());
         $app->post('/api/auth/2fa/recovery-codes', [self::class, 'twoFactorRecoveryCodes'])->add(new AuthMiddleware());
         $app->get('/api/auth/logins',           [self::class, 'loginHistory'])->add(new AuthMiddleware());
+        $app->get('/api/auth/devices',          [self::class, 'devices'])->add(new AuthMiddleware());
+        $app->post('/api/auth/logout-others',   [self::class, 'logoutOthers'])->add(new AuthMiddleware());
         $app->get('/api/users',                 [self::class, 'workspaceUsers'])->add(new AuthMiddleware());
         // Public: serve a user's logo for share/upload-page branding.
         $app->get('/api/branding/logo/{uid}',   [self::class, 'serveLogo']);
@@ -69,6 +71,9 @@ final class AuthRoutes
             $sp = $req->getServerParams();
             $ip = \Nyza\RateLimiter::clientIp($req);
             $ua = substr((string)($sp['HTTP_USER_AGENT'] ?? ''), 0, 255);
+            if ($ok && $uid && in_array($reason, ['password', '2fa', '2fa_recovery'], true)) {
+                try { \Nyza\Notify::newLogin($uid, $ip, $ua); } catch (\Throwable $e) {} // before insert: compares with earlier logins
+            }
             Database::pdo()->prepare('INSERT INTO login_events (user_id, email, ip, user_agent, ok, reason) VALUES (?, ?, ?, ?, ?, ?)')
                 ->execute([$uid, $email !== '' ? $email : null, $ip, $ua, $ok ? 1 : 0, $reason]);
         } catch (\Throwable $e) { /* best-effort */ }
@@ -112,6 +117,36 @@ final class AuthRoutes
         if (!$first || $first['id'] === null) return;
         $pdo->prepare("UPDATE users SET is_primary = 1, role = 'admin', active = 1 WHERE id = ?")
             ->execute([(int)$first['id']]);
+    }
+
+    /** Devices that signed in (grouped by browser), with last IP and approximate place. */
+    public static function devices(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $s = Database::pdo()->prepare("SELECT user_agent, ip, created_at FROM login_events WHERE user_id = ? AND ok = 1 "
+            . "AND reason IN ('password','2fa','2fa_recovery') ORDER BY created_at DESC LIMIT 300");
+        $s->execute([$uid]);
+        $cur = substr((string)($req->getServerParams()['HTTP_USER_AGENT'] ?? ''), 0, 255);
+        $out = [];
+        foreach ($s->fetchAll() as $r) {
+            $k = (string)$r['user_agent'];
+            if (isset($out[$k])) { $out[$k]['logins']++; continue; }
+            if (count($out) >= 12) continue;
+            $out[$k] = ['device' => \Nyza\Notify::device($k), 'ip' => $r['ip'], 'place' => \Nyza\Notify::place($r['ip']),
+                'last_login' => $r['created_at'], 'logins' => 1, 'current' => $k === $cur];
+        }
+        return Json::ok($res, ['devices' => array_values($out)]);
+    }
+
+    /** Sign out every other device: older tokens stop working, this device gets a fresh one. */
+    public static function logoutOthers(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $pdo = Database::pdo();
+        // PHP's clock, not MySQL's NOW(): Auth::userId compares against the JWT iat with strtotime (same timezone).
+        $pdo->prepare('UPDATE users SET tokens_valid_after = ? WHERE id = ?')->execute([date('Y-m-d H:i:s'), $uid]);
+        $u = $pdo->prepare('SELECT email FROM users WHERE id = ?'); $u->execute([$uid]);
+        return Json::ok($res, ['token' => Auth::issue($uid, (string)$u->fetchColumn())]);
     }
 
     /** "Passwort vergessen": always answers ok, so it can't be used to probe which emails exist. */

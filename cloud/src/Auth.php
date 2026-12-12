@@ -83,7 +83,16 @@ final class Auth
         $p = self::fromRequest($req);
         // A pending-2FA token must NOT authenticate normal API calls.
         if ($p && ($p['twofa'] ?? null) === 'pending') return null;
-        return $p && isset($p['sub']) ? (int)$p['sub'] : null;
+        if (!$p || !isset($p['sub'])) return null;
+        // "Alle anderen Geräte abmelden": tokens issued before that moment stop working.
+        static $cut = [];
+        $uid = (int)$p['sub'];
+        if (!array_key_exists($uid, $cut)) {
+            try { $s = Database::pdo()->prepare('SELECT tokens_valid_after FROM users WHERE id = ?'); $s->execute([$uid]); $v = $s->fetchColumn(); $cut[$uid] = $v ? strtotime((string)$v) : 0; }
+            catch (\Throwable $e) { $cut[$uid] = 0; } // column missing until migration 072
+        }
+        if ($cut[$uid] && (int)($p['iat'] ?? 0) < $cut[$uid]) return null;
+        return $uid;
     }
 
     public static function randomToken(int $bytes = 24): string

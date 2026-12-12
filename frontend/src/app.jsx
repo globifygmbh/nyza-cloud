@@ -848,6 +848,8 @@ function SecuritySection({ user, onChanged, onChangePassword }) {
 
       <SettingsCard title="Passwort" desc="Mindestens 10 Zeichen." right={<Btn variant="glass" size="sm" icon={Ic.lock(13)} onClick={onChangePassword}>Ändern</Btn>}/>
 
+      <DevicesCard/>
+
       <SettingsCard title="Login-Verlauf" desc="Die letzten Anmeldeversuche an deinem Konto.">
         {logins === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>
           : logins.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine Einträge.</div>
@@ -862,6 +864,37 @@ function SecuritySection({ user, onChanged, onChangePassword }) {
             </div>}
       </SettingsCard>
     </>
+  );
+}
+
+// Browsers/devices that signed in (grouped), with approximate place; "Alle anderen abmelden" invalidates older tokens.
+function DevicesCard() {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { API.devices().then((d) => setList(d.devices || [])).catch(loadFail(setList)); }, []);
+  const logoutOthers = async () => {
+    if (!await confirmDialog({ title: 'Alle anderen Geräte abmelden?', message: 'Überall außer hier musst du dich danach neu anmelden. Homescreen-Apps auf anderen Geräten werden ebenfalls abgemeldet.', confirmLabel: 'Abmelden' })) return;
+    setBusy(true);
+    try { const d = await API.logoutOthers(); setToken(d.token); toast('Alle anderen Geräte sind abgemeldet', 'success'); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <SettingsCard title="Geräte" desc="Wo dein Konto angemeldet wurde. Bei einem neuen Gerät bekommst du automatisch eine Mail."
+      right={<Btn variant="glass" size="sm" disabled={busy} icon={busy ? Ic.loader(13) : Ic.logout(13)} onClick={logoutOthers}>Alle anderen abmelden</Btn>}>
+      {list === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>
+        : list.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine Anmeldungen erfasst.</div>
+        : <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {list.map((d, i) => (
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)' }}>
+                <span style={{ color: d.current ? 'var(--accent)' : 'var(--fg-3)', display: 'inline-flex' }}>{/iPhone|Android|iPad/.test(d.device) ? Ic.phone(17) : Ic.drive(17)}</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 560 }}>{d.device}{d.current && <span style={{ marginLeft: 8, fontSize: 10.5, fontWeight: 700, color: 'var(--accent)' }}>DIESES GERÄT</span>}</div>
+                  <div style={{ fontSize: 12, color: 'var(--fg-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[d.place, d.ip].filter(Boolean).join(' · ')} · zuletzt {timeAgo(d.last_login)} · {d.logins}× angemeldet</div>
+                </div>
+              </div>
+            ))}
+          </div>}
+    </SettingsCard>
   );
 }
 
@@ -3013,6 +3046,8 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
                   <Btn variant="primary" size="sm" disabled={mailBusy} icon={mailBusy ? Ic.loader(13) : Ic.mail(13)} onClick={() => sendMail(false)}>{created.notified_at ? 'Link erneut senden' : 'Link senden'}</Btn>
                 </div>
               </div>
+              <ShareToggleRow icon={Ic.bell} title="Mich benachrichtigen" desc="Mail, wenn der Link geöffnet oder etwas heruntergeladen wird (gebündelt)" on={created.notify_owner === undefined ? true : !!Number(created.notify_owner)}
+                onToggle={async () => { const v = !(created.notify_owner === undefined ? true : !!Number(created.notify_owner)); try { const d = await API.updateShare(created.id, { notify_owner: v ? 1 : 0 }); setCreated((c) => ({ ...c, notify_owner: d.share?.notify_owner ?? (v ? 1 : 0) })); } catch (e) { toast(e.message, 'error'); } }}/>
               {/* Edit existing link settings in place */}
               <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
               {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
@@ -3913,6 +3948,18 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
 
   // Append jobs to the queue and ensure the single worker is running.
   const enqueueUploads = (jobs) => {
+    // iPhone photo pickers can hand over several files with the same name ("image.jpg");
+    // the server would turn each into a new version of the previous one, so number them.
+    const seen = {};
+    jobs = jobs.map((j) => {
+      if (!j.file) return j;
+      const k = (j.folderId ?? 'root') + '/' + j.file.name.toLowerCase();
+      seen[k] = (seen[k] || 0) + 1;
+      if (seen[k] === 1) return j;
+      const dot = j.file.name.lastIndexOf('.');
+      const nm = dot > 0 ? j.file.name.slice(0, dot) + ' (' + seen[k] + ')' + j.file.name.slice(dot) : j.file.name + ' (' + seen[k] + ')';
+      return { ...j, file: new File([j.file], nm, { type: j.file.type, lastModified: j.file.lastModified }) };
+    });
     const items = jobs.filter((j) => j.file).map((j) => ({
       id: ++uploadIdRef.current, name: j.file.name, size: j.file.size, status: 'queued', pct: 0,
       kind: fileKind(j.file), file: j.file, folderId: j.folderId ?? null, mode: j.mode || null,
@@ -4087,7 +4134,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       {!isMobile && (
         <Sidebar active={activeNav} stats={stats} user={user} onTheme={onTheme} theme={theme}
           onNavigate={(n) => { setNav(n); setSearch(''); }}
-          onUpload={() => triggerUpload(null)}
+          onUpload={() => triggerUpload(nav.name === 'folder' ? nav.id : null)}
           onSearch={() => setSearchOpen(true)}
           onAccount={openSettings}
           onLogout={() => { setToken(null); location.reload(); }}/>
@@ -4319,8 +4366,8 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       {showFab && (
         <FabSheet
           onCreateFolder={() => setShowNewFolderMobile(true)}
-          onUploadFiles={() => triggerUpload(null)}
-          onUploadFolder={() => triggerFolderUpload(null)}
+          onUploadFiles={() => triggerUpload(nav.name === 'folder' ? nav.id : null)}
+          onUploadFolder={() => triggerFolderUpload(nav.name === 'folder' ? nav.id : null)}
           onClose={() => setShowFab(false)}/>
       )}
       {showNewFolderMobile && (
@@ -4455,6 +4502,10 @@ function FilesView({
   useEffect(() => {
     API.recentFiles().then((d) => setRecent(d.files || [])).catch(loadFail(setRecent));
   }, [refreshTick]);
+  // Files on the top level (uploaded without a folder). They weren't shown anywhere before,
+  // so uploads to "Meine Dateien" looked like they vanished.
+  const [rootFiles, setRootFiles] = useState([]);
+  useEffect(() => { API.rootFiles().then((d) => setRootFiles(d.files || [])).catch(loadFail(setRootFiles)); }, [refreshTick]);
 
   // Folders other members shared with me — shown alongside my own so they
   // don't hide behind the separate "Mit mir geteilt" page.
@@ -4604,6 +4655,13 @@ function FilesView({
                   {sharedFolders.map((f) => <FolderCard key={'s' + f.id} folder={f} sharedBy={f.owner_name || '—'}
                     onClick={() => onOpenFolder(f)}/>)}
                 </div>
+              </>
+            )}
+
+            {rootFiles.length > 0 && (
+              <>
+                <SectionHeader title="Dateien" count={rootFiles.length}/>
+                <FileGrid files={sortFiles(rootFiles, sort)} selected={selected} onOpen={(f) => onOpenFile(f, rootFiles)} onToggleSelect={toggleSelect} onDragSelect={setSelected} onToggleStar={onToggleStar} onContext={fileCtx} selectMode={selectMode}/>
               </>
             )}
           </>
@@ -5002,6 +5060,14 @@ function SharePicksPanel({ shareId, onChange }) {
   const [list, setList] = useState(null);
   const load = useCallback(() => { API.shareSelections(shareId).then((d) => setList(d.selections || [])).catch((e) => { toast(e.message, 'error'); setList([]); }); }, [shareId]);
   useEffect(() => { load(); }, [load]);
+  const [openId, setOpenId] = useState(null); // selection whose checklist is expanded
+  const toggleDone = async (sl, fid) => {
+    const done = new Set(sl.done_ids || []);
+    done.has(fid) ? done.delete(fid) : done.add(fid);
+    const ids = [...done];
+    setList((l) => l.map((x) => x.id === sl.id ? { ...x, done_ids: ids } : x));
+    try { await API.saveSelectionDone(shareId, sl.id, ids); } catch (e) { toast(e.message, 'error'); }
+  };
   const copyNames = (sl) => {
     const names = sl.files.map((f) => f.name.replace(/\.[^.]+$/, '')).join(', ');
     navigator.clipboard?.writeText(names); toast(sl.files.length + ' Dateinamen kopiert', 'success');
@@ -5031,7 +5097,41 @@ function SharePicksPanel({ shareId, onChange }) {
                   <IconBtn size={30} title="Löschen" onClick={() => del(sl)}>{Ic.trash(13)}</IconBtn>
                 </div>
                 {sl.note && <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--fg-2)', whiteSpace: 'pre-wrap', padding: '8px 10px', borderRadius: 'var(--r-xs)', background: 'var(--surface-hi)' }}>{sl.note}</div>}
-                <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.6, maxHeight: 72, overflowY: 'auto' }}>{sl.files.map((f) => f.name).join(' · ')}</div>
+                {(() => {
+                  const done = new Set(sl.done_ids || []);
+                  const n = sl.files.filter((f) => done.has(f.id)).length;
+                  const pct = sl.files.length ? Math.round((n / sl.files.length) * 100) : 0;
+                  const open = openId === sl.id;
+                  return (<>
+                    <button type="button" onClick={() => setOpenId(open ? null : sl.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginTop: 10, padding: '8px 10px', borderRadius: 'var(--r-sm)', border: '1px solid var(--border)', background: 'var(--surface-hi)', cursor: 'pointer', fontFamily: 'inherit', color: 'var(--fg)', textAlign: 'left' }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 600, flex: 1 }}>{open ? 'Zusammenfassung ausblenden' : 'Zusammenfassung & Abhakliste'}</span>
+                      <span style={{ fontSize: 12, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>{n}/{sl.files.length} erledigt</span>
+                      <span style={{ width: 70, height: 6, borderRadius: 3, background: 'var(--border)', overflow: 'hidden' }}><span style={{ display: 'block', width: pct + '%', height: '100%', background: 'var(--success)' }}/></span>
+                      {open ? Ic.chevronU(14) : Ic.chevronD(14)}
+                    </button>
+                    {open ? (
+                      <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 420, overflowY: 'auto' }}>
+                        {sl.files.map((f, i) => {
+                          const isDone = done.has(f.id);
+                          const cm = (sl.comments && sl.comments[f.id]) || [];
+                          return (
+                            <label key={f.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '7px 8px', borderRadius: 'var(--r-sm)', cursor: 'pointer', background: isDone ? 'color-mix(in oklab, var(--success) 8%, transparent)' : 'transparent' }}>
+                              <input type="checkbox" checked={isDone} onChange={() => toggleDone(sl, f.id)} style={{ width: 17, height: 17, accentColor: 'var(--success)', marginTop: 2, flexShrink: 0 }}/>
+                              <span style={{ fontSize: 11.5, color: 'var(--fg-4)', width: 26, textAlign: 'right', fontVariantNumeric: 'tabular-nums', marginTop: 2, flexShrink: 0 }}>{i + 1}.</span>
+                              {f.kind === 'image' && <img src={API.thumbUrl(f.id)} alt="" loading="lazy" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}/>}
+                              <span style={{ flex: 1, minWidth: 0 }}>
+                                <span style={{ fontSize: 13, fontWeight: 540, textDecoration: isDone ? 'line-through' : 'none', color: isDone ? 'var(--fg-3)' : 'var(--fg)', wordBreak: 'break-all' }}>{f.name}</span>
+                                {cm.map((c, j) => <span key={j} style={{ display: 'block', fontSize: 12, color: 'var(--fg-2)', marginTop: 3 }}>{Ic.comment(11)} „{c.body}“ <span style={{ color: 'var(--fg-4)' }}>— {c.author}</span></span>)}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.6, maxHeight: 72, overflowY: 'auto' }}>{sl.files.map((f) => f.name).join(' · ')}</div>
+                    )}
+                  </>);
+                })()}
               </div>
             ))}
           </div>}

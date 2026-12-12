@@ -1452,7 +1452,17 @@ export function PublicPortalPage({ token }) {
       setNeedPw(false); setData(d); if (p !== undefined) setPw(p);
     }).catch((e) => { if (e.status === 401) { setNeedPw(true); setData(null); } else setData(null); });
   };
-  useEffect(() => { load(); }, [token]);
+  // Mail link: /portal/<token>#k=mk.… opens without typing the password (key stays out of server logs as a #hash).
+  useEffect(() => {
+    const k = (location.hash.match(/k=(mk\.[0-9]+\.[a-f0-9]+)/) || [])[1];
+    if (k) { history.replaceState(null, '', location.pathname); load(k); } else load();
+  }, [token]);
+  const [mailState, setMailState] = useState(null); // null | 'busy' | 'sent:<masked>'
+  const askMailLink = async () => {
+    setMailState('busy');
+    try { const d = await API.portalMailLink(token); setMailState('sent:' + d.to); }
+    catch (e) { toast(e.message, 'error'); setMailState(null); }
+  };
 
   if (data === undefined && !needPw) return <CenteredLoader/>;
   if (needPw) {
@@ -1467,6 +1477,9 @@ export function PublicPortalPage({ token }) {
             <input type="password" autoFocus value={pwInput} onChange={(e) => setPwInput(e.target.value)} aria-label="Passwort" placeholder="Passwort" style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', textAlign: 'center' }}/>
             <Btn variant="primary" size="lg" full type="submit" disabled={!pwInput}>Öffnen</Btn>
           </form>
+          {mailState && mailState.startsWith('sent:')
+            ? <p style={{ fontSize: 13, color: 'var(--fg-2)', marginTop: 14 }}>Link ist unterwegs an {mailState.slice(5)}. Er gilt 24 Stunden.</p>
+            : <Btn variant="ghost" size="md" full disabled={mailState === 'busy'} icon={Ic.mail(14)} onClick={askMailLink} style={{ marginTop: 8 }}>Zugangslink per Mail statt Passwort</Btn>}
         </Glass>
       </div>
     );
