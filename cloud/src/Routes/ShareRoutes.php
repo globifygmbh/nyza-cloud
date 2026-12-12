@@ -27,6 +27,7 @@ final class ShareRoutes
             $g->get('/{id}/events', [self::class, 'events']);
             $g->get('/{id}/selections', [self::class, 'selections']);
             $g->delete('/{id}/selections/{sid}', [self::class, 'deleteSelection']);
+            $g->post('/{id}/notify', [self::class, 'notify']);
         })->add(new AuthMiddleware());
 
         // Public (no auth) endpoints
@@ -300,7 +301,8 @@ final class ShareRoutes
             'SELECT s.*, '
             . '  (SELECT name FROM folders WHERE id = s.folder_id) AS folder_name, '
             . '  (SELECT name FROM files   WHERE id = s.file_id)   AS file_name, '
-            . '  (SELECT COUNT(*) FROM share_selections WHERE share_id = s.id AND submitted_at IS NOT NULL) AS selection_count '
+            . '  (SELECT COUNT(*) FROM share_selections WHERE share_id = s.id AND submitted_at IS NOT NULL) AS selection_count, '
+            . '  (SELECT COUNT(*) FROM files fx WHERE s.notified_at IS NOT NULL AND fx.folder_id = s.folder_id AND fx.deleted_at IS NULL AND fx.created_at > s.notified_at) AS new_since_mail '
             . 'FROM share_links s WHERE s.user_id = ? ORDER BY s.created_at DESC'
         );
         $stmt->execute([$uid]);
@@ -345,7 +347,9 @@ final class ShareRoutes
         $shareUrl = $base !== '' ? $base . '/s/' . $token : '';
         $sent = 0;
         if ($emails && $shareUrl) {
-            $sent = self::sendInvites($uid, $emails, $shareUrl, (string)($b['message'] ?? ''), $passwordHash !== null ? (string)($b['password'] ?? '') : null);
+            $row = Database::pdo()->prepare('SELECT * FROM share_links WHERE id = ?'); $row->execute([$id]);
+            $sent = self::sendInvites($uid, $emails, $shareUrl, (string)($b['message'] ?? ''), $passwordHash !== null ? (string)($b['password'] ?? '') : null, $row->fetch() ?: null);
+            if ($sent) Database::pdo()->prepare('UPDATE share_links SET notified_at = NOW(), notify_emails = ? WHERE id = ?')->execute([mb_substr(implode(', ', $emails), 0, 1000), $id]);
         }
 
         Database::pdo()->prepare("INSERT INTO activity (user_id, kind, payload) VALUES (?, 'share_created', ?)")
@@ -364,22 +368,112 @@ final class ShareRoutes
         ], 201);
     }
 
-    private static function sendInvites(int $uid, array $emails, string $url, string $message, ?string $password): int
+    /**
+     * Branded share mail (Resend when set up). $newFiles = list of file names for an
+     * "update" mail; null = first invite. Thumbnails only for links without a password
+     * (a protected link's images can't be shown in a mail without leaking the password).
+     */
+    private static function sendInvites(int $uid, array $emails, string $url, string $message, ?string $password, ?array $share = null, ?array $newFiles = null): int
     {
-        $owner = Database::pdo()->prepare('SELECT name, email FROM users WHERE id = ?');
+        $pdo = Database::pdo();
+        $owner = $pdo->prepare('SELECT name, email FROM users WHERE id = ?');
         $owner->execute([$uid]);
-        $o = $owner->fetch() ?: ['name' => 'Jemand', 'email' => getenv('MAIL_FROM') ?: 'no-reply@nyza.cloud'];
-        $from = getenv('MAIL_FROM') ?: 'no-reply@nyza.cloud';
+        $o = $owner->fetch() ?: ['name' => 'Jemand', 'email' => null];
+
+        $title = 'Dateien'; $count = null; $images = [];
+        if ($share) {
+            if ($share['folder_id']) {
+                $f = $pdo->prepare('SELECT name FROM folders WHERE id = ?'); $f->execute([(int)$share['folder_id']]);
+                $title = (string)($f->fetchColumn() ?: 'Ordner');
+                $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+                $ph = implode(',', array_fill(0, count($ids), '?'));
+                $c = $pdo->prepare("SELECT COUNT(*) FROM files WHERE folder_id IN ($ph) AND deleted_at IS NULL"); $c->execute($ids);
+                $count = (int)$c->fetchColumn();
+                if (empty($share['password_hash'])) {
+                    $im = $pdo->prepare("SELECT id FROM files WHERE folder_id IN ($ph) AND deleted_at IS NULL AND kind = 'image' ORDER BY created_at DESC LIMIT 4");
+                    $im->execute($ids);
+                    $apiBase = preg_replace('~/s/[^/]+$~', '', $url);
+                    foreach ($im->fetchAll() as $r) $images[] = $apiBase . '/api/s/' . $share['token'] . '/file/' . (int)$r['id'] . '/thumb';
+                }
+            } elseif ($share['file_id']) {
+                $f = $pdo->prepare('SELECT name FROM files WHERE id = ?'); $f->execute([(int)$share['file_id']]);
+                $title = (string)($f->fetchColumn() ?: 'Datei'); $count = 1;
+            }
+        }
+        $expires = !empty($share['expires_at']) ? date('d.m.Y', strtotime((string)$share['expires_at'])) : null;
+        $rows = [];
+        if ($count !== null) $rows[] = ['Inhalt', $count === 1 ? '1 Datei' : $count . ' Dateien'];
+        $rows[] = ['Gültig bis', $expires ?: 'unbegrenzt'];
+        if ($share && empty($share['allow_download'])) $rows[] = ['Download', 'nur ansehen'];
+        if ($password) $rows[] = ['Passwort', $password];
+
+        $isUpdate = $newFiles !== null;
+        $subject = $isUpdate ? "Neu in „{$title}“" : "{$o['name']} hat „{$title}“ mit dir geteilt";
+        $intro = $isUpdate
+            ? (count($newFiles) ? (count($newFiles) === 1 ? '1 neue Datei ist online:' : count($newFiles) . ' neue Dateien sind online:') . "\n" . implode("\n", array_map(fn($n) => '• ' . $n, array_slice($newFiles, 0, 12))) . (count($newFiles) > 12 ? "\n… und " . (count($newFiles) - 12) . ' weitere' : '')
+               : "Es gibt neue Versionen in „{$title}“.")
+            : "{$o['name']} hat Dateien mit dir geteilt.";
+        $text = $subject . "\n\n" . $intro . "\n\n" . (trim($message) !== '' ? trim($message) . "\n\n" : '')
+              . "Öffnen: $url\n" . ($expires ? "Gültig bis $expires\n" : '') . ($password ? "Passwort: $password\n" : '') . "\n— " . \Nyza\Brand::name();
+        $html = \Nyza\Mailer::html([
+            'title' => $isUpdate ? "Neu in „{$title}“" : $title,
+            'intro' => $intro,
+            'images' => $images,
+            'rows' => $rows,
+            'note' => trim($message) !== '' ? $o['name'] . ":\n" . trim($message) : null,
+            'cta_label' => $isUpdate ? 'Neue Dateien ansehen' : 'Dateien öffnen',
+            'cta_url' => $url,
+            'footer' => 'Geteilt von ' . $o['name'] . ' über ' . \Nyza\Brand::name(),
+        ]);
         $sent = 0;
         foreach ($emails as $to) {
-            $body = "Hallo,\n\n{$o['name']} hat Dateien mit dir geteilt.\n\n"
-                  . ($message !== '' ? trim($message) . "\n\n" : '')
-                  . "Hier ansehen / herunterladen:\n$url\n\n"
-                  . ($password ? "Passwort: $password\n\n" : '')
-                  . "— gesendet via Nyza Cloud";
-            if (\Nyza\Mailer::send($to, "{$o['name']} hat Dateien mit dir geteilt", $body, $o['email'], $o['name'])) $sent++;
+            if (\Nyza\Mailer::send($to, $subject, $text, $o['email'] ?: null, $o['name'], $html)) $sent++;
         }
         return $sent;
+    }
+
+    /** Owner: mail the link (again) — with the list of files added since the last mail. */
+    public static function notify(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $pdo = Database::pdo();
+        $st = $pdo->prepare('SELECT * FROM share_links WHERE id = ? AND user_id = ?');
+        $st->execute([(int)$args['id'], $uid]);
+        $share = $st->fetch();
+        if (!$share) return Json::err($res, 'Not found', 404);
+        if (!\Nyza\RateLimiter::allow('share_notify:' . $uid, 30, 3600)) return Json::err($res, 'Zu viele Mails — bitte später', 429, 'rate_limited');
+        $b = (array)$req->getParsedBody();
+        $emails = array_values(array_unique(array_filter(array_map(
+            fn($e) => filter_var(trim((string)$e), FILTER_VALIDATE_EMAIL) ?: null, (array)($b['emails'] ?? [])
+        ))));
+        if (!$emails) return Json::err($res, 'Bitte mindestens eine E-Mail-Adresse angeben', 422);
+        $emails = array_slice($emails, 0, 20);
+        $base = rtrim((string)($b['share_base'] ?? ''), '/');
+        if ($base === '') return Json::err($res, 'share_base fehlt', 422);
+        $url = $base . '/s/' . $share['token'];
+        $newFiles = null;
+        if (!empty($b['update']) && $share['folder_id'] && $share['notified_at']) {
+            $newFiles = array_column(self::filesSince($share, (string)$share['notified_at']), 'name');
+        } elseif (!empty($b['update'])) {
+            $newFiles = [];
+        }
+        $sent = self::sendInvites($uid, $emails, $url, (string)($b['message'] ?? ''), null, $share, $newFiles);
+        if ($sent) {
+            $pdo->prepare('UPDATE share_links SET notified_at = NOW(), notify_emails = ? WHERE id = ?')
+                ->execute([mb_substr(implode(', ', $emails), 0, 1000), (int)$share['id']]);
+            self::logEvent((int)$share['id'], 'mailed', null, implode(', ', $emails));
+        }
+        return Json::ok($res, ['sent' => $sent, 'mail_configured' => \Nyza\Mailer::resend() !== null || (getenv('SMTP_HOST') ?: '') !== '']);
+    }
+
+    /** Files added to a folder share (whole tree) after $since. */
+    private static function filesSince(array $share, string $since): array
+    {
+        $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $q = Database::pdo()->prepare("SELECT id, name FROM files WHERE folder_id IN ($ph) AND deleted_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 200");
+        $q->execute(array_merge($ids, [$since]));
+        return $q->fetchAll();
     }
 
     /** Edit an existing link's settings (download, gallery, password, expiry). */

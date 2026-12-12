@@ -269,10 +269,14 @@ final class PushRoutes
         $belege = 0;
         try { $belege = \Nyza\Routes\MailRoutes::cronImport(); } catch (\Throwable $e) {}
 
+        // Abos with automatic invoicing (and optional mailing).
+        $abo = 0;
+        try { $abo = \Nyza\Routes\SubscriptionRoutes::cronRun(); } catch (\Throwable $e) {}
+
         // Backfill capture times from EXIF (gallery sort) — bounded per run.
         try { \Nyza\Routes\FileRoutes::backfillTakenAt(null, 300); } catch (\Throwable $e) {}
 
-        return ['checked_users' => $checked, 'sent' => $sent, 'belege_imported' => $belege];
+        return ['checked_users' => $checked, 'sent' => $sent, 'belege_imported' => $belege, 'abo_invoices' => $abo];
     }
 
     /** Timed events starting within the next 15 minutes → reminder. */

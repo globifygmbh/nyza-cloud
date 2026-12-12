@@ -75,6 +75,9 @@ final class SubscriptionRoutes
             . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([$uid, $cid, $f['contact_id'], mb_substr($name, 0, 255), $f['description'], $f['interval_unit'], $f['net_price'], $f['tax_rate'], $f['active'], $f['start_date']]);
         $id = (int)$pdo->lastInsertId();
+        if (isset($f['auto_invoice']) || isset($f['auto_send'])) {
+            $pdo->prepare('UPDATE subscriptions SET auto_invoice = ?, auto_send = ? WHERE id = ?')->execute([$f['auto_invoice'] ?? 0, $f['auto_send'] ?? 0, $id]);
+        }
         $row = self::fetchOne($cid, $id);
         if ((int)$row['active'] === 1) self::ensureCurrentPeriod($row);
         return Json::ok($res, ['subscription' => self::shape(self::joined($cid, $id))], 201);
@@ -155,15 +158,50 @@ final class SubscriptionRoutes
         $cid = CompanyContext::active($req, $uid);
         $p = self::fetchPeriod($cid, (int)$args['id']);
         if (!$p) return Json::err($res, 'Not found', 404);
+        $docId = self::invoicePeriod($uid, $cid, $p);
+        return Json::ok($res, ['invoice_id' => $docId], 201);
+    }
+
+    /** Create the invoice for one period and link it. Shared by the button and the cron. */
+    private static function invoicePeriod(int $uid, int $cid, array $p): int
+    {
         $sub = self::fetchOne($cid, (int)$p['subscription_id']);
         $name = $sub ? $sub['name'] : 'Leistung';
-        $period = self::deDate($p['due_date']);
         $docId = DocumentRoutes::createInvoice($uid, $cid, $p['contact_id'] !== null ? (int)$p['contact_id'] : null, [
-            ['description' => $name . ' — Abrechnung ' . $period, 'quantity' => 1, 'unit' => 'Pausch.', 'unit_price_net' => (float)$p['net_price'], 'tax_rate' => (float)$p['tax_rate']],
+            ['description' => $name . ' — Abrechnung ' . self::deDate($p['due_date']), 'quantity' => 1, 'unit' => 'Pausch.', 'unit_price_net' => (float)$p['net_price'], 'tax_rate' => (float)$p['tax_rate']],
         ]);
         Database::pdo()->prepare('UPDATE subscription_periods SET invoice_id = ? WHERE id = ? AND company_id = ?')
             ->execute([$docId, (int)$p['id'], $cid]);
-        return Json::ok($res, ['invoice_id' => $docId], 201);
+        return $docId;
+    }
+
+    /**
+     * Cron: for Abos with "automatisch abrechnen" — a paid invoice settles its period
+     * (so next year's period opens), and a due period without invoice gets one,
+     * mailed to the customer when "automatisch senden" is on and mail is set up.
+     * Returns how many invoices were created.
+     */
+    public static function cronRun(): int
+    {
+        $pdo = Database::pdo();
+        try { $subs = $pdo->query('SELECT * FROM subscriptions WHERE active = 1 AND auto_invoice = 1')->fetchAll(); }
+        catch (\Throwable $e) { return 0; } // columns missing until migration 068 ran
+        $made = 0;
+        $today = date('Y-m-d');
+        foreach ($subs as $sub) {
+            $sid = (int)$sub['id']; $cid = (int)$sub['company_id']; $uid = (int)$sub['user_id'];
+            $pdo->prepare('UPDATE subscription_periods p JOIN documents d ON d.id = p.invoice_id SET p.paid_at = d.paid_at '
+                . 'WHERE p.subscription_id = ? AND p.paid_at IS NULL AND d.paid_at IS NOT NULL')->execute([$sid]);
+            self::ensureCurrentPeriod($sub);
+            $open = self::openPeriod($sid);
+            if (!$open || $open['invoice_id'] !== null || (string)$open['due_date'] > $today) continue;
+            $docId = self::invoicePeriod($uid, $cid, $open);
+            $made++;
+            if (!empty($sub['auto_send'])) {
+                try { DocumentRoutes::mailToCustomer($uid, $cid, $docId); } catch (\Throwable $e) {}
+            }
+        }
+        return $made;
     }
 
     // ───── period engine ─────────────────────────────────────────────────────
@@ -192,8 +230,8 @@ final class SubscriptionRoutes
     private static function insertPeriod(array $sub, string $due): void
     {
         Database::pdo()->prepare(
-            'INSERT INTO subscription_periods (subscription_id, user_id, contact_id, due_date, net_price, tax_rate) VALUES (?, ?, ?, ?, ?, ?)'
-        )->execute([(int)$sub['id'], (int)$sub['user_id'], $sub['contact_id'], $due, $sub['net_price'], $sub['tax_rate']]);
+            'INSERT INTO subscription_periods (subscription_id, user_id, company_id, contact_id, due_date, net_price, tax_rate) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([(int)$sub['id'], (int)$sub['user_id'], $sub['company_id'] ?? null, $sub['contact_id'], $due, $sub['net_price'], $sub['tax_rate']]);
     }
 
     private static function advance(string $date, string $interval): string
@@ -219,6 +257,8 @@ final class SubscriptionRoutes
         if (array_key_exists('tax_rate', $b) || $defaults) $out['tax_rate'] = round((float)($b['tax_rate'] ?? 20), 2);
         if (array_key_exists('active', $b) || $defaults) $out['active'] = !empty($b['active']) || (!array_key_exists('active', $b) && $defaults) ? 1 : 0;
         if (array_key_exists('start_date', $b) || $defaults) $out['start_date'] = self::parseDate($b['start_date'] ?? null);
+        if (array_key_exists('auto_invoice', $b)) $out['auto_invoice'] = !empty($b['auto_invoice']) ? 1 : 0;
+        if (array_key_exists('auto_send', $b)) $out['auto_send'] = !empty($b['auto_send']) ? 1 : 0;
         return $out;
     }
 
@@ -250,10 +290,11 @@ final class SubscriptionRoutes
         return $s->fetch() ?: [];
     }
 
-    private static function fetchPeriod(int $uid, int $id): ?array
+    private static function fetchPeriod(int $cid, int $id): ?array
     {
-        $s = Database::pdo()->prepare('SELECT * FROM subscription_periods WHERE id = ? AND user_id = ?');
-        $s->execute([$id, $uid]);
+        // Scoped by the Abo's company (callers pass the active company, not a user id).
+        $s = Database::pdo()->prepare('SELECT p.* FROM subscription_periods p JOIN subscriptions s ON s.id = p.subscription_id WHERE p.id = ? AND s.company_id = ?');
+        $s->execute([$id, $cid]);
         return $s->fetch() ?: null;
     }
 
@@ -280,6 +321,8 @@ final class SubscriptionRoutes
             'gross_price'   => round((float)$r['net_price'] * (1 + (float)$r['tax_rate'] / 100), 2),
             'active'        => (int)$r['active'],
             'start_date'    => $r['start_date'],
+            'auto_invoice'  => (int)($r['auto_invoice'] ?? 0),
+            'auto_send'     => (int)($r['auto_send'] ?? 0),
             'current_period'=> $open ? self::shapePeriod($open) : null,
             'created_at'    => $r['created_at'],
         ];

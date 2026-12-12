@@ -35,6 +35,68 @@ final class SettingsRoutes
             $g->get('/{ns}', [self::class, 'get']);
             $g->put('/{ns}', [self::class, 'put']);
         })->add(new AuthMiddleware());
+        // Outgoing mail (Resend) — one sender for the whole installation, Hauptadmin only.
+        $app->group('/api/mail-settings', function (RouteCollectorProxy $g) {
+            $g->get('', [self::class, 'mailGet']);
+            $g->put('', [self::class, 'mailPut']);
+            $g->post('/test', [self::class, 'mailTest']);
+        })->add(new AuthMiddleware());
+    }
+
+    private static function primaryOnly(Request $req): bool
+    {
+        return \Nyza\WorkspaceContext::isPrimary((int)$req->getAttribute('uid'));
+    }
+
+    public static function mailGet(Request $req, Response $res): Response
+    {
+        if (!self::primaryOnly($req)) return Json::err($res, 'Nur Hauptadmin', 403, 'forbidden');
+        $key = \Nyza\Mailer::kv('mail_resend_key');
+        return Json::ok($res, [
+            'has_key' => $key !== null,
+            'key_hint' => $key ? '…' . substr($key, -4) : null, // never send the key back
+            'from' => \Nyza\Mailer::kv('mail_from'),
+            'from_name' => \Nyza\Mailer::kv('mail_from_name'),
+            'active' => \Nyza\Mailer::resend() !== null,
+        ]);
+    }
+
+    public static function mailPut(Request $req, Response $res): Response
+    {
+        if (!self::primaryOnly($req)) return Json::err($res, 'Nur Hauptadmin', 403, 'forbidden');
+        $b = (array)$req->getParsedBody();
+        if (array_key_exists('from', $b)) {
+            $from = trim((string)$b['from']);
+            if ($from !== '' && !filter_var($from, FILTER_VALIDATE_EMAIL)) return Json::err($res, 'Ungültige Absender-Adresse', 422);
+            \Nyza\Mailer::kvSet('mail_from', $from);
+        }
+        if (array_key_exists('from_name', $b)) \Nyza\Mailer::kvSet('mail_from_name', mb_substr(trim((string)$b['from_name']), 0, 80));
+        if (!empty($b['clear_key'])) \Nyza\Mailer::kvSet('mail_resend_key', null);
+        elseif (!empty($b['resend_key'])) {
+            $k = trim((string)$b['resend_key']);
+            if (!preg_match('/^re_[A-Za-z0-9_]{10,}$/', $k)) return Json::err($res, 'Das sieht nicht wie ein Resend-Key aus (beginnt mit re_)', 422);
+            \Nyza\Mailer::kvSet('mail_resend_key', $k);
+        }
+        return self::mailGet($req, $res);
+    }
+
+    public static function mailTest(Request $req, Response $res): Response
+    {
+        if (!self::primaryOnly($req)) return Json::err($res, 'Nur Hauptadmin', 403, 'forbidden');
+        $rs = \Nyza\Mailer::resend();
+        if (!$rs) return Json::err($res, 'Erst API-Key und Absender speichern', 422);
+        $u = Database::pdo()->prepare('SELECT email FROM users WHERE id = ?');
+        $u->execute([(int)$req->getAttribute('uid')]);
+        $to = (string)$u->fetchColumn();
+        try {
+            \Nyza\Mailer::viaResend($rs, $to, 'Test: Mailversand funktioniert', 'Diese Testmail kam über Resend.', \Nyza\Mailer::html([
+                'title' => 'Mailversand funktioniert ✓', 'intro' => "Diese Testmail wurde über Resend verschickt.\nAb jetzt laufen alle Mails der Cloud über diesen Absender.",
+                'rows' => [['Absender', $rs['from']], ['Empfänger', $to]],
+            ]), null, [], true);
+        } catch (\Throwable $e) {
+            return Json::err($res, 'Resend: ' . $e->getMessage(), 502);
+        }
+        return Json::ok($res, ['ok' => true, 'to' => $to]);
     }
 
     public static function get(Request $req, Response $res, array $args): Response

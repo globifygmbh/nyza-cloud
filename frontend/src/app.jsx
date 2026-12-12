@@ -856,6 +856,58 @@ function DriveSection() {
   );
 }
 
+// One sender for the whole installation (Hauptadmin): share mails, invoices, reminders all go out via Resend.
+function MailSection() {
+  const [m, setM] = useState(null);
+  const [key, setKey] = useState('');
+  const [from, setFrom] = useState('');
+  const [fromName, setFromName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = () => API.mailSettings().then((d) => { setM(d); setFrom(d.from || ''); setFromName(d.from_name || ''); }).catch(loadFail(() => setM({})));
+  useEffect(() => { load(); }, []);
+  const save = async () => {
+    setBusy(true);
+    try { const d = await API.saveMailSettings({ from, from_name: fromName, ...(key ? { resend_key: key } : {}) }); setM(d); setKey(''); toast('Gespeichert', 'success'); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const test = async () => {
+    setBusy(true);
+    try { const d = await API.testMail(); toast('Testmail an ' + d.to + ' geschickt', 'success'); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const fld = { height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
+  if (!m) return <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>;
+  return (
+    <>
+      <SectionHead title="Mail-Versand" desc="Alle Mails der Cloud (Freigaben, Rechnungen, Erinnerungen) gehen über diesen Absender raus. Gilt für alle Nutzer."
+        right={<StatusPill on={m.active} onLabel="Resend aktiv" offLabel="Nicht eingerichtet"/>}/>
+      <SettingsCard title="Resend" desc="API-Key aus resend.com → API Keys. Die Absender-Domain muss dort verifiziert sein.">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>API-Key {m.has_key && <span style={{ color: 'var(--fg-4)', fontWeight: 400 }}>· gespeichert ({m.key_hint}), leer lassen = unverändert</span>}</span>
+            <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value.trim())} placeholder={m.has_key ? '••••••••' : 're_…'} aria-label="Resend API-Key" style={fld}/>
+          </label>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <label style={{ flex: '1 1 220px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Absender-Adresse</span>
+              <input type="email" value={from} onChange={(e) => setFrom(e.target.value)} placeholder="cloud@deine-domain.at" aria-label="Absender-Adresse" style={fld}/>
+            </label>
+            <label style={{ flex: '1 1 180px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Absender-Name</span>
+              <input value={fromName} onChange={(e) => setFromName(e.target.value)} placeholder="z. B. Nyza Studio" aria-label="Absender-Name" style={fld}/>
+            </label>
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            {m.has_key && <Btn variant="ghost" size="sm" disabled={busy} onClick={async () => { try { setM(await API.saveMailSettings({ clear_key: true })); } catch (e) { toast(e.message, 'error'); } }}>Key entfernen</Btn>}
+            <Btn variant="glass" size="sm" disabled={busy || !m.active} icon={Ic.mail(13)} onClick={test}>Testmail an mich</Btn>
+            <Btn variant="primary" size="sm" disabled={busy} icon={busy ? Ic.loader(13) : Ic.check(13)} onClick={save}>Speichern</Btn>
+          </div>
+        </div>
+      </SettingsCard>
+    </>
+  );
+}
+
 function UpdatesSection() {
   return (
     <>
@@ -2870,6 +2922,21 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
     {selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} aria-label="Maximale Anzahl (leer = unbegrenzt)" placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8, fontFamily: 'inherit' }}/>}
   </>) : null;
   const url = created ? location.origin + (basePath || '') + '/s/' + created.token : '';
+  // Mail the link (again). "Update" lists what was added since the last mail.
+  const [mailTo, setMailTo] = useState('');
+  const [mailMsg, setMailMsg] = useState('');
+  const [mailBusy, setMailBusy] = useState(false);
+  useEffect(() => { if (created?.notify_emails) setMailTo(created.notify_emails); }, [created?.id]);
+  const sendMail = async (update) => {
+    const list = mailTo.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean);
+    if (!list.length) { toast('Bitte eine E-Mail-Adresse eingeben', 'error'); return; }
+    setMailBusy(true);
+    try {
+      const d = await API.notifyShare(created.id, { emails: list, message: mailMsg, update, share_base: location.origin + (basePath || '') });
+      if (d.sent) { toast(d.sent + (d.sent === 1 ? ' Mail' : ' Mails') + ' verschickt', 'success'); setMailMsg(''); setCreated((c) => ({ ...c, notified_at: new Date().toISOString(), notify_emails: list.join(', '), new_since_mail: 0 })); onCreated && onCreated(); }
+      else toast(d.mail_configured ? 'Mail konnte nicht verschickt werden' : 'Mailversand ist noch nicht eingerichtet (Einstellungen → Mail-Versand)', 'error');
+    } catch (e) { toast(e.message, 'error'); } finally { setMailBusy(false); }
+  };
   const delShare = async () => {
     if (!created?.id) { setCreated(null); return; }
     try { await API.deleteShare(created.id); toast('Link gelöscht', 'success'); setCreated(null); onCreated && onCreated(); }
@@ -2905,6 +2972,23 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
                   ))}
                 </div>
               )}
+              <div style={{ padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                  <span style={{ color: 'var(--accent)', display: 'inline-flex' }}>{Ic.mail(15)}</span>
+                  <span style={{ fontSize: 13.5, fontWeight: 600, flex: 1 }}>Per Mail senden</span>
+                  {created.notified_at && <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>zuletzt {timeAgo(String(created.notified_at).replace('T', ' ').slice(0, 19))}</span>}
+                </div>
+                <input value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="kunde@firma.at, zweite@firma.at" aria-label="Empfänger" style={{ width: '100%', height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit' }}/>
+                <textarea value={mailMsg} onChange={(e) => setMailMsg(e.target.value)} rows={2} placeholder="Nachricht (optional)" aria-label="Nachricht" style={{ width: '100%', marginTop: 8, padding: '8px 12px', borderRadius: 'var(--r-sm)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit', resize: 'vertical' }}/>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
+                  {created.notified_at && folder && (
+                    <Btn variant="glass" size="sm" disabled={mailBusy} icon={Ic.rotate(13)} onClick={() => sendMail(true)}>
+                      Update senden{Number(created.new_since_mail) ? ' · ' + created.new_since_mail + ' neu' : ''}
+                    </Btn>
+                  )}
+                  <Btn variant="primary" size="sm" disabled={mailBusy} icon={mailBusy ? Ic.loader(13) : Ic.mail(13)} onClick={() => sendMail(false)}>{created.notified_at ? 'Link erneut senden' : 'Link senden'}</Btn>
+                </div>
+              </div>
               {/* Edit existing link settings in place */}
               <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
               {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
@@ -8250,6 +8334,7 @@ function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onCha
       ...(user?.is_primary ? [
         { key: 'workspaces', label: 'Kontogruppen', icon: Ic.grid },
         { key: 'branding', label: 'Marke & Vorschau', icon: Ic.sparkle },
+        { key: 'mail', label: 'Mail-Versand', icon: Ic.mail },
       ] : []),
       { key: 'cron', label: 'Cron-Jobs', icon: Ic.clock },
       ...(user?.is_primary ? [{ key: 'updates', label: 'Updates', icon: Ic.rotate }] : []),
@@ -8399,6 +8484,7 @@ function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onCha
           {adminBlock('users', 'Benutzer', 'Konten anlegen, Rollen und Rechte vergeben.', <UserAdminSection currentUser={user}/>)}
           {adminBlock('companies', 'Firmen', 'Mandanten für die Buchhaltung und wer darauf zugreifen darf.', <CompaniesAdminSection onChanged={() => API.companies().then((d) => setCompanies(d.companies || [])).catch(() => {})}/>)}
           {user?.is_primary && adminBlock('workspaces', 'Kontogruppen', 'Teams voneinander trennen. Nur Hauptadmin.', <WorkspacesAdminSection/>)}
+          {user?.is_primary && <SettingsBlock k="mail"><MailSection/></SettingsBlock>}
           {user?.is_primary && adminBlock('branding', 'Marke & Link-Vorschau', 'Name der Installation, App-Icon und Vorschau beim Teilen von Links. Nur Hauptadmin.', <BrandingSection/>)}
           {adminBlock('cron', 'Cron-Jobs', 'Hintergrund-Aufgaben wie Erinnerungen und Aufräumen.', <CronSection/>)}
           {user?.is_primary && <SettingsBlock k="updates"><UpdatesSection/></SettingsBlock>}
@@ -8424,6 +8510,8 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
   const isMobile = useIsMobile();
   const [tab, setTab] = useState('invoice');
   const [docs, setDocs] = useState(null);
+  const [docQ, setDocQ] = useState('');
+  const [docStatus, setDocStatus] = useState('all'); // all | open | overdue | paid
   const [subs, setSubs] = useState(null);
   const [products, setProducts] = useState([]);
   const [contacts, setContacts] = useState([]);
@@ -8587,6 +8675,27 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setSubEditing({ interval_unit: 'monthly', tax_rate: 20, active: 1 })}>Neues Abo</Btn>}/>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
+              {(() => { // recurring revenue: active Abos normalized to a year
+                const perYear = { monthly: 12, quarterly: 4, yearly: 1 };
+                const act = subs.filter((x) => x.active);
+                const net = act.reduce((a, x) => a + x.net_price * (perYear[x.interval_unit] || 12), 0);
+                const gross = act.reduce((a, x) => a + x.gross_price * (perYear[x.interval_unit] || 12), 0);
+                const next = act.filter((x) => x.current_period && !x.current_period.invoice_id).sort((a, b) => String(a.current_period.due_date).localeCompare(String(b.current_period.due_date)))[0];
+                const tile = (label, value, sub) => (
+                  <div style={{ flex: '1 1 180px', padding: '14px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>{label}</div>
+                    <div style={{ fontSize: 22, fontWeight: 650, fontFamily: 'var(--font-display)', fontVariantNumeric: 'tabular-nums', marginTop: 2 }}>{value}</div>
+                    {sub && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{sub}</div>}
+                  </div>
+                );
+                return (
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {tile('Wiederkehrend pro Jahr', fmtEUR(net), fmtEUR(gross) + ' brutto · ' + act.length + ' aktive Abos')}
+                    {tile('Pro Monat (Schnitt)', fmtEUR(net / 12), 'netto')}
+                    {tile('Nächste Abrechnung', next ? fmtDateShort(next.current_period.due_date) : '—', next ? next.name + (next.contact_name ? ' · ' + next.contact_name : '') : 'nichts offen')}
+                  </div>
+                );
+              })()}
               {subs.map((s) => {
                 const iv = SUB_INTERVALS[s.interval_unit] || s.interval_unit;
                 const cp = s.current_period;
@@ -8598,6 +8707,7 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
                         <span style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.name}</span>
                         <span style={{ fontSize: 9.5, fontWeight: 600, padding: '2px 7px', borderRadius: 999, background: 'var(--surface-hi)', color: 'var(--fg-3)' }}>{iv}</span>
                         {!s.active && <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--fg-4)', textTransform: 'uppercase' }}>pausiert</span>}
+                        {!!Number(s.auto_invoice) && s.active && <span title={Number(s.auto_send) ? 'Rechnung wird automatisch erstellt und verschickt' : 'Rechnung wird automatisch erstellt'} style={{ fontSize: 9.5, fontWeight: 600, padding: '2px 7px', borderRadius: 999, background: 'color-mix(in oklab, var(--accent) 16%, transparent)', color: 'var(--accent)' }}>{Number(s.auto_send) ? 'auto + Mail' : 'automatisch'}</span>}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
                         {s.contact_name || 'Ohne Kunde'}{cp ? ` · nächste Periode ${fmtDateShort(cp.due_date)}` : ''}
@@ -8623,9 +8733,39 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
         ) : docs.length === 0 ? (
           <EmptyHint icon={Ic.fileGen(40)} title={tab === 'offer' ? 'Keine Angebote' : 'Keine Rechnungen'} desc="Erstelle dein erstes Dokument. Tipp: Firmenprofil in den Einstellungen ausfüllen."
             actions={<><Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({ type: tab })}>{tab === 'offer' ? 'Neues Angebot' : 'Neue Rechnung'}</Btn><Btn variant="glass" size="md" icon={Ic.cog(14)} onClick={onOpenSettings}>Firmenprofil</Btn></>}/>
-        ) : (
+        ) : (() => {
+          // Search by customer, number, amount or text; status tabs with the sum of what's shown.
+          const q = docQ.trim().toLowerCase();
+          const qNum = q.replace(/[€\s.]/g, '').replace(',', '.');
+          const inStatus = (d) => docStatus === 'all' || (docStatus === 'paid' ? d.payment_status === 'paid' : docStatus === 'overdue' ? d.payment_status === 'overdue' : !['paid', 'overdue', 'accepted'].includes(d.payment_status));
+          const hit = (d) => !q || [d.number, d.contact_name, d.client_snapshot?.name, d.attn_name, d.intro_text, d.notes].some((v) => v && String(v).toLowerCase().includes(q))
+            || (qNum && /^[0-9.]+$/.test(qNum) && String(d.gross.toFixed(2)).includes(qNum));
+          const shown = docs.filter((d) => inStatus(d) && hit(d));
+          const count = (k) => docs.filter((d) => k === 'all' || (k === 'paid' ? d.payment_status === 'paid' : k === 'overdue' ? d.payment_status === 'overdue' : !['paid', 'overdue', 'accepted'].includes(d.payment_status))).length;
+          return (
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
-            {docs.map((d) => {
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+              <div style={{ flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: 8, height: 40, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-3)' }}>
+                {Ic.search(15)}
+                <input value={docQ} onChange={(e) => setDocQ(e.target.value)} placeholder="Kunde, Nummer oder Betrag suchen …" aria-label="Rechnungen durchsuchen"
+                  style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: 'var(--fg)', fontFamily: 'inherit', fontSize: 14 }}/>
+                {docQ && <IconBtn size={24} onClick={() => setDocQ('')}>{Ic.close(12)}</IconBtn>}
+              </div>
+              {tab === 'invoice' && (
+                <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', overflowX: 'auto' }}>
+                  {[['all', 'Alle'], ['open', 'Offen'], ['overdue', 'Überfällig'], ['paid', 'Bezahlt']].map(([k, l]) => (
+                    <button key={k} onClick={() => setDocStatus(k)} style={{ height: 32, padding: '0 12px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 560, whiteSpace: 'nowrap', background: docStatus === k ? 'var(--accent-grad)' : 'transparent', color: docStatus === k ? '#fff' : 'var(--fg-2)' }}>
+                      {l} <span style={{ opacity: 0.7, fontWeight: 500 }}>{count(k)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--fg-3)', margin: '0 4px 2px' }}>
+              {shown.length} {shown.length === 1 ? 'Dokument' : 'Dokumente'} · Summe <b style={{ color: 'var(--fg-2)', fontVariantNumeric: 'tabular-nums' }}>{fmtEUR(shown.reduce((a, d) => a + (Number(d.gross) || 0), 0))}</b> brutto
+            </div>
+            {shown.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13.5 }}>Nichts gefunden.</div>}
+            {shown.map((d) => {
               const st = DOC_STATUS[d.payment_status] || DOC_STATUS.open;
               const docKebabItems = () => [
                 { label: 'PDF öffnen', icon: Ic.eye(15), onClick: () => window.open(API.docPdfUrl(d.id, false), '_blank', 'noopener') },
@@ -8698,7 +8838,8 @@ function BuchhaltungApp({ onBack, onOpenSettings }) {
               );
             })}
           </div>
-        )}
+          );
+        })()}
       </div>
       {editing && <DocumentEditor doc={editing} contacts={contacts} products={products} activeCompany={activeCompany} onSave={saveDoc} onClose={() => setEditing(null)}
         onOpenPdf={(id) => window.open(API.docPdfUrl(id, false), '_blank', 'noopener')}/>}
@@ -8731,6 +8872,7 @@ function DocEmailModal({ doc, companyName, onClose }) {
   const [tpl, setTpl] = useState(null);
   const [saveTpl, setSaveTpl] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [cloudMail, setCloudMail] = useState(false); // Resend set up → send as a designed mail with the PDF
   const bodyRef = useRef(null);
   const isOffer = doc.type === 'offer';
   const fill = (s) => String(s || '')
@@ -8741,8 +8883,8 @@ function DocEmailModal({ doc, companyName, onClose }) {
     .replaceAll('{faellig}', (() => { if (!doc.doc_date) return ''; const d = new Date(doc.doc_date); d.setDate(d.getDate() + 14); return d.toLocaleDateString('de-DE'); })())
     .replaceAll('{firma}', companyName || '');
   useEffect(() => {
-    API.mailboxes().then((d) => { setBoxes(d.mailboxes || []); if (d.mailboxes?.[0]) setMbId(String(d.mailboxes[0].id)); }).catch(() => {});
-    API.docMailTemplates().then((d) => { const t = d.templates?.[doc.type] || {}; setTpl(d.templates); setSubject(fill(t.subject)); setBody(fill(t.body)); }).catch(() => {});
+    API.mailboxes().then((d) => { setBoxes(d.mailboxes || []); if (d.mailboxes?.[0]) setMbId((m) => m || String(d.mailboxes[0].id)); }).catch(() => {});
+    API.docMailTemplates().then((d) => { const t = d.templates?.[doc.type] || {}; setTpl(d.templates); setSubject(fill(t.subject)); setBody(fill(t.body)); if (d.cloud_mail) { setCloudMail(true); setMbId('0'); } }).catch(() => {});
   }, []);
   const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box' };
   const send = async () => {
@@ -8764,10 +8906,13 @@ function DocEmailModal({ doc, companyName, onClose }) {
           <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
-          {boxes.length === 0
-            ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Kein Postfach verbunden. Lege zuerst in der Mail-App ein Postfach an.</div>
-            : <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Absender-Postfach</span>
-                <select value={mbId} onChange={(e) => setMbId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>{boxes.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.email}</option>)}</select>
+          {boxes.length === 0 && !cloudMail
+            ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Kein Absender eingerichtet. Richte unter Einstellungen → Mail-Versand Resend ein oder lege in der Mail-App ein Postfach an.</div>
+            : <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Senden über</span>
+                <select value={mbId} onChange={(e) => setMbId(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>
+                  {cloudMail && <option value="0">Cloud-Mail (gestaltete Mail mit PDF)</option>}
+                  {boxes.map((b) => <option key={b.id} value={b.id}>{b.name} · {b.email}</option>)}
+                </select>
               </label>}
           <input value={to} onChange={(e) => setTo(e.target.value)} aria-label="An (E-Mail)" placeholder="An (E-Mail)" style={fld}/>
           <input value={cc} onChange={(e) => setCc(e.target.value)} aria-label="Cc (optional)" placeholder="Cc (optional)" style={fld}/>
@@ -10060,11 +10205,14 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
   const [startDate, setStartDate] = useState(sub.start_date || todayKeyLocal());
   const [active, setActive] = useState(sub.active != null ? !!sub.active : true);
   const [description, setDescription] = useState(sub.description || '');
+  const [autoInvoice, setAutoInvoice] = useState(!!Number(sub.auto_invoice));
+  const [autoSend, setAutoSend] = useState(!!Number(sub.auto_send));
   const [busy, setBusy] = useState(false);
+  const contact = contacts.find((c) => String(c.id) === String(contactId));
   const submit = async () => {
     if (!name.trim()) { toast('Name erforderlich', 'error'); return; }
     setBusy(true);
-    await onSave({ id: sub.id, name: name.trim(), contact_id: contactId || null, interval_unit: interval, net_price: Number(net) || 0, tax_rate: Number(taxRate) || 0, start_date: startDate || null, active: active ? 1 : 0, description: description.trim() || null });
+    await onSave({ id: sub.id, name: name.trim(), contact_id: contactId || null, interval_unit: interval, net_price: Number(net) || 0, tax_rate: Number(taxRate) || 0, start_date: startDate || null, active: active ? 1 : 0, description: description.trim() || null, auto_invoice: autoInvoice ? 1 : 0, auto_send: autoInvoice && autoSend ? 1 : 0 });
     setBusy(false);
   };
   const fld = { height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
@@ -10097,6 +10245,16 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 13.5 }}>
             <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}/> Aktiv (erzeugt fällige Perioden)
           </label>
+          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 13.5 }}>
+            <input type="checkbox" checked={autoInvoice} onChange={(e) => setAutoInvoice(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)', marginTop: 1 }}/>
+            <span>Rechnung automatisch erstellen<br/><span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>Am Fälligkeitstag landet die Rechnung in der Buchhaltung, du musst nicht dran denken. Braucht den Cronjob (Einstellungen → Cron-Jobs).</span></span>
+          </label>
+          {autoInvoice && (
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 13.5, marginLeft: 27 }}>
+              <input type="checkbox" checked={autoSend} onChange={(e) => setAutoSend(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)', marginTop: 1 }}/>
+              <span>Gleich per Mail an den Kunden schicken<br/><span style={{ fontSize: 11.5, color: contact && !contact.email ? 'var(--danger)' : 'var(--fg-3)' }}>{contact ? (contact.email ? 'an ' + contact.email + ' · über Einstellungen → Mail-Versand' : 'Beim Kunden ist keine E-Mail hinterlegt — dann wird nur erstellt.') : 'Ohne Kunden wird nur erstellt.'}</span></span>
+            </label>
+          )}
         </div>
         <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
@@ -10200,7 +10358,9 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
   useEffect(() => {
     const el = sheetBox.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setSheetScale(Math.min(1, el.clientWidth / 794)));
+    // Fit the whole page: limited by width and by height (minus padding and the caption line).
+    const pad = isMobile ? 24 : 56;
+    const ro = new ResizeObserver(() => setSheetScale(Math.max(0.2, Math.min(1, (el.clientWidth - pad) / 794, (el.clientHeight - pad - 26) / 1123))));
     ro.observe(el);
     return () => ro.disconnect();
   }, [showPreview]);
@@ -10240,8 +10400,20 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
       </div>
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        {/* Preview: an A4 sheet that shows what the PDF will look like */}
+        {showPreview && (
+          <div ref={sheetBox} style={{ flex: 1, minWidth: 0, overflow: 'auto', background: 'color-mix(in oklab, var(--bg) 70%, #000)', padding: isMobile ? 12 : 28, position: 'relative' }}>
+            {previewBusy && <div style={{ position: 'absolute', top: 10, right: 16, color: 'var(--fg-3)', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>{Ic.loader(13)} aktualisiert …</div>}
+            <div style={{ width: 794 * sheetScale, margin: '0 auto' }}>
+              <div style={{ height: 1123 * sheetScale, background: '#fff', borderRadius: 4, boxShadow: '0 20px 60px -20px rgba(0,0,0,0.6)', overflow: 'hidden' }}>
+                <iframe title="Vorschau" srcDoc={previewHtml ? PREVIEW_PAGE_CSS + previewHtml : ''} sandbox="" style={{ width: 794, height: 1123, border: 0, display: 'block', background: '#fff', transform: 'scale(' + sheetScale + ')', transformOrigin: '0 0' }}/>
+              </div>
+            </div>
+            <div style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--fg-4)', marginTop: 10 }}>{doc.id ? '' : 'Die Nummer wird beim Speichern vergeben · '}AGB-Seite und Seitenumbrüche siehst du im PDF</div>
+          </div>
+        )}
         {/* Form */}
-        <div data-scroll style={{ flex: wide ? '0 0 min(640px, 48%)' : 1, display: showPreview && !wide ? 'none' : 'block', overflowY: 'auto', borderRight: wide ? '1px solid var(--border)' : 'none' }}>
+        <div data-scroll style={{ flex: wide ? '0 0 min(640px, 48%)' : 1, display: showPreview && !wide ? 'none' : 'block', overflowY: 'auto', borderLeft: wide ? '1px solid var(--border)' : 'none' }}>
         <div style={{ padding: isMobile ? '16px 14px 40px' : '22px 26px 60px', display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 720, margin: '0 auto' }}>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <label style={{ flex: '2 1 220px', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -10342,18 +10514,6 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
         </div>
         </div>
 
-        {/* Preview: an A4 sheet that shows what the PDF will look like */}
-        {showPreview && (
-          <div style={{ flex: 1, minWidth: 0, overflow: 'auto', background: 'color-mix(in oklab, var(--bg) 70%, #000)', padding: isMobile ? 12 : 28, position: 'relative' }}>
-            {previewBusy && <div style={{ position: 'absolute', top: 10, right: 16, color: 'var(--fg-3)', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>{Ic.loader(13)} aktualisiert …</div>}
-            <div ref={sheetBox} style={{ width: '100%', maxWidth: 794, margin: '0 auto' }}>
-              <div style={{ height: 1123 * sheetScale, background: '#fff', borderRadius: 4, boxShadow: '0 20px 60px -20px rgba(0,0,0,0.6)', overflow: 'hidden' }}>
-                <iframe title="Vorschau" srcDoc={previewHtml ? PREVIEW_PAGE_CSS + previewHtml : ''} sandbox="" style={{ width: 794, height: 1123, border: 0, display: 'block', background: '#fff', transform: 'scale(' + sheetScale + ')', transformOrigin: '0 0' }}/>
-              </div>
-            </div>
-            <div style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--fg-4)', marginTop: 10 }}>{doc.id ? '' : 'Die Nummer wird beim Speichern vergeben · '}AGB-Seite und Seitenumbrüche siehst du im PDF</div>
-          </div>
-        )}
       </div>
     </div>
   );

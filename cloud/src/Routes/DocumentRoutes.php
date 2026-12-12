@@ -669,7 +669,7 @@ final class DocumentRoutes
                 if (!empty($saved[$t]['body'])) $out[$t]['body'] = (string)$saved[$t]['body'];
             }
         }
-        return Json::ok($res, ['templates' => $out]);
+        return Json::ok($res, ['templates' => $out, 'cloud_mail' => \Nyza\Mailer::resend() !== null]);
     }
 
     public static function putMailTemplate(Request $req, Response $res): Response
@@ -687,6 +687,43 @@ final class DocumentRoutes
         return Json::ok($res, ['ok' => true]);
     }
 
+    /** Mail a document with its PDF through the system mailer (Resend/SMTP), branded HTML. */
+    private static function mailDoc(int $uid, int $cid, array $d, string $to, string $subject, string $body): bool
+    {
+        $co = CompanyContext::profile($cid);
+        $isOffer = $d['type'] === 'offer';
+        $due = !$isOffer ? date('d.m.Y', strtotime($d['doc_date'] . ' +' . CompanyContext::paymentTermDays($cid) . ' days')) : null;
+        $sender = trim((string)($co['brand_name'] ?? '')) ?: trim((string)($co['legal_name'] ?? '')) ?: \Nyza\Brand::name();
+        $html = \Nyza\Mailer::html([
+            'title' => ($isOffer ? 'Angebot ' : 'Rechnung ') . $d['number'],
+            'intro' => $body !== '' ? $body : ($isOffer ? 'Anbei unser Angebot als PDF.' : 'Anbei die Rechnung als PDF.'),
+            'rows' => array_values(array_filter([
+                ['Betrag', number_format((float)$d['gross'], 2, ',', '.') . ' €'],
+                $due ? ['Fällig bis', $due] : null,
+                !empty($co['iban']) && !$isOffer ? ['IBAN', trim(chunk_split(preg_replace('/\s+/', '', (string)$co['iban']), 4, ' '))] : null,
+                !$isOffer ? ['Verwendungszweck', $d['number']] : null,
+            ])),
+            'footer' => $sender . (!empty($co['email']) ? ' · ' . $co['email'] : ''),
+        ]);
+        $pdf = self::renderPdfBytes($uid, $cid, $d);
+        return \Nyza\Mailer::send($to, $subject, ($body !== '' ? $body : $subject) . "\n\n— " . $sender, $co['email'] ?? null, $sender, $html,
+            [['name' => $d['number'] . '.pdf', 'mime' => 'application/pdf', 'data' => $pdf]]);
+    }
+
+    /** For automatic Abo invoices: mail to the contact's address. False if there is none or sending failed. */
+    public static function mailToCustomer(int $uid, int $cid, int $docId): bool
+    {
+        $d = self::fetchOne($cid, $docId);
+        if (!$d || !$d['contact_id']) return false;
+        $c = Database::pdo()->prepare('SELECT email FROM contacts WHERE id = ?');
+        $c->execute([(int)$d['contact_id']]);
+        $to = trim((string)$c->fetchColumn());
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
+        $ok = self::mailDoc($uid, $cid, $d, $to, 'Rechnung ' . $d['number'], '');
+        if ($ok) Database::pdo()->prepare("INSERT INTO activity (user_id, kind, payload) VALUES (?, 'doc_emailed', ?)")->execute([$uid, json_encode(['number' => $d['number'], 'to' => $to, 'auto' => true])]);
+        return $ok;
+    }
+
     public static function email(Request $req, Response $res, array $args): Response
     {
         $uid = (int)$req->getAttribute('uid');
@@ -697,6 +734,14 @@ final class DocumentRoutes
         $to = trim((string)($b['to'] ?? ''));
         if ($to === '') return Json::err($res, 'Empfänger fehlt', 422);
         $mbId = (int)($b['mailbox_id'] ?? 0);
+        if ($mbId === 0 && \Nyza\Mailer::resend()) { // "Cloud-Mail": the installation's Resend sender
+            if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return Json::err($res, 'Ungültige E-Mail-Adresse', 422);
+            $ok = self::mailDoc($uid, $cid, $d, $to, (string)($b['subject'] ?? $d['number']), (string)($b['body'] ?? ''));
+            if (!$ok) return Json::err($res, 'Senden fehlgeschlagen (Resend)', 502);
+            Database::pdo()->prepare("INSERT INTO activity (user_id, kind, payload) VALUES (?, 'doc_emailed', ?)")
+                ->execute([$uid, json_encode(['number' => $d['number'], 'to' => $to])]);
+            return Json::ok($res, ['ok' => true]);
+        }
         $mbStmt = Database::pdo()->prepare('SELECT * FROM mailboxes WHERE id = ? AND user_id = ?');
         $mbStmt->execute([$mbId, $uid]);
         $mb = $mbStmt->fetch();
