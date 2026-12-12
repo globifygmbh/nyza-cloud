@@ -978,9 +978,14 @@ function MigrateSection() {
   useEffect(() => { load(); return () => { stopRef.current = true; }; }, []);
   const fld = { height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
 
+  // localStorage, not sessionStorage: the key must survive a closed tab, it is the only way to resume.
+  const stepKey = () => { try { return localStorage.getItem('nyza.migrateStep'); } catch { return null; } };
+  const resync = async () => {
+    try { const d = await API.migrateResync(stepKey()); setJob(d.job); run(); } catch (e) { toast(e.message, 'error'); }
+  };
   const run = async () => {
     setRunning(true); stopRef.current = false;
-    const key = (() => { try { return sessionStorage.getItem('nyza.migrateStep'); } catch { return null; } })();
+    const key = stepKey();
     try {
       for (;;) {
         if (stopRef.current) break;
@@ -992,10 +997,10 @@ function MigrateSection() {
     finally { setRunning(false); }
   };
   const start = async () => {
-    if (!await confirmDialog({ title: 'Alle Daten hierher holen?', message: 'Alles auf diesem Server (Konten, Einstellungen) wird durch die Daten des alten Servers ersetzt. Danach meldest du dich mit deinen Zugangsdaten vom alten Server an.', confirmLabel: 'Umzug starten', danger: true })) return;
+    if (!await confirmDialog({ title: 'Alle Daten hierher holen?', message: 'Alles auf diesem Server (Konten, Einstellungen) wird durch die Daten des alten Servers ersetzt. Danach meldest du dich mit deinen Zugangsdaten vom alten Server an.\n\nBitte den alten Server während des Umzugs nicht benutzen — was dort währenddessen hochgeladen wird, holst du am Ende mit „Neue Dateien nachholen“.', confirmLabel: 'Umzug starten', danger: true })) return;
     try {
       const d = await API.migrateStart(url.trim(), inCode.trim());
-      try { sessionStorage.setItem('nyza.migrateStep', d.step_key); } catch {}
+      try { localStorage.setItem('nyza.migrateStep', d.step_key); } catch {}
       setJob(d.job); run();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -1040,15 +1045,18 @@ function MigrateSection() {
             <div style={{ fontSize: 13.5, fontWeight: 600 }}>{job.phase === 'done' ? 'Umzug abgeschlossen ✓' : running ? 'Umzug läuft … dieses Fenster offen lassen' : 'Umzug pausiert'}</div>
             <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>von {job.url}</div>
             {bar('Datenbank', job.phase === 'tables' ? job.table_i : job.tables_total, job.tables_total, (job.phase === 'tables' ? job.table_i : job.tables_total) + ' / ' + job.tables_total + ' Tabellen')}
-            {bar('Dateien', job.bytes_done, job.bytes_total, job.file_i + ' / ' + job.files_total + ' · ' + humanSize(job.bytes_done) + ' / ' + humanSize(job.bytes_total))}
+            {bar('Dateien', job.bytes_done + (job.bytes_part || 0), job.bytes_total, job.file_i + ' / ' + job.files_total + ' · ' + humanSize(job.bytes_done + (job.bytes_part || 0)) + ' / ' + humanSize(job.bytes_total))}
             <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
               {job.phase === 'done'
-                ? <Btn variant="primary" size="sm" onClick={() => { setToken(null); location.reload(); }}>Neu anmelden</Btn>
+                ? <>
+                    {stepKey() && <Btn variant="glass" size="sm" icon={Ic.rotate(13)} onClick={resync}>Neue Dateien nachholen</Btn>}
+                    <Btn variant="primary" size="sm" onClick={() => { setToken(null); location.reload(); }}>Neu anmelden</Btn>
+                  </>
                 : running
                   ? <Btn variant="glass" size="sm" onClick={() => { stopRef.current = true; }}>Pausieren</Btn>
                   : <Btn variant="primary" size="sm" icon={Ic.rotate(13)} onClick={run}>Weiter</Btn>}
             </div>
-            {job.phase === 'done' && <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 10, lineHeight: 1.5 }}>Melde dich jetzt mit deinen Zugangsdaten vom alten Server an. Danach einmal unter Mail-Versand speichern (neue Adresse für Mail-Links) und den Cronjob auf diesem Server einrichten.</div>}
+            {job.phase === 'done' && <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 10, lineHeight: 1.5 }}>Melde dich jetzt mit deinen Zugangsdaten vom alten Server an. Danach einmal unter Mail-Versand speichern (neue Adresse für Mail-Links) und den Cronjob auf diesem Server einrichten. <b style={{ color: 'var(--fg-2)' }}>Wichtig: auf dem alten Server den Umzugs-Code löschen</b> (Einstellungen → Umzug → Code löschen) — sonst kann man damit noch bis zum Ablauf alles abholen.</div>}
           </>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

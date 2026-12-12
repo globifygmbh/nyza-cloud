@@ -33,6 +33,7 @@ final class MigrateRoutes
 {
     private const BATCH = 400;
     private const STEP_SECONDS = 15;
+    private const FILE_CHUNK = 33554432; // 32 MB per request, so proxy timeouts (often 60 s) never cut a transfer
     // Never copied: the move itself, and things that belong to the new address.
     private const SKIP_KV = ['migrate_code', 'migrate_code_exp', 'migrate_job', 'app_url'];
 
@@ -47,7 +48,9 @@ final class MigrateRoutes
         $app->delete('/api/migrate/code', [self::class, 'deleteCode'])->add(new AuthMiddleware());
         $app->get('/api/migrate/status', [self::class, 'status'])->add(new AuthMiddleware());
         $app->post('/api/migrate/start', [self::class, 'start'])->add(new AuthMiddleware());
-        $app->post('/api/migrate/step', [self::class, 'step'])->add(new AuthMiddleware());
+        // No AuthMiddleware: the users table is replaced mid-move, so the step key from start() is the only credential.
+        $app->post('/api/migrate/step', [self::class, 'step']);
+        $app->post('/api/migrate/resync', [self::class, 'resync']);
     }
 
     private static function primary(Request $req): bool
@@ -75,12 +78,13 @@ final class MigrateRoutes
 
     private static function codeOk(Request $req): bool
     {
-        if (!RateLimiter::allowReq($req, 'migrate_export', 3000, 600, '')) return false;
+        // Only wrong codes are counted: a big move makes one request per file, far more than any fixed cap.
+        $bad = 'migrate_bad:' . RateLimiter::clientIp($req);
+        if (RateLimiter::exceeded($bad, 30, 600)) return false;
         $given = $req->getHeaderLine('X-Migrate-Code');
         $hash = Mailer::kv('migrate_code');
-        if ($given === '' || !$hash || (int)Mailer::kv('migrate_code_exp') < time()) return false;
-        if (hash_equals($hash, hash('sha256', $given))) return true;
-        RateLimiter::allow('migrate_bad', 20, 600); // count wrong codes
+        if ($given !== '' && $hash && (int)Mailer::kv('migrate_code_exp') >= time() && hash_equals($hash, hash('sha256', $given))) return true;
+        RateLimiter::allow($bad, 30, 600);
         return false;
     }
 
@@ -138,10 +142,14 @@ final class MigrateRoutes
         $root = Storage::root();
         $abs = realpath($root . '/' . (string)($req->getQueryParams()['path'] ?? ''));
         if (!$abs || !str_starts_with($abs, $root . DIRECTORY_SEPARATOR) || !is_file($abs)) return Json::err($res, 'Not found', 404);
+        $from = max(0, (int)($req->getQueryParams()['from'] ?? 0));
+        $len = max(0, min(self::FILE_CHUNK, filesize($abs) - $from));
         while (ob_get_level() > 0) { @ob_end_clean(); }
         header('Content-Type: application/octet-stream');
-        header('Content-Length: ' . filesize($abs));
-        readfile($abs);
+        header('Content-Length: ' . $len);
+        $in = fopen($abs, 'rb'); $out = fopen('php://output', 'wb');
+        fseek($in, $from);
+        stream_copy_to_stream($in, $out, $len);
         exit;
     }
 
@@ -153,6 +161,35 @@ final class MigrateRoutes
         return $j ? json_decode($j, true) : null;
     }
 
+    /** The source's table + file list: far too big for app_kv (TEXT, 64 KB), so it lives in a temp file. */
+    private static function manifestPath(): string
+    {
+        return Storage::temp() . '/migrate_manifest.json';
+    }
+
+    private static function saveManifest(array $m): void
+    {
+        if (file_put_contents(self::manifestPath(), json_encode($m)) === false) throw new \DomainException('Temp-Ordner nicht beschreibbar', 500);
+    }
+
+    private static function manifest_(): array
+    {
+        $m = json_decode((string)@file_get_contents(self::manifestPath()), true);
+        if (!is_array($m)) throw new \DomainException('Dateiliste des Umzugs fehlt — bitte den Umzug neu starten', 409);
+        return $m;
+    }
+
+    private static function stepOk(Request $req, array $j): bool
+    {
+        $sk = $req->getHeaderLine('X-Migrate-Step');
+        return $sk !== '' && hash_equals((string)($j['step_key'] ?? ''), $sk);
+    }
+
+    private static function pub(array $j): array
+    {
+        return array_diff_key($j, ['code' => 1, 'step_key' => 1]);
+    }
+
     private static function saveJob(?array $j): void
     {
         Mailer::kvSet('migrate_job', $j ? json_encode($j) : null);
@@ -162,7 +199,7 @@ final class MigrateRoutes
     {
         $ch = curl_init(rtrim($j['url'], '/') . $path);
         $fh = $toFile ? fopen($toFile, 'wb') : null;
-        curl_setopt_array($ch, [CURLOPT_HTTPHEADER => ['X-Migrate-Code: ' . $j['code']], CURLOPT_TIMEOUT => 300, CURLOPT_FOLLOWLOCATION => true, CURLOPT_FAILONERROR => false]);
+        curl_setopt_array($ch, [CURLOPT_HTTPHEADER => ['X-Migrate-Code: ' . $j['code']], CURLOPT_TIMEOUT => 120, CURLOPT_FOLLOWLOCATION => true, CURLOPT_FAILONERROR => false]);
         if ($fh) curl_setopt($ch, CURLOPT_FILE, $fh); else curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         $body = curl_exec($ch);
         $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -180,7 +217,7 @@ final class MigrateRoutes
         if (!self::primary($req)) return Json::err($res, 'Nur Hauptadmin', 403, 'forbidden');
         $j = self::job();
         $hasCode = Mailer::kv('migrate_code') && (int)Mailer::kv('migrate_code_exp') > time();
-        return Json::ok($res, ['job' => $j ? array_diff_key($j, ['code' => 1, 'manifest' => 1, 'step_key' => 1]) : null, 'code_active' => $hasCode, 'code_expires' => $hasCode ? date('d.m.Y H:i', (int)Mailer::kv('migrate_code_exp')) : null]);
+        return Json::ok($res, ['job' => $j ? self::pub($j) : null, 'code_active' => $hasCode, 'code_expires' => $hasCode ? date('d.m.Y H:i', (int)Mailer::kv('migrate_code_exp')) : null]);
     }
 
     public static function start(Request $req, Response $res): Response
@@ -199,11 +236,30 @@ final class MigrateRoutes
         if (($m['schema'] ?? '') !== self::schemaVersion()) {
             return Json::err($res, 'Beide Server müssen auf demselben Stand sein (alt: ' . ($m['schema'] ?? '?') . ', neu: ' . self::schemaVersion() . '). Bitte vorher beide aktualisieren.', 409, 'schema');
         }
-        $j += ['step_key' => bin2hex(random_bytes(16)), 'phase' => 'tables', 'table_i' => 0, 'offset' => 0, 'file_i' => 0, 'manifest' => $m,
-            'tables_total' => count($m['tables']), 'files_total' => count($m['files']),
-            'bytes_total' => array_sum(array_column($m['files'], 'size')), 'bytes_done' => 0, 'started' => date('c')];
+        self::saveManifest($m);
+        $j += ['step_key' => bin2hex(random_bytes(16)), 'phase' => 'tables', 'table_i' => 0, 'offset' => 0, 'tables_total' => count($m['tables']), 'started' => date('c')] + self::fileState($m);
         self::saveJob($j);
-        return Json::ok($res, ['job' => array_diff_key($j, ['code' => 1, 'manifest' => 1, 'step_key' => 1]), 'step_key' => $j['step_key']]);
+        return Json::ok($res, ['job' => self::pub($j), 'step_key' => $j['step_key']]);
+    }
+
+    private static function fileState(array $m): array
+    {
+        return ['file_i' => 0, 'files_total' => count($m['files']), 'bytes_total' => array_sum(array_column($m['files'], 'size')), 'bytes_done' => 0, 'bytes_part' => 0];
+    }
+
+    /** After the move: fetch a fresh file list and copy what was uploaded on the old server meanwhile (existing files are skipped). */
+    public static function resync(Request $req, Response $res): Response
+    {
+        $j = self::job();
+        if (!$j || !self::stepOk($req, $j)) return Json::err($res, 'Nicht erlaubt', 403, 'forbidden');
+        if ($j['phase'] !== 'done') return Json::err($res, 'Der Umzug läuft noch', 409);
+        $m = self::manifest_();
+        $m['files'] = self::call($j, '/api/migrate/export/manifest')['files'] ?? [];
+        self::saveManifest($m);
+        $j = array_merge($j, ['phase' => 'files'], self::fileState($m));
+        unset($j['finished']);
+        self::saveJob($j);
+        return Json::ok($res, ['job' => self::pub($j)]);
     }
 
     /** One slice of work (≈15 s). The browser calls this until phase === 'done'. */
@@ -211,13 +267,12 @@ final class MigrateRoutes
     {
         $j = self::job();
         if (!$j) return Json::err($res, 'Kein Umzug gestartet', 404);
-        // The users table is replaced during the move, so after that the step key from start() is what counts.
-        $sk = $req->getHeaderLine('X-Migrate-Step');
-        if (!self::primary($req) && !($sk !== '' && hash_equals((string)($j['step_key'] ?? ''), $sk))) return Json::err($res, 'Nur Hauptadmin', 403, 'forbidden');
+        if (!self::stepOk($req, $j)) return Json::err($res, 'Nicht erlaubt', 403, 'forbidden');
         @set_time_limit(120);
         $until = time() + self::STEP_SECONDS;
         $pdo = Database::pdo();
-        $tables = $j['manifest']['tables'];
+        $m = self::manifest_();
+        $tables = $m['tables'];
 
         while ($j['phase'] === 'tables' && time() < $until) {
             if ($j['table_i'] >= count($tables)) { $j['phase'] = 'files'; break; }
@@ -244,24 +299,41 @@ final class MigrateRoutes
             self::saveJob($j);
         }
 
-        $files = $j['manifest']['files'];
+        $files = $m['files'];
         $root = Storage::root();
-        while ($j['phase'] === 'files' && time() < $until) {
-            if ($j['file_i'] >= count($files)) { $j['phase'] = 'done'; $j['finished'] = date('c'); break; }
-            $f = $files[$j['file_i']];
-            $rel = str_replace(['..', '\\'], ['', '/'], (string)$f['path']);
-            $abs = $root . '/' . $rel;
-            if (!is_file($abs) || filesize($abs) !== (int)$f['size']) { // already there → skip (resume)
-                if (!is_dir(dirname($abs))) mkdir(dirname($abs), 0775, true);
-                self::call($j, '/api/migrate/export/file?path=' . rawurlencode($rel), $abs . '.part');
-                if (filesize($abs . '.part') !== (int)$f['size']) { @unlink($abs . '.part'); throw new \DomainException('Datei unvollständig übertragen: ' . $rel . ' — bitte „Weiter“ drücken', 502); }
-                rename($abs . '.part', $abs);
+        try {
+            while ($j['phase'] === 'files' && time() < $until) {
+                if ($j['file_i'] >= count($files)) { $j['phase'] = 'done'; $j['finished'] = date('c'); break; }
+                $f = $files[$j['file_i']];
+                $size = (int)$f['size'];
+                $rel = str_replace(['..', '\\'], ['', '/'], (string)$f['path']);
+                $abs = $root . '/' . $rel;
+                $part = $abs . '.part';
+                if (!is_file($abs) || filesize($abs) !== $size) { // already there → skip (resume)
+                    if (!is_dir(dirname($abs))) mkdir(dirname($abs), 0775, true);
+                    clearstatcache(true, $part);
+                    $have = is_file($part) ? filesize($part) : 0;
+                    if ($have > $size) { unlink($part); $have = 0; }
+                    if ($have < $size) { // one 32 MB slice per call, appended; a cut-off slice is simply asked for again
+                        $tmp = $part . '.slice';
+                        self::call($j, '/api/migrate/export/file?path=' . rawurlencode($rel) . '&from=' . $have, $tmp);
+                        $got = filesize($tmp);
+                        if ($got !== min(self::FILE_CHUNK, $size - $have)) { @unlink($tmp); throw new \DomainException('Übertragung unterbrochen: ' . $rel . ' — bitte „Weiter“ drücken', 502); }
+                        $in = fopen($tmp, 'rb'); $out = fopen($part, 'ab');
+                        stream_copy_to_stream($in, $out); fclose($in); fclose($out); unlink($tmp);
+                        $have += $got;
+                    }
+                    $j['bytes_part'] = $have;
+                    if ($have < $size) continue; // same file, next slice
+                    rename($part, $abs);
+                }
+                $j['bytes_done'] += $size;
+                $j['bytes_part'] = 0;
+                $j['file_i']++;
             }
-            $j['bytes_done'] += (int)$f['size'];
-            $j['file_i']++;
-            self::saveJob($j);
+        } finally {
+            self::saveJob($j); // once per step: the job is small, but a write per file adds up over 100k files
         }
-        self::saveJob($j);
-        return Json::ok($res, ['job' => array_diff_key($j, ['code' => 1, 'manifest' => 1, 'step_key' => 1])]);
+        return Json::ok($res, ['job' => self::pub($j)]);
     }
 }

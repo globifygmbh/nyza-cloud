@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Server-to-server move between two throwaway instances: source (with data, files,
-# an encrypted folder) → empty target. Checks rows, file bytes, login with the old
-# password, and that the encrypted folder still opens on the new server.
+# an encrypted folder, 1500 small files, a 70 MB file) → empty target. Checks rows,
+# file bytes (incl. a big file in 32 MB slices resumed from a half-done .part),
+# login with the old password, the encrypted folder, and catching up files that
+# were uploaded on the old server after the move.
 # Needs: php (sodium), mysql CLI with passwordless local root. Run: bash tests/migrate.sh
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/../cloud" && pwd)"
@@ -45,23 +47,34 @@ EID=$(curl -s "${A[@]}" -H 'Content-Type: application/json' -X POST -d '{"name":
 ETOK=$(curl -s "${A[@]}" -H 'Content-Type: application/json' -X POST -d '{"password":"geheim-ordner-1"}' http://127.0.0.1:8795/api/folders/$EID/open | j token)
 curl -s "${A[@]}" -H "X-Folder-Key: $EID:$ETOK" -F "folder_id=$EID" -F "file=@$TMP/a.txt;filename=Tagebuch.txt" http://127.0.0.1:8795/api/files >/dev/null
 CODE=$(curl -s "${A[@]}" -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8795/api/migrate/code | j code)
+# Bulk + big files straight into the source storage (the move copies the whole storage tree).
+mkdir -p "$TMP/src/storage/files/bulk" "$TMP/dst/storage/files/bulk"
+for i in $(seq 1 1500); do printf "file-$i" > "$TMP/src/storage/files/bulk/f$i.txt"; done
+head -c 73400320 /dev/urandom > "$TMP/src/storage/files/bulk/big.bin"
+head -c 10485760 "$TMP/src/storage/files/bulk/big.bin" > "$TMP/dst/storage/files/bulk/big.bin.part" # an earlier, cut-off attempt
 
 D=$(tok 8796 newpass123); B=(-H "Authorization: Bearer $D" -H 'Content-Type: application/json')
 check "wrong code refused" 403 "$(curl -s -o /dev/null -w '%{http_code}' "${B[@]}" -X POST -d '{"url":"http://127.0.0.1:8795","code":"falsch"}' http://127.0.0.1:8796/api/migrate/start)"
 START=$(curl -s "${B[@]}" -X POST -d '{"url":"http://127.0.0.1:8795","code":"'$CODE'"}' http://127.0.0.1:8796/api/migrate/start)
 KEY=$(echo "$START" | j step_key)
-for i in $(seq 1 40); do
-  P=$(curl -s "${B[@]}" -H "X-Migrate-Step: $KEY" -X POST -d '{}' http://127.0.0.1:8796/api/migrate/step | j job.phase)
+check "step without the key refused" 403 "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -X POST -d '{}' http://127.0.0.1:8796/api/migrate/step)"
+steps() { for i in $(seq 1 60); do # no login on purpose: the step key alone must carry the move
+  P=$(curl -s -H 'Content-Type: application/json' -H "X-Migrate-Step: $KEY" -X POST -d '{}' http://127.0.0.1:8796/api/migrate/step | j job.phase)
   [ "$P" = "done" ] && break
-done
+done; }
+steps
 check "move finished" done "$P"
 for t in users folders files; do
   check "rows in $t" "$(mysql -uroot -N nyza_mig_src -e "SELECT COUNT(*) FROM $t")" "$(mysql -uroot -N nyza_mig_dst -e "SELECT COUNT(*) FROM $t")"
 done
-check "file bytes identical" "$(cd "$TMP/src/storage/files" && find . -type f -exec shasum {} \; | sort | shasum)" "$(cd "$TMP/dst/storage/files" && find . -type f ! -name '*.part' -exec shasum {} \; | sort | shasum)"
+check "file bytes identical" "$(cd "$TMP/src/storage/files" && find . -type f -exec shasum {} \; | sort | shasum)" "$(cd "$TMP/dst/storage/files" && find . -type f -exec shasum {} \; | sort | shasum)"
 N=$(tok 8796 oldpass123)
 check "login on new server with the old password" yes "$([ -n "$N" ] && echo yes || echo no)"
 NT=$(curl -s -H "Authorization: Bearer $N" -H 'Content-Type: application/json' -X POST -d '{"password":"geheim-ordner-1"}' http://127.0.0.1:8796/api/folders/$EID/open | j token)
 check "encrypted folder opens on new server" "Tagebuch.txt" "$(curl -s -H "Authorization: Bearer $N" -H "X-Folder-Key: $EID:$NT" http://127.0.0.1:8796/api/folders/$EID | j files.0.name)"
+curl -s "${A[@]}" -F "file=@$TMP/a.txt;filename=Nachzuegler.txt" http://127.0.0.1:8795/api/files >/dev/null
+check "catch-up refused without the key" 403 "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8796/api/migrate/resync)"
+curl -s -H "X-Migrate-Step: $KEY" -X POST http://127.0.0.1:8796/api/migrate/resync >/dev/null; steps
+check "catch-up copies files uploaded after the move" "$(cd "$TMP/src/storage/files" && find . -type f | sort | shasum)" "$(cd "$TMP/dst/storage/files" && find . -type f | sort | shasum)"
 check "second move into a non-empty server refused" 409 "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $N" -H 'Content-Type: application/json' -X POST -d '{"url":"http://127.0.0.1:8795","code":"'$CODE'"}' http://127.0.0.1:8796/api/migrate/start)"
 exit $fail

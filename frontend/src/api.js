@@ -299,6 +299,7 @@ export const API = {
   migrateDeleteCode: () => request('/api/migrate/code', { method: 'DELETE' }),
   migrateStart:      (url, code) => request('/api/migrate/start', { method: 'POST', body: { url, code } }),
   migrateStep:       (stepKey) => request('/api/migrate/step', { method: 'POST', body: {}, headers: stepKey ? { 'X-Migrate-Step': stepKey } : {} }),
+  migrateResync:     (stepKey) => request('/api/migrate/resync', { method: 'POST', body: {}, headers: stepKey ? { 'X-Migrate-Step': stepKey } : {} }),
   mailSettings:     () => request('/api/mail-settings'),
   saveMailSettings: (body) => request('/api/mail-settings', { method: 'PUT', body }),
   testMail:         () => request('/api/mail-settings/test', { method: 'POST', body: {} }),

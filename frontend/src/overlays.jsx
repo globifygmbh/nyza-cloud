@@ -55,7 +55,7 @@ export function ConfirmHost() {
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: '2px 0 6px', letterSpacing: -0.3 }}>
               {dlg.title || 'Bist du sicher?'}
             </h2>
-            {dlg.message && <p style={{ fontSize: 13.5, lineHeight: 1.5, color: 'var(--fg-2)', margin: 0 }}>{dlg.message}</p>}
+            {dlg.message && <p style={{ fontSize: 13.5, lineHeight: 1.5, color: 'var(--fg-2)', margin: 0, whiteSpace: 'pre-line' }}>{dlg.message}</p>}
           </div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 24 }}>
