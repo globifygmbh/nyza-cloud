@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Nyza\Routes;
 
 use Nyza\CompanyContext;
+use Nyza\WorkspaceContext;
 use Nyza\Database;
 use Nyza\Json;
 use Nyza\Middleware\AuthMiddleware;
@@ -33,6 +34,7 @@ final class ContactRoutes
             $g->get('',        [self::class, 'list']);
             $g->post('',       [self::class, 'create']);
             $g->get('/{id}',   [self::class, 'show']);
+            $g->get('/{id}/overview', [self::class, 'overview']);
             $g->patch('/{id}', [self::class, 'update']);
             $g->delete('/{id}',[self::class, 'delete']);
         })->add(new AuthMiddleware());
@@ -146,6 +148,67 @@ final class ContactRoutes
         // name is required on create; guarantee it's present
         if ($withDefaults && !isset($out['name'])) $out['name'] = trim((string)($b['name'] ?? ''));
         return $out;
+    }
+
+    /** Everything about one customer in one call: invoices and offers, times, tasks, portals, totals. */
+    public static function overview(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $cid = CompanyContext::active($req, $uid);
+        $id = (int)$args['id'];
+        if (!self::fetchOne($cid, $id)) return Json::err($res, 'Not found', 404);
+        $pdo = Database::pdo();
+        $wid = WorkspaceContext::of($uid);
+        $today = date('Y-m-d');
+        $term = CompanyContext::paymentTermDays($cid);
+
+        $s = $pdo->prepare("SELECT id, type, number, status, doc_date, gross, paid_at FROM documents WHERE contact_id = ? AND company_id = ? AND type IN ('invoice', 'offer') ORDER BY doc_date DESC, id DESC");
+        $s->execute([$id, $cid]);
+        $sum = ['paid' => 0.0, 'open' => 0.0, 'overdue' => 0.0];
+        $docs = [];
+        foreach ($s->fetchAll() as $d) {
+            $state = (string)$d['status'];
+            if ($d['type'] === 'invoice' && $state !== 'draft') {
+                $due = date('Y-m-d', strtotime(substr((string)$d['doc_date'], 0, 10) . ' +' . $term . ' days'));
+                $state = $d['paid_at'] ? 'paid' : ($due < $today ? 'overdue' : 'open');
+                $sum[$state === 'paid' ? 'paid' : 'open'] += (float)$d['gross'];
+                if ($state === 'overdue') $sum['overdue'] += (float)$d['gross'];
+            }
+            $docs[] = ['id' => (int)$d['id'], 'type' => $d['type'], 'number' => $d['number'], 'doc_date' => $d['doc_date'], 'gross' => (float)$d['gross'], 'state' => $state];
+        }
+
+        $s = $pdo->prepare('SELECT t.id, t.task, t.started_at, t.ended_at, t.invoice_id, TIMESTAMPDIFF(MINUTE, t.started_at, t.ended_at) AS minutes, u.name AS user_name '
+            . 'FROM time_entries t LEFT JOIN users u ON u.id = t.user_id WHERE t.contact_id = ? AND t.workspace_id = ? ORDER BY t.started_at DESC');
+        $s->execute([$id, $wid]);
+        $times = $s->fetchAll();
+        $minutes = array_sum(array_map(static fn($t) => (int)$t['minutes'], $times));
+        $unbilled = array_sum(array_map(static fn($t) => $t['invoice_id'] ? 0 : (int)$t['minutes'], $times));
+
+        $s = $pdo->prepare('SELECT id, title, due_date, done_at FROM tasks WHERE contact_id = ? AND workspace_id = ? ORDER BY (done_at IS NOT NULL), (due_date IS NULL), due_date, id DESC LIMIT 60');
+        $s->execute([$id, $wid]);
+        $tasks = array_map(static fn($t) => ['id' => (int)$t['id'], 'title' => $t['title'], 'due_date' => $t['due_date'], 'done' => $t['done_at'] !== null], $s->fetchAll());
+
+        $s = $pdo->prepare('SELECT id, name, token, created_at FROM portals WHERE contact_id = ? AND user_id = ? ORDER BY created_at DESC');
+        $s->execute([$id, $uid]);
+
+        return Json::ok($res, [
+            'documents' => $docs,
+            'totals' => $sum + ['minutes' => $minutes, 'minutes_unbilled' => $unbilled],
+            'times' => array_map(static fn($t) => ['id' => (int)$t['id'], 'task' => $t['task'], 'started_at' => $t['started_at'], 'minutes' => $t['minutes'] !== null ? (int)$t['minutes'] : null, 'billed' => $t['invoice_id'] !== null, 'user_name' => $t['user_name']], array_slice($times, 0, 50)),
+            'tasks' => $tasks,
+            'portals' => array_map(static fn($p) => ['id' => (int)$p['id'], 'name' => $p['name'], 'token' => $p['token']], $s->fetchAll()),
+        ]);
+    }
+
+    /** A contact id the user may link (times, tasks): one of their Kontogruppe's companies, or their own legacy row. */
+    public static function accessibleId(int $uid, $v): ?int
+    {
+        if ($v === null || $v === '' || (int)$v <= 0) return null;
+        $s = Database::pdo()->prepare('SELECT company_id, user_id FROM contacts WHERE id = ?');
+        $s->execute([(int)$v]);
+        $c = $s->fetch();
+        if (!$c) return null;
+        return CompanyContext::isMember($uid, (int)$c['company_id']) || (int)$c['user_id'] === $uid ? (int)$v : null;
     }
 
     private static function fetchOne(int $cid, int $id): ?array

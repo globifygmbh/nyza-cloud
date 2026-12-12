@@ -162,10 +162,7 @@ final class TimeRoutes
     /** Validate a contact id belongs to the user; otherwise null. */
     private static function contactId(int $uid, $v): ?int
     {
-        if ($v === null || $v === '' || (int)$v <= 0) return null;
-        $s = Database::pdo()->prepare('SELECT 1 FROM contacts WHERE id = ? AND user_id = ?');
-        $s->execute([(int)$v, $uid]);
-        return $s->fetch() ? (int)$v : null;
+        return ContactRoutes::accessibleId($uid, $v);
     }
 
     /**

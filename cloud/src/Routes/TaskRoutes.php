@@ -46,8 +46,8 @@ final class TaskRoutes
         if (!empty($qp['owner']))    { $where .= ' AND t.user_id = ?';     $params[] = (int)$qp['owner']; }
         if (!empty($qp['mine']))     { $where .= ' AND (t.assignee_id = ? OR t.user_id = ?)'; $params[] = $uid; $params[] = $uid; }
         $stmt = $pdo->prepare(
-            'SELECT t.*, cu.name AS created_by_name, au.name AS assignee_name FROM tasks t '
-            . 'LEFT JOIN users cu ON cu.id = t.user_id LEFT JOIN users au ON au.id = t.assignee_id '
+            'SELECT t.*, cu.name AS created_by_name, au.name AS assignee_name, ct.name AS contact_name FROM tasks t '
+            . 'LEFT JOIN users cu ON cu.id = t.user_id LEFT JOIN users au ON au.id = t.assignee_id LEFT JOIN contacts ct ON ct.id = t.contact_id '
             . "WHERE $where ORDER BY (t.due_date IS NULL), t.due_date ASC, t.priority DESC, t.id DESC"
         );
         $stmt->execute($params);
@@ -58,8 +58,8 @@ final class TaskRoutes
     {
         $uid = (int)$req->getAttribute('uid');
         $stmt = Database::pdo()->prepare(
-            'SELECT t.*, cu.name AS created_by_name, au.name AS assignee_name FROM tasks t '
-            . 'LEFT JOIN users cu ON cu.id = t.user_id LEFT JOIN users au ON au.id = t.assignee_id '
+            'SELECT t.*, cu.name AS created_by_name, au.name AS assignee_name, ct.name AS contact_name FROM tasks t '
+            . 'LEFT JOIN users cu ON cu.id = t.user_id LEFT JOIN users au ON au.id = t.assignee_id LEFT JOIN contacts ct ON ct.id = t.contact_id '
             . 'WHERE t.archived_at IS NOT NULL AND t.workspace_id = ? ORDER BY t.archived_at DESC'
         );
         $stmt->execute([WorkspaceContext::of($uid)]);
@@ -89,9 +89,9 @@ final class TaskRoutes
         $assignee = self::validUser($b['assignee_id'] ?? null, $wid);
 
         $stmt = Database::pdo()->prepare(
-            'INSERT INTO tasks (user_id, workspace_id, title, notes, due_date, due_time, priority, assignee_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO tasks (user_id, workspace_id, title, notes, due_date, due_time, priority, assignee_id, contact_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$uid, $wid, $title, $notes, $due, $dueTime, $priority, $assignee]);
+        $stmt->execute([$uid, $wid, $title, $notes, $due, $dueTime, $priority, $assignee, ContactRoutes::accessibleId($uid, $b['contact_id'] ?? null)]);
         $id = (int)Database::pdo()->lastInsertId();
         return Json::ok($res, ['task' => self::shape(self::fetchOne($uid, $id))], 201);
     }
@@ -139,6 +139,10 @@ final class TaskRoutes
         if (array_key_exists('assignee_id', $b)) {
             $sets[] = 'assignee_id = ?';
             $params[] = self::validUser($b['assignee_id'], WorkspaceContext::of($uid));
+        }
+        if (array_key_exists('contact_id', $b)) {
+            $sets[] = 'contact_id = ?';
+            $params[] = ContactRoutes::accessibleId($uid, $b['contact_id']);
         }
 
         if ($sets) {
@@ -241,8 +245,8 @@ final class TaskRoutes
     private static function fetchOne(int $uid, int $id): ?array
     {
         $stmt = Database::pdo()->prepare(
-            'SELECT t.*, cu.name AS created_by_name, au.name AS assignee_name FROM tasks t '
-            . 'LEFT JOIN users cu ON cu.id = t.user_id LEFT JOIN users au ON au.id = t.assignee_id '
+            'SELECT t.*, cu.name AS created_by_name, au.name AS assignee_name, ct.name AS contact_name FROM tasks t '
+            . 'LEFT JOIN users cu ON cu.id = t.user_id LEFT JOIN users au ON au.id = t.assignee_id LEFT JOIN contacts ct ON ct.id = t.contact_id '
             . 'WHERE t.id = ? AND t.workspace_id = ?'
         );
         $stmt->execute([$id, WorkspaceContext::of($uid)]);
@@ -264,6 +268,8 @@ final class TaskRoutes
             'created_at'  => $row['created_at'],
             'assignee_id' => isset($row['assignee_id']) && $row['assignee_id'] !== null ? (int)$row['assignee_id'] : null,
             'assignee_name' => $row['assignee_name'] ?? null,
+            'contact_id' => isset($row['contact_id']) && $row['contact_id'] !== null ? (int)$row['contact_id'] : null,
+            'contact_name' => $row['contact_name'] ?? null,
             'created_by'  => isset($row['user_id']) ? (int)$row['user_id'] : null,
             'created_by_name' => $row['created_by_name'] ?? null,
         ];

@@ -380,6 +380,7 @@ export const API = {
   contacts:      (opts = {}) => request('/api/contacts' + (opts.customers ? '?customers=1' : '') + (opts.q ? (opts.customers ? '&' : '?') + 'q=' + encodeURIComponent(opts.q) : '')),
   newContact:    (body) => request('/api/contacts', { method: 'POST', body }),
   updateContact: (id, body) => request('/api/contacts/' + id, { method: 'PATCH', body }),
+  contactOverview: (id) => request('/api/contacts/' + id + '/overview'),
   deleteContact: (id) => request('/api/contacts/' + id, { method: 'DELETE' }),
   contactsImportPreview: (file) => { const fd = new FormData(); fd.append('file', file); return request('/api/import/contacts/preview', { method: 'POST', body: fd }); },
   contactsImportCommit:  (file) => { const fd = new FormData(); fd.append('file', file); return request('/api/import/contacts/commit', { method: 'POST', body: fd }); },

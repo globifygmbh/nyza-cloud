@@ -6909,8 +6909,8 @@ function TasksApp({ onBack }) {
   };
   const save = async (data) => {
     try {
-      if (data.id) await API.updateTask(data.id, { title: data.title, notes: data.notes, due_date: data.due_date, due_time: data.due_time, priority: data.priority, assignee_id: data.assignee_id });
-      else await API.newTask({ title: data.title, notes: data.notes, due_date: data.due_date, due_time: data.due_time, priority: data.priority, assignee_id: data.assignee_id });
+      if (data.id) await API.updateTask(data.id, { title: data.title, notes: data.notes, due_date: data.due_date, due_time: data.due_time, priority: data.priority, assignee_id: data.assignee_id, contact_id: data.contact_id });
+      else await API.newTask({ title: data.title, notes: data.notes, due_date: data.due_date, due_time: data.due_time, priority: data.priority, assignee_id: data.assignee_id, contact_id: data.contact_id });
       setEditing(null); load();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -6953,7 +6953,7 @@ function TasksApp({ onBack }) {
         <span style={{ width: 8, height: 8, borderRadius: '50%', background: prio.dot, flexShrink: 0 }} title={'Priorität: ' + prio.label}/>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textDecoration: archivedRow ? 'line-through' : 'none', color: archivedRow ? 'var(--fg-3)' : 'var(--fg)' }}>{t.title}</div>
-          {t.notes && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.notes}</div>}
+          {(t.contact_name || t.notes) && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[t.contact_name, t.notes].filter(Boolean).join(' · ')}</div>}
         </div>
         {t.assignee_name && <span title={'Zugewiesen: ' + t.assignee_name} style={{ width: 22, height: 22, borderRadius: '50%', background: 'var(--accent-grad)', color: '#fff', fontSize: 10, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{(t.assignee_name || '?').slice(0, 1).toUpperCase()}</span>}
         {t.due_date && (
@@ -7040,11 +7040,14 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
   const [time, setTime] = useState(task.due_time ? task.due_time.slice(0, 5) : '');
   const [priority, setPriority] = useState(task.priority ?? 1);
   const [assignee, setAssignee] = useState(task.assignee_id ? String(task.assignee_id) : '');
+  const [contactId, setContactId] = useState(task.contact_id ? String(task.contact_id) : '');
+  const [contacts, setContacts] = useState([]);
+  useEffect(() => { API.contacts().then((d) => setContacts(d.contacts || [])).catch(() => {}); }, []);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     if (!title.trim()) { toast('Titel erforderlich', 'error'); return; }
     setBusy(true);
-    await onSave({ id: task.id, title: title.trim(), notes: notes.trim() || null, due_date: due || null, due_time: due ? (time || null) : null, priority, assignee_id: assignee || null });
+    await onSave({ id: task.id, title: title.trim(), notes: notes.trim() || null, due_date: due || null, due_time: due ? (time || null) : null, priority, assignee_id: assignee || null, contact_id: contactId || null });
     setBusy(false);
   };
   return (
@@ -7098,6 +7101,16 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
               </select>
             </label>
           )}
+          {contacts.length > 0 && (
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kunde</span>
+              <select value={contactId} onChange={(e) => setContactId(e.target.value)}
+                style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer' }}>
+                <option value="">— keiner —</option>
+                {contacts.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+              </select>
+            </label>
+          )}
         </div>
         <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
@@ -7109,7 +7122,93 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
 }
 
 // ───── Kontakte app (CRM) ───────────────────────────────────────────────────
+/** Customer page: money, hours, tasks and portals of one contact, before every client call. */
+function ContactDetail({ contact: c, onApps, onBack, onEdit }) {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    setD(null);
+    API.contactOverview(c.id).then(setD).catch((e) => { toast(e.message, 'error'); setD({ documents: [], times: [], tasks: [], portals: [], totals: {} }); });
+  }, [c.id]);
+  const go = (detail) => window.dispatchEvent(new CustomEvent('nyza-go', { detail }));
+  const t = (d && d.totals) || {};
+  const hours = (m) => (Number(m || 0) / 60).toLocaleString('de-AT', { maximumFractionDigits: 1 }) + ' h';
+  const dur = (m) => m == null ? 'läuft' : Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') + ' h';
+  const day = (v, utc) => v ? new Date(v.slice(0, 19).replace(' ', 'T') + (utc ? 'Z' : '')).toLocaleDateString('de-AT') : '';
+  const STATE = { paid: ['Bezahlt', '#22c55e'], open: ['Offen', 'var(--fg-3)'], overdue: ['Überfällig', '#ef4444'], draft: ['Entwurf', '#a78bfa'] };
+  const kpi = (label, value, sub, color) => (
+    <div className="nyza-kpi">
+      <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: 'var(--fg-3)' }}>{color && <span style={{ width: 7, height: 7, borderRadius: '50%', background: color }}/>}{label}</span>
+      <span style={{ fontSize: 22, fontWeight: 650, fontFamily: 'var(--font-display)', fontVariantNumeric: 'tabular-nums', letterSpacing: -0.4, marginTop: 4 }}>{value}</span>
+      <span style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>{sub}</span>
+    </div>
+  );
+  const row = { display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', fontSize: 13.5, width: '100%', textAlign: 'left', color: 'var(--fg)', fontFamily: 'inherit' };
+  const meta = { fontSize: 12, color: 'var(--fg-3)', whiteSpace: 'nowrap' };
+  const section = (title, count, empty, children) => (
+    <section style={{ marginTop: 26 }}>
+      <SectionHeader title={title} count={count}/>
+      {count ? <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>{children}</div> : <div style={{ fontSize: 13, color: 'var(--fg-3)', padding: '2px 2px' }}>{empty}</div>}
+    </section>
+  );
+  const openTasks = d ? d.tasks.filter((x) => !x.done).length : 0;
+  return (
+    <>
+      <TopBar crumbs={[{ label: 'Apps', onClick: onApps }, { label: 'Kontakte', onClick: onBack }, c.name]}
+        right={<Btn variant="glass" size="sm" icon={Ic.fileGen(14)} onClick={onEdit}>Bearbeiten</Btn>}/>
+      <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 650, margin: 0, flex: '1 1 auto', minWidth: 0 }}>{c.name}</h1>
+          {c.email && <Btn variant="glass" size="sm" icon={Ic.mail(14)} onClick={() => { window.location.href = 'mailto:' + c.email; }}>Mail</Btn>}
+          {c.phone && <Btn variant="glass" size="sm" icon={Ic.phone(14)} onClick={() => { window.location.href = 'tel:' + c.phone.replace(/\s+/g, ''); }}>Anrufen</Btn>}
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--fg-3)', marginTop: 4 }}>{[c.contact_person, c.email, c.phone, c.city].filter(Boolean).join(' · ')}</div>
+        {!d ? <div style={{ padding: 40, display: 'flex', justifyContent: 'center', color: 'var(--fg-3)' }}>{Ic.loader(22)}</div> : <>
+          <div className="nyza-kpis" style={{ marginTop: 20 }}>
+            {kpi('Bezahlt', fmtEUR(t.paid), d.documents.filter((x) => x.state === 'paid').length + ' Rechnungen', '#22c55e')}
+            {kpi('Offen', fmtEUR(t.open), t.overdue ? fmtEUR(t.overdue) + ' überfällig' : 'nichts überfällig', t.overdue ? '#ef4444' : 'var(--fg-3)')}
+            {kpi('Stunden', hours(t.minutes), hours(t.minutes_unbilled) + ' noch nicht abgerechnet', 'var(--accent)')}
+            {kpi('Aufgaben', String(openTasks), 'offen', '#eab308')}
+          </div>
+          {section('Rechnungen & Angebote', d.documents.length, 'Noch keine Rechnungen oder Angebote.', d.documents.map((x) => {
+            const [label, color] = x.type === 'offer' ? ['Angebot', 'var(--fg-3)'] : (STATE[x.state] || STATE.open);
+            return (
+              <button key={x.id} type="button" className="nyza-listrow" style={{ ...row, cursor: 'pointer' }} onClick={() => go({ name: 'app-accounting', doc: x.id })}>
+                <span style={{ fontWeight: 560, minWidth: 90 }}>{x.number || 'Entwurf'}</span>
+                <span style={{ ...meta, flex: 1 }}>{day(x.doc_date)}</span>
+                <span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtEUR(x.gross)}</span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--fg-2)', minWidth: 88 }}><span style={{ width: 7, height: 7, borderRadius: '50%', background: color }}/>{label}</span>
+              </button>
+            );
+          }))}
+          {section('Zeiten', d.times.length, 'Noch keine Zeiten für diesen Kunden.', d.times.map((x) => (
+            <div key={x.id} className="nyza-listrow" style={row}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.task || 'Ohne Beschreibung'}</span>
+              <span style={meta}>{[x.user_name, day(x.started_at, true)].filter(Boolean).join(' · ')}</span>
+              <span style={{ fontVariantNumeric: 'tabular-nums', minWidth: 64, textAlign: 'right' }}>{dur(x.minutes)}</span>
+              <span style={{ ...meta, minWidth: 82, textAlign: 'right' }}>{x.billed ? 'abgerechnet' : 'offen'}</span>
+            </div>
+          )))}
+          {section('Aufgaben', d.tasks.length, 'Keine Aufgaben. Beim Anlegen einer Aufgabe kannst du den Kunden wählen.', d.tasks.map((x) => (
+            <button key={x.id} type="button" className="nyza-listrow" style={{ ...row, cursor: 'pointer' }} onClick={() => go({ name: 'app-tasks' })}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: x.done ? 'line-through' : 'none', color: x.done ? 'var(--fg-3)' : 'var(--fg)' }}>{x.title}</span>
+              <span style={meta}>{x.done ? 'erledigt' : x.due_date ? 'fällig ' + day(x.due_date) : ''}</span>
+            </button>
+          )))}
+          {section('Kundenportale', d.portals.length, 'Kein Portal für diesen Kunden.', d.portals.map((x) => (
+            <div key={x.id} className="nyza-listrow" style={row}>
+              <span style={{ flex: 1, minWidth: 0, fontWeight: 540 }}>{x.name}</span>
+              <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(portalLink(x.token)).then(() => toast('Link kopiert', 'success')).catch(() => {}); }}>Link</Btn>
+              <Btn variant="glass" size="sm" icon={Ic.link(13)} onClick={() => window.open(portalLink(x.token), '_blank', 'noopener')}>Öffnen</Btn>
+            </div>
+          )))}
+        </>}
+      </div>
+    </>
+  );
+}
+
 function ContactsApp({ onBack }) {
+  const [detail, setDetail] = useState(null);
   const [contacts, setContacts] = useState(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all'); // all | customers
@@ -7129,6 +7228,7 @@ function ContactsApp({ onBack }) {
     try {
       if (data.id) await API.updateContact(data.id, data);
       else await API.newContact(data);
+      if (detail && data.id === detail.id) setDetail({ ...detail, ...data });
       setEditing(null); load();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -7154,6 +7254,7 @@ function ContactsApp({ onBack }) {
         <button type="button" className="nyza-sidenav-item" onClick={() => setImportOpen(true)}><span className="nyza-sidenav-ic">{Ic.archive(16)}</span><span style={{ flex: 1 }}>Altdaten-Import</span></button>
       </AppSideNav>
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      {detail ? <ContactDetail contact={detail} onApps={onBack} onBack={() => setDetail(null)} onEdit={() => setEditing(detail)}/> : <>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kontakte']}
         {...(isPhone ? {} : { search, onSearch: setSearch })}
         right={<div style={{ display: 'flex', gap: 8 }}>
@@ -7184,7 +7285,7 @@ function ContactsApp({ onBack }) {
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 420px), 1fr))', gap: 8 }}>
             {contacts.map((c) => (
-              <div key={c.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setEditing(c)}
+              <div key={c.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setDetail(c)}
                 style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                 <div style={{ width: 40, height: 40, borderRadius: c.kind === 'company' ? 'var(--r-sm)' : '50%', flexShrink: 0, background: c.is_customer ? 'var(--accent-grad)' : 'var(--surface-hi)', color: c.is_customer ? '#fff' : 'var(--fg-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 600, border: c.is_customer ? 'none' : '1px solid var(--border)' }}>
                   {c.kind === 'company' ? Ic.folder(18) : initials(c.name)}
@@ -7208,6 +7309,7 @@ function ContactsApp({ onBack }) {
           </div>
         )}
       </div>
+      </>}
       </div>
       </div>
       {editing && <ContactEditModal contact={editing} onSave={save} onClose={() => setEditing(null)}/>}
