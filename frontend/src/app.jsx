@@ -2087,14 +2087,14 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
   const cc = t.c;
   const [dropOver, setDropOver] = useState(false);
   const meta = ((folder.item_count || 0) === 1 ? '1 Datei' : (folder.item_count || 0) + ' Dateien') + (folder.total_size > 0 ? ' · ' + humanSize(folder.total_size) : '');
-  const chip = { width: 26, height: 26, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.18)', color: '#fff', backdropFilter: 'blur(6px)', flexShrink: 0 };
+  const chip = { width: 24, height: 24, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.18)', color: '#fff', backdropFilter: 'blur(6px)', flexShrink: 0 };
   return (
     // A real folder shape: back tab + two sheets peeking out + the coloured front with the info on it.
     <div data-folder-card role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} title={folder.name + ' · ' + meta + ' · geändert ' + timeAgo(folder.updated_at)}
       onClick={selecting && onToggleSelect ? () => onToggleSelect(folder.id) : onClick}
       onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined}
       className="nyza-folder" style={{
-        position: 'relative', height: 148, cursor: 'pointer', borderRadius: 20,
+        position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18,
         outline: selected ? '3px solid var(--accent)' : 'none', outlineOffset: 3,
         transition: 'transform .25s cubic-bezier(.2,.8,.2,1)',
       }}
@@ -2106,11 +2106,11 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
       } : undefined}
       onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
-      <div style={{ position: 'absolute', top: 0, left: 0, width: '44%', height: 34, borderRadius: '16px 16px 0 0', background: `oklch(0.42 ${0.13 * cc} ${h0} / 0.95)` }}/>
-      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 11, left: '20%', right: '9%', height: 44, borderRadius: 12, background: `color-mix(in oklab, #fff 72%, oklch(0.7 ${0.15 * cc} ${h0}))`, transform: 'rotate(-2.5deg)', boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}/>
-      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 17, left: '13%', right: '16%', height: 44, borderRadius: 12, background: '#fafafc', boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}/>
+      <div style={{ position: 'absolute', top: 0, left: 0, width: '46%', height: 28, borderRadius: '13px 13px 0 0', background: `oklch(0.42 ${0.13 * cc} ${h0} / 0.95)` }}/>
+      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 9, left: '22%', right: '8%', height: 36, borderRadius: 10, background: `color-mix(in oklab, #fff 72%, oklch(0.7 ${0.15 * cc} ${h0}))`, transform: 'rotate(-3deg)', boxShadow: '0 2px 6px rgba(0,0,0,0.12)' }}/>
+      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 14, left: '14%', right: '15%', height: 36, borderRadius: 10, background: '#fafafc', boxShadow: '0 2px 6px rgba(0,0,0,0.12)' }}/>
       <div style={{
-        position: 'absolute', top: 26, left: 0, right: 0, bottom: 0, borderRadius: '0 18px 18px 18px', padding: '12px 14px 13px',
+        position: 'absolute', top: 22, left: 0, right: 0, bottom: 0, borderRadius: '0 16px 16px 16px', padding: '10px 12px 11px',
         display: 'flex', flexDirection: 'column', color: '#fff', overflow: 'hidden',
         background: `linear-gradient(150deg, oklch(0.6 ${0.17 * cc} ${h0} / 0.94), oklch(0.43 ${0.15 * cc} ${h1} / 0.97))`,
         boxShadow: dropOver ? '0 0 0 3px var(--accent), 0 14px 30px -14px rgba(0,0,0,0.5)' : '0 1px 0 rgba(255,255,255,0.28) inset, 0 14px 30px -16px rgba(0,0,0,0.45)',
@@ -2139,7 +2139,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
           )}
         </div>
         <div style={{ flex: 1 }}/>
-        <div style={{ fontSize: 14.5, fontWeight: 650, lineHeight: 1.25, letterSpacing: -0.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textShadow: '0 1px 8px rgba(0,0,0,0.18)' }}>{folder.name}</div>
+        <div style={{ fontSize: 13.5, fontWeight: 650, lineHeight: 1.25, letterSpacing: -0.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textShadow: '0 1px 8px rgba(0,0,0,0.18)' }}>{folder.name}</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3 }}>
           <span style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: 'rgba(255,255,255,0.8)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</span>
           {sharedBy && (
@@ -2178,8 +2178,9 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
           file.kind === 'pdf' ? (
             <PdfThumb file={file} style={{ width: '100%', height: '100%', display: 'block' }}/>
           ) : (
-            <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <FileIcon kind={file.kind} size={32} tint={file.hue}/>
+            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <FileIcon kind={file.kind} size={26} tint={file.hue}/>
+              <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: 'var(--fg-3)' }}>{(file.name.includes('.') ? file.name.split('.').pop() : file.kind || '').toUpperCase().slice(0, 5)}</span>
             </div>
           )
         )}
@@ -2230,7 +2231,7 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
           </div>
         )}
       </div>
-      <div style={{ padding: '10px 12px' }}>
+      <div style={{ padding: '8px 10px 9px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ flex: 1, fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.name}</div>
           {onContext && (
@@ -2318,7 +2319,7 @@ function FileGrid({ files, selected, onOpen, onToggleSelect, onDragSelect, onTog
 
   return (
     <div ref={wrapRef} onPointerDown={onPointerDown} style={{ position: 'relative' }}>
-      <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 14 }}>
+      <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
         {files.map((f, idx) => (
           <div data-fid={f.id} key={f.id}
             draggable={!!onDragFiles}
@@ -2413,7 +2414,7 @@ function SimpleFileView({ title, fetcher, refreshTick, onOpenFile, onToggleStar,
 
 function SkeletonGrid({ count = 10 }) {
   return (
-    <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 14 }}>
+    <div className="file-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} style={{ borderRadius: 'var(--r-md)', overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--border)' }}>
           <div className="nyza-skeleton" style={{ aspectRatio: '4/3' }}/>
@@ -4718,7 +4719,7 @@ function FilesView({
             ) : (
               <>
                 {results.folders.length > 0 && (
-                  <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 28 }}>
+                  <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 28 }}>
                     {sortFolders(results.folders, sort).map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)}
                       selecting={selecting} selected={selectedFolders.has(f.id)} onToggleSelect={toggleFolderSelect}/>)}
                   </div>
@@ -4736,7 +4737,7 @@ function FilesView({
             {foldersLoading ? (
               <SkeletonGrid count={4}/>
             ) : fFolders.length > 0 ? (
-              <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 36 }}>
+              <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 36 }}>
                 {fFolders.map((f) => <FolderCard key={f.id} folder={f}
                   onClick={() => onOpenFolder(f)} onShare={() => onShareFolder(f)}
                   onRename={() => onRenameFolder(f)} onMove={() => onMoveFolder(f)}
@@ -4752,7 +4753,7 @@ function FilesView({
             {sharedFolders.length > 0 && (
               <>
                 <SectionHeader title="Mit mir geteilt" count={sharedFolders.length}/>
-                <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 36 }}>
+                <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 36 }}>
                   {sharedFolders.map((f) => <FolderCard key={'s' + f.id} folder={f} sharedBy={f.owner_name || '—'}
                     onClick={() => onOpenFolder(f)}/>)}
                 </div>
@@ -5086,7 +5087,7 @@ function FolderView({
         <SectionHeader title="Unterordner" count={subfolders.length} action={<Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setCreatingSubfolder(true)}>Neuer Unterordner</Btn>}/>
         {creatingSubfolder && <NewFolderModal title="Neuer Unterordner" onCreate={async (n, k, t) => { try { await API.newFolder({ name: n, kind: k, tone: t, parent_id: folderId }); toast('Unterordner erstellt', 'success'); setCreatingSubfolder(false); load(); } catch (e) { toast(e.message, 'error'); } }} onCancel={() => setCreatingSubfolder(false)}/>}
         {subfolders.length > 0 && (
-          <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12, marginBottom: 32 }}>
+          <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 176px))', gap: 16, marginBottom: 32 }}>
             {subfolders.map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)} onDropFiles={onDropFiles} onContext={folderCtx}
               selecting={selectMode || selected.size > 0 || selectedFolders.size > 0} selected={selectedFolders.has(f.id)} onToggleSelect={toggleFolderSelect}/>)}
           </div>

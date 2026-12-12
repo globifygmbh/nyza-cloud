@@ -262,7 +262,7 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 
   /* Folders: exactly 2 per row, shorter cards */
   .nyza-folder-grid { grid-template-columns: 1fr 1fr !important; gap: 10px !important; }
-  .nyza-folder { height: 128px !important; }
+  .nyza-folder { height: 118px !important; }
 
   /* File tiles a touch smaller */
   .file-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)) !important; }
