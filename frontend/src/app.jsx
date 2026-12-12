@@ -3163,7 +3163,7 @@ function InternalShareModal({ folder, file, onClose }) {
 
 function SharedWithMeView({ onOpenFolder, onOpenFile }) {
   const [data, setData] = useState(null);
-  useEffect(() => { API.sharedWithMe().then(setData).catch(() => setData({ folders: [], files: [] })); }, []);
+  useEffect(() => { API.sharedWithMe().then(setData).catch((e) => { setData({ folders: [], files: [] }); toast((e && e.message) || 'Konnte nicht geladen werden', 'error'); }); }, []);
   const folders = data?.folders || [];
   const files = data?.files || [];
   return (
@@ -6518,7 +6518,8 @@ function TasksApp({ onBack }) {
     const prio = TASK_PRIO[t.priority] || TASK_PRIO[1];
     const overdue = !archivedRow && taskIsOverdue(t);
     return (
-      <div className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}
+      <div className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: archivedRow ? 'default' : 'pointer' }}
+        {...(archivedRow ? {} : { role: 'button', tabIndex: 0, onKeyDown: pressKey })}
         onClick={() => !archivedRow && setEditing(t)}>
         {archivedRow ? (
           <div style={{ width: 22, height: 22, borderRadius: '50%', background: 'var(--surface-hi)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--success)', flexShrink: 0 }}>{Ic.check(13)}</div>
@@ -11031,30 +11032,31 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
       {/* Toolbar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', paddingTop: 'calc(10px + env(safe-area-inset-top))', borderBottom: '1px solid var(--border)', background: 'var(--surface)', flexShrink: 0, flexWrap: 'wrap' }}>
         <IconBtn size={36} title="Zurück (ohne Speichern)" onClick={onClose}>{Ic.chevronL(18)}</IconBtn>
-        <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+        {/* phones: row 1 back · title · main action, row 2 view switch · PDF · draft */}
+        <div style={{ flex: isMobile ? '1 1 0' : '1 1 160px', minWidth: isMobile ? 120 : 0 }}>
           <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</div>
           <div style={{ fontSize: 12, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {customer ? customer.name : 'Noch kein Kunde'} · <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--fg-2)', fontWeight: 600 }}>{fmtEUR(gross)}</span> brutto
           </div>
         </div>
         {!wide && (
-          <div role="tablist" style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+          <div role="tablist" style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', order: isMobile ? 5 : 0 }}>
             {[['edit', 'Bearbeiten'], ['preview', 'Vorschau']].map(([k, l]) => (
               <button key={k} role="tab" aria-selected={pane === k} onClick={() => setPane(k)} style={{ height: 30, padding: '0 14px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 560, background: pane === k ? 'var(--accent-grad)' : 'transparent', color: pane === k ? '#fff' : 'var(--fg-2)' }}>{l}</button>
             ))}
           </div>
         )}
-        {doc.id && <Btn variant="glass" size="sm" icon={Ic.filePdf(14)} onClick={() => onOpenPdf(doc.id)}>{isMobile ? 'PDF' : 'Gespeichertes PDF'}</Btn>}
+        {doc.id && <Btn variant="glass" size="sm" icon={Ic.filePdf(14)} aria-label="Gespeichertes PDF öffnen" title="Gespeichertes PDF öffnen" style={isMobile ? { order: 5, width: 36, padding: 0 } : undefined} onClick={() => onOpenPdf(doc.id)}>{isMobile ? null : 'Gespeichertes PDF'}</Btn>}
         {locked ? (
-          <Btn variant="glass" size="sm" icon={Ic.lock(14)} onClick={onReopen}>Wieder bearbeiten</Btn>
+          <Btn variant="glass" size="sm" icon={Ic.lock(14)} style={isMobile ? { order: 1 } : undefined} onClick={onReopen}>{isMobile ? 'Entsperren' : 'Wieder bearbeiten'}</Btn>
         ) : (<>
-          <Btn variant="glass" size="sm" disabled={busy} onClick={() => submit(false)}>{isMobile ? 'Entwurf' : 'Als Entwurf speichern'}</Btn>
-          <Btn variant="primary" size="sm" disabled={busy} onClick={() => submit(true)} icon={busy ? Ic.loader(14) : Ic.check(14)}>Fertigstellen</Btn>
+          <Btn variant="glass" size="sm" disabled={busy} style={isMobile ? { order: 5 } : undefined} onClick={() => submit(false)}>{isMobile ? 'Entwurf' : 'Als Entwurf speichern'}</Btn>
+          <Btn variant="primary" size="sm" disabled={busy} style={isMobile ? { order: 1 } : undefined} onClick={() => submit(true)} icon={busy ? Ic.loader(14) : Ic.check(14)}>Fertigstellen</Btn>
         </>)}
       </div>
       {locked && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', fontSize: 12.5, color: 'var(--fg-2)', background: 'color-mix(in oklab, #22c55e 10%, var(--surface))', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
-          {Ic.lock(13)} Fertiggestellt{doc.finalized_at ? ' am ' + new Date(String(doc.finalized_at).replace(' ', 'T')).toLocaleDateString('de-DE') : ''} und gesperrt. Zum Ändern „Wieder bearbeiten“.
+          {Ic.lock(13)} Fertiggestellt{doc.finalized_at ? ' am ' + new Date(String(doc.finalized_at).replace(' ', 'T')).toLocaleDateString('de-DE') : ''} und gesperrt.{isMobile ? '' : ' Zum Ändern „Wieder bearbeiten“.'}
         </div>
       )}
 
@@ -11696,7 +11698,7 @@ function FormsApp({ onBack }) {
                     <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.title}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{f.submissions} Einreichungen · {f.fields.length} Felder</div>
                   </div>
-                  <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: f.active ? 'color-mix(in oklab, #22c55e 18%, transparent)' : 'var(--surface-hi)', color: f.active ? '#22c55e' : 'var(--fg-3)', textTransform: 'uppercase', flexShrink: 0, cursor: 'pointer' }} onClick={() => toggleActive(f)}>{f.active ? 'Aktiv' : 'Inaktiv'}</span>
+                  <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: f.active ? 'color-mix(in oklab, #22c55e 18%, transparent)' : 'var(--surface-hi)', color: f.active ? '#22c55e' : 'var(--fg-3)', textTransform: 'uppercase', flexShrink: 0, cursor: 'pointer', border: 'none', fontFamily: 'inherit' }} role="switch" aria-checked={!!f.active} tabIndex={0} onKeyDown={pressKey} title={f.active ? 'Formular deaktivieren' : 'Formular aktivieren'} onClick={() => toggleActive(f)}>{f.active ? 'Aktiv' : 'Inaktiv'}</span>
                   <IconBtn size={30} title="Link kopieren" onClick={() => { navigator.clipboard?.writeText(formLink(f.token)); toast('Link kopiert', 'success'); }}>{Ic.copy(15)}</IconBtn>
                   <IconBtn size={30} title="Einreichungen" onClick={() => setSubsFor(f)}>{Ic.inbox(15)}</IconBtn>
                   <IconBtn size={30} title="Bearbeiten" onClick={() => setEditing(f)}>{Ic.fileGen(15)}</IconBtn>
