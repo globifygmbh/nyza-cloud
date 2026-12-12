@@ -117,6 +117,35 @@ function ShareThumb({ token, f, password, owner }) {
   );
 }
 
+function PickSubmitDialog({ count, initial, onSubmit, onClose }) {
+  const [name, setName] = useState(initial.name || '');
+  const [email, setEmail] = useState(initial.email || '');
+  const [note, setNote] = useState(initial.note || '');
+  const [busy, setBusy] = useState(false);
+  const fld = { width: '100%', height: 42, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' };
+  const go = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { await onSubmit({ name, email, note }); } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="nyza-modal-backdrop" onClick={onClose}>
+      <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', padding: 26 }} onClick={(e) => e.stopPropagation()}>
+        <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 600, margin: 0 }}>Auswahl abschicken</h2>
+        <p style={{ fontSize: 13, color: 'var(--fg-3)', margin: '6px 0 18px' }}>{count} {count === 1 ? 'Datei' : 'Dateien'} ausgewählt. Du kannst danach noch ändern und erneut abschicken.</p>
+        <form onSubmit={go} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Dein Name *" style={fld}/>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-Mail (optional)" style={fld}/>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Notiz (optional), z. B. „Bild 3 bitte heller“" style={{ ...fld, height: 90, padding: '10px 14px', resize: 'vertical' }}/>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
+            <Btn variant="ghost" type="button" onClick={onClose}>Abbrechen</Btn>
+            <Btn variant="primary" type="submit" disabled={busy || !name.trim()} icon={busy ? Ic.loader(14) : Ic.check(14)}>Abschicken</Btn>
+          </div>
+        </form>
+      </Glass>
+    </div>
+  );
+}
+
 export function PublicSharePage({ token }) {
   const [state, setState] = useState({ status: 'loading' });
   const [password, setPassword] = useState('');
@@ -127,6 +156,14 @@ export function PublicSharePage({ token }) {
   const [selMode, setSelMode] = useState(false);
   const [sel, setSel] = useState(() => new Set());
   const [labelFilter, setLabelFilter] = useState(null); // 'red'|'yellow'|'green' | null
+  // Client picks ("Bildauswahl"): hearts saved per visitor under a random key
+  // this browser keeps, so a second client on another device gets their own list.
+  const [picks, setPicks] = useState(() => new Set());
+  const [pickInfo, setPickInfo] = useState({});
+  const [showPicks, setShowPicks] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const pickKey = useRef(null);
+  const saveTimer = useRef(null);
   const [cols, setCols] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 600) ? 2 : (typeof window !== 'undefined' && window.innerWidth <= 1000) ? 3 : 4);
   useEffect(() => {
     const h = () => setCols(window.innerWidth <= 600 ? 2 : window.innerWidth <= 1000 ? 3 : 4);
@@ -183,7 +220,7 @@ export function PublicSharePage({ token }) {
   // Sort media newest-first by capture time (EXIF taken_at) → upload date.
   const capAt = (f) => { const s = f.taken_at || f.created_at || ''; const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? 0 : d.getTime(); };
   const mediaAll = items.filter((f) => f.kind === 'image' || f.kind === 'video').sort((a, b) => capAt(a) - capAt(b));
-  const media = mediaAll.filter((f) => !labelFilter || f.label === labelFilter);
+  const media = mediaAll.filter((f) => (!labelFilter || f.label === labelFilter) && (!showPicks || picks.has(f.id)));
   const labelCount = {};
   mediaAll.forEach((f) => { if (f.label) labelCount[f.label] = (labelCount[f.label] || 0) + 1; });
   const enterFolder = (folder) => {
@@ -207,6 +244,42 @@ export function PublicSharePage({ token }) {
   // it feel slow, not the actual network transfer (lazy-loading + server
   // thumbnail caching already handle that part).
   const [visibleCount, sentinelRef] = useInfiniteReveal(media.length, 60);
+
+  const picking = !!data.selection;
+  const pickMax = data.selection_max || 0;
+  useEffect(() => {
+    if (!picking) return;
+    const lsKey = 'nyza.pick.' + token;
+    let k = null;
+    try { k = localStorage.getItem(lsKey); } catch {}
+    if (!k) {
+      k = Array.from(crypto.getRandomValues(new Uint8Array(18)), (b) => b.toString(16).padStart(2, '0')).join('');
+      try { localStorage.setItem(lsKey, k); } catch {}
+    }
+    pickKey.current = k;
+    API.shareSelection(token, k, password).then((d) => { setPicks(new Set(d.file_ids || [])); setPickInfo(d); }).catch(() => {});
+  }, [picking, token, password]);
+  const savePicks = (next) => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      API.putShareSelection(token, { key: pickKey.current, file_ids: [...next], password }).catch((e) => toast(e.message, 'error'));
+    }, 400);
+  };
+  const togglePick = (f) => {
+    const next = new Set(picks);
+    if (next.has(f.id)) next.delete(f.id);
+    else {
+      if (pickMax && next.size >= pickMax) { toast('Du kannst maximal ' + pickMax + ' auswählen', 'error'); return; }
+      next.add(f.id);
+    }
+    setPicks(next); savePicks(next);
+  };
+  const submitPicks = async (form) => {
+    clearTimeout(saveTimer.current);
+    const d = await API.putShareSelection(token, { key: pickKey.current, file_ids: [...picks], password, submit: true, ...form });
+    setPickInfo(d); setSubmitOpen(false);
+    toast('Danke! Deine Auswahl wurde abgeschickt', 'success');
+  };
 
   if (state.status === 'loading') return <CenteredLoader/>;
   if (state.status === 'notfound') return <CenteredMessage title="Nicht gefunden" desc="Dieser Share-Link existiert nicht oder wurde gelöscht."/>;
@@ -344,6 +417,13 @@ export function PublicSharePage({ token }) {
                     {f.label && (
                       <div style={{ position: 'absolute', top: 8, right: 8, width: 14, height: 14, borderRadius: '50%', background: f.label === 'red' ? '#ef4444' : f.label === 'yellow' ? '#eab308' : '#22c55e', border: '2px solid rgba(255,255,255,0.8)', boxShadow: '0 1px 4px rgba(0,0,0,0.4)' }}/>
                     )}
+                    {picking && !selMode && (
+                      <button type="button" title={picks.has(f.id) ? 'Aus Auswahl entfernen' : 'Auswählen'}
+                        onClick={(e) => { e.stopPropagation(); togglePick(f); }} onPointerDown={(e) => e.stopPropagation()}
+                        style={{ position: 'absolute', bottom: 8, left: 8, width: 34, height: 34, borderRadius: '50%', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: picks.has(f.id) ? '#fff' : 'rgba(0,0,0,0.45)', color: picks.has(f.id) ? '#ff4d6d' : '#fff', backdropFilter: 'blur(6px)', zIndex: 4, boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>
+                        {Ic.heart(17, picks.has(f.id))}
+                      </button>
+                    )}
                     {!selMode && data.show_labels !== false && <div className="gallery-label-btns"
                       onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
                       style={{ position: 'absolute', bottom: 8, right: 8, display: 'flex', gap: 6, opacity: 0, padding: 5, borderRadius: 999, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', zIndex: 3 }}>
@@ -396,6 +476,7 @@ export function PublicSharePage({ token }) {
                 add: (f, { body, author_name }) => API.addShareComment(token, f.id, { body, author_name, password }).then((d) => d.comments || []),
                 askName: true,
               }}
+              favorite={picking ? { on: (f) => picks.has(f.id), toggle: togglePick } : undefined}
               onLabel={data.show_labels !== false ? (f, label) => {
                 API.shareSetLabel(token, f.id, label, password).then(() => {
                   setState((s) => ({ ...s, data: { ...s.data, files: (s.data.files || []).map((x) => x.id === f.id ? { ...x, label } : x) } }));
@@ -404,6 +485,18 @@ export function PublicSharePage({ token }) {
               onClose={() => setViewing(null)}/>
           );
         })()}
+        {picking && (
+          <div style={{ position: 'sticky', bottom: 0, zIndex: 20, padding: '12px 16px calc(12px + env(safe-area-inset-bottom))', display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+            <div style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'center', padding: '8px 8px 8px 16px', borderRadius: 999, background: 'var(--surface)', border: '1px solid var(--border)', boxShadow: '0 12px 40px -10px rgba(0,0,0,0.5)', backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' }}>
+              <span style={{ color: '#ff4d6d', display: 'inline-flex' }}>{Ic.heart(16, picks.size > 0)}</span>
+              <span style={{ fontSize: 13.5, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{picks.size}{pickMax ? ' / ' + pickMax : ''} ausgewählt</span>
+              {pickInfo.submitted_at && <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>· abgeschickt</span>}
+              <Btn variant={showPicks ? 'primary' : 'glass'} size="sm" onClick={() => setShowPicks((v) => !v)} disabled={!picks.size && !showPicks}>{showPicks ? 'Alle zeigen' : 'Nur Auswahl'}</Btn>
+              <Btn variant="primary" size="sm" icon={Ic.check(13)} disabled={!picks.size} onClick={() => setSubmitOpen(true)}>{pickInfo.submitted_at ? 'Erneut abschicken' : 'Auswahl abschicken'}</Btn>
+            </div>
+          </div>
+        )}
+        {submitOpen && <PickSubmitDialog count={picks.size} initial={pickInfo} onSubmit={submitPicks} onClose={() => setSubmitOpen(false)}/>}
         <ShareFooter/>
       </div>
     );

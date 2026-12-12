@@ -212,7 +212,7 @@ const viewerBtn = (active, wide) => ({
   color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 540,
 });
 
-export function MediaViewer({ file, src, downloadHref, items, startIndex = 0, srcFor, downloadFor, onSaveText, comments, info = true, metaFor, onLabel, onClose }) {
+export function MediaViewer({ file, src, downloadHref, items, startIndex = 0, srcFor, downloadFor, onSaveText, comments, info = true, metaFor, onLabel, favorite, onClose }) {
   const isMobile = useIsMobile();
   const gallery = Array.isArray(items) && items.length > 0;
   const [idx, setIdx] = useState(startIndex);
@@ -303,6 +303,11 @@ export function MediaViewer({ file, src, downloadHref, items, startIndex = 0, sr
             name), styled for the always-dark viewer — not the theme's glass
             buttons, whose text turns dark in light mode. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+          {favorite && (
+            <button onClick={() => favorite.toggle(cur)} title="Zur Auswahl" style={{ ...viewerBtn(favorite.on(cur), !isMobile), color: favorite.on(cur) ? '#ff4d6d' : '#fff' }}>
+              {Ic.heart(15, favorite.on(cur))}{!isMobile && <span style={{ color: '#fff' }}>{favorite.on(cur) ? 'Ausgewählt' : 'Auswählen'}</span>}
+            </button>
+          )}
           {comments && (
             <button onClick={() => setShowComments((s) => !s)} title="Kommentare" style={viewerBtn(showComments, !isMobile)}>
               {Ic.comment(15)}{!isMobile && <span>Kommentare</span>}
@@ -1195,7 +1200,7 @@ function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, on
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 8px 0' }}>
           <div style={{
-            width: 32, height: 32, borderRadius: '50%',
+            width: 32, height: 32, borderRadius: '50%', flexShrink: 0,
             background: 'linear-gradient(135deg, oklch(0.72 0.16 60), oklch(0.55 0.2 25))',
             display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 600, fontSize: 12,
           }}>{(user?.name || '?').slice(0, 2).toUpperCase()}</div>
@@ -1203,6 +1208,9 @@ function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, on
             <div style={{ fontSize: 12.5, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.name || ''}</div>
             <div style={{ fontSize: 10.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email || ''}</div>
           </div>
+        </div>
+        {/* Own row: next to the name the four buttons squeezed it down to one letter. */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 4px 0' }}>
           <IconBtn size={28} title="Theme" onClick={onTheme}>{theme === 'dark' ? Ic.sun(14) : Ic.moon(14)}</IconBtn>
           <IconBtn size={28} title="Profil & Branding" onClick={onProfile}>{Ic.cog(14)}</IconBtn>
           <IconBtn size={28} title="Sicherheit & 2FA" onClick={onSecurity}>{Ic.lock(14)}</IconBtn>
@@ -2552,6 +2560,8 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   const [showInfo, setShowInfo] = useState(false);
   const [showLabels, setShowLabels] = useState(true);
   const [coverId, setCoverId] = useState(null);
+  const [selection, setSelection] = useState(false);
+  const [selMax, setSelMax] = useState('');
   const [folderImages, setFolderImages] = useState([]);
   const [stats, setStats] = useState(null);
   useEffect(() => {
@@ -2568,7 +2578,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   const create = async () => {
     setBusy(true);
     try {
-      const body = { folder_id: folder?.id, file_id: file?.id, allow_download: allowDownload, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null };
+      const body = { folder_id: folder?.id, file_id: file?.id, allow_download: allowDownload, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
       if (folder && galleryMode) body.gallery = true;
       if (withPassword && password) body.password = password;
       if (withExpiry && expiresAt) body.expires_at = expiresAt + ' 23:59:59';
@@ -2601,6 +2611,8 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
     setShowInfo(!!m.show_info && m.show_info !== 0);
     setShowLabels(m.show_labels === undefined ? true : (!!m.show_labels && m.show_labels !== 0));
     setCoverId(m.cover_file_id ? Number(m.cover_file_id) : null);
+    setSelection(!!Number(m.selection));
+    setSelMax(m.selection_max ? String(m.selection_max) : '');
     setWithPassword(!!(m.has_password || m.password_hash));
     setWithExpiry(!!m.expires_at);
     if (m.expires_at) setExpiresAt(String(m.expires_at).slice(0, 10));
@@ -2608,7 +2620,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   const editShare = async () => {
     setBusy(true);
     try {
-      const body = { allow_download: allowDownload, gallery: galleryMode, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, expires_at: withExpiry && expiresAt ? expiresAt + ' 23:59:59' : '' };
+      const body = { allow_download: allowDownload, gallery: galleryMode, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null, expires_at: withExpiry && expiresAt ? expiresAt + ' 23:59:59' : '' };
       if (!withPassword) body.clear_password = true;
       else if (password) body.password = password;
       const d = await API.updateShare(created.id, body);
@@ -2628,6 +2640,10 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
       </div>
     </div>
   ) : null;
+  const selectionToggle = (folder && galleryMode) ? (<>
+    <ShareToggleRow icon={Ic.heart} title="Kunde wählt aus" desc={selection ? (selMax ? 'Herz pro Bild, max. ' + selMax : 'Herz pro Bild, beliebig viele') : 'Kunde markiert Favoriten und schickt sie ab'} on={selection} onToggle={() => setSelection(!selection)}/>
+    {selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8, fontFamily: 'inherit' }}/>}
+  </>) : null;
   const url = created ? location.origin + (basePath || '') + '/s/' + created.token : '';
   const delShare = async () => {
     if (!created?.id) { setCreated(null); return; }
@@ -2670,6 +2686,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
               <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
               {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
               {coverPicker}
+              {selectionToggle}
               <ShareToggleRow icon={Ic.lock} title="Mit Passwort schützen" desc={withPassword ? (created.has_password || created.password_hash ? 'Aktiv — leer lassen = unverändert' : 'Neues Passwort setzen') : 'Kein Schutz'} on={withPassword} onToggle={() => setWithPassword(!withPassword)}/>
               {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={created.has_password || created.password_hash ? 'Neues Passwort (leer = unverändert)' : 'Passwort eingeben'} style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8 }}/>}
               <ShareToggleRow icon={Ic.clock} title="Ablaufdatum" desc={withExpiry ? expiresAt : 'Nie'} on={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}/>
@@ -2688,6 +2705,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
               <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
               {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
               {coverPicker}
+              {selectionToggle}
               <ShareToggleRow icon={Ic.lock} title="Mit Passwort schützen" desc={withPassword ? 'Aktiv' : 'Kein Schutz'} on={withPassword} onToggle={() => setWithPassword(!withPassword)}/>
               {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Passwort eingeben" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8 }}/>}
               <ShareToggleRow icon={Ic.clock} title="Ablaufdatum" desc={withExpiry ? expiresAt : 'Nie'} on={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}/>
@@ -4668,6 +4686,50 @@ function FolderView({
 }
 
 // ───── Shares view ─────────────────────────────────────────────────────────
+// Owner view of a link's client picks: who chose what, copy the file names
+// (paste into Lightroom's Text filter) or grab the picked files as a ZIP.
+function SharePicksPanel({ shareId, onChange }) {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const load = useCallback(() => { API.shareSelections(shareId).then((d) => setList(d.selections || [])).catch((e) => { toast(e.message, 'error'); setList([]); }); }, [shareId]);
+  useEffect(() => { load(); }, [load]);
+  const copyNames = (sl) => {
+    const names = sl.files.map((f) => f.name.replace(/\.[^.]+$/, '')).join(', ');
+    navigator.clipboard?.writeText(names); toast(sl.files.length + ' Dateinamen kopiert', 'success');
+  };
+  const del = async (sl) => {
+    if (!await confirmDialog({ title: 'Auswahl löschen?', message: 'Die Auswahl von ' + (sl.name || 'Gast') + ' wird entfernt.', confirmLabel: 'Löschen', danger: true })) return;
+    try { await API.deleteShareSelection(shareId, sl.id); load(); onChange && onChange(); } catch (e) { toast(e.message, 'error'); }
+  };
+  return (
+    <div style={{ borderTop: '1px solid var(--border)', padding: '10px 16px 14px', background: 'var(--surface-hi)' }}>
+      {list === null ? <div style={{ color: 'var(--fg-3)', padding: 8 }}>{Ic.loader(16)}</div>
+        : list.length === 0 ? <div style={{ fontSize: 12.5, color: 'var(--fg-3)', padding: 6 }}>Noch keine Auswahl. Sobald der Kunde Herzen setzt, erscheint sie hier.</div>
+        : <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {list.map((sl) => (
+              <div key={sl.id} style={{ padding: '10px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ color: '#ff4d6d', display: 'inline-flex' }}>{Ic.heart(14, true)}</span>
+                  <div style={{ flex: 1, minWidth: 160 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{sl.name || 'Gast (noch nicht abgeschickt)'} · {sl.files.length} {sl.files.length === 1 ? 'Datei' : 'Dateien'}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>
+                      {sl.submitted_at ? 'abgeschickt ' + timeAgo(sl.submitted_at) : 'in Arbeit · zuletzt ' + timeAgo(sl.updated_at)}
+                      {sl.email && <> · <a href={'mailto:' + sl.email} style={{ color: 'var(--accent)' }}>{sl.email}</a></>}
+                    </div>
+                  </div>
+                  <Btn variant="glass" size="sm" icon={Ic.copy(13)} disabled={!sl.files.length} onClick={() => copyNames(sl)}>Dateinamen</Btn>
+                  <Btn variant="glass" size="sm" icon={busy === sl.id ? Ic.loader(13) : Ic.download(13)} disabled={!sl.files.length || busy === sl.id} onClick={() => downloadZip(sl.files.map((f) => f.id), (b) => setBusy(b ? sl.id : null))}>ZIP</Btn>
+                  <IconBtn size={30} title="Löschen" onClick={() => del(sl)}>{Ic.trash(13)}</IconBtn>
+                </div>
+                {sl.note && <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--fg-2)', whiteSpace: 'pre-wrap', padding: '8px 10px', borderRadius: 'var(--r-xs)', background: 'var(--surface-hi)' }}>{sl.note}</div>}
+                <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.6, maxHeight: 72, overflowY: 'auto' }}>{sl.files.map((f) => f.name).join(' · ')}</div>
+              </div>
+            ))}
+          </div>}
+    </div>
+  );
+}
+
 function SharesView({ refreshTick, basePath, afterChange, embedded }) {
   const [shares, setShares] = useState(null);
   const [editTarget, setEditTarget] = useState(null);
@@ -4680,7 +4742,8 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
     setHistId(id); setHistData(null);
     try { setHistData(await API.shareEvents(id)); } catch (e) { toast(e.message, 'error'); setHistData({ events: [] }); }
   };
-  const evLabel = (e) => e.type === 'download' ? 'Heruntergeladen: ' + (e.file_name || 'Datei') : e.type === 'zip' ? 'Alles als ZIP heruntergeladen' : 'Link geöffnet';
+  const evLabel = (e) => e.type === 'download' ? 'Heruntergeladen: ' + (e.file_name || 'Datei') : e.type === 'zip' ? 'Alles als ZIP heruntergeladen' : e.type === 'selection' ? 'Auswahl abgeschickt: ' + (e.file_name || '') : 'Link geöffnet';
+  const [picksId, setPicksId] = useState(null);
 
   const del = async (id) => { if (!await confirmDialog({ title: 'Share-Link löschen?', message: 'Der Link wird sofort ungültig — niemand kann ihn mehr öffnen.', confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteShare(id); toast('Gelöscht', 'success'); load(); afterChange && afterChange(); } catch (e) { toast(e.message, 'error'); } };
   const copy = (token) => { navigator.clipboard?.writeText(location.origin + (basePath || '') + '/s/' + token); toast('Link kopiert', 'success'); };
@@ -4697,9 +4760,9 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
             {shares.map((s) => (
               <div key={s.id} style={{ borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', overflow: 'hidden' }}>
-              <div className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px' }}>
+              <div className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px', flexWrap: 'wrap' }}>
                 <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'color-mix(in oklab, var(--accent) 16%, transparent)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{s.folder_id ? Ic.folder(18) : Ic.fileGen(18)}</div>
-                <div className="nyza-listrow-main" style={{ flex: 1, minWidth: 0 }}>
+                <div className="nyza-listrow-main" style={{ flex: '1 1 220px', minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 540, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {s.folder_name || s.file_name || (s.folder_id ? 'Ordner' : 'Datei')}
                   </div>
@@ -4713,12 +4776,14 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
                     <span>· erstellt {timeAgo(s.created_at)}</span>
                   </div>
                 </div>
-                <Btn variant="glass" size="sm" icon={Ic.clock(13)} onClick={() => toggleHist(s.id)}>Verlauf</Btn>
+                {!!Number(s.selection) && <Btn variant={picksId === s.id ? 'primary' : 'glass'} size="sm" icon={Ic.heart(13)} onClick={() => { setPicksId(picksId === s.id ? null : s.id); setHistId(null); }}>Auswahlen{Number(s.selection_count) ? ' (' + s.selection_count + ')' : ''}</Btn>}
+                <Btn variant="glass" size="sm" icon={Ic.clock(13)} onClick={() => { toggleHist(s.id); setPicksId(null); }}>Verlauf</Btn>
                 <Btn variant="glass" size="sm" icon={Ic.cog(13)} onClick={() => edit(s)}>Bearbeiten</Btn>
                 <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => copy(s.token)}>Kopieren</Btn>
                 <a href={(basePath || '') + '/s/' + s.token} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}><Btn variant="glass" size="sm" icon={Ic.eye(13)}>Öffnen</Btn></a>
                 <IconBtn size={32} title="Löschen" onClick={() => del(s.id)}>{Ic.trash(14)}</IconBtn>
               </div>
+              {picksId === s.id && <SharePicksPanel shareId={s.id} onChange={load}/>}
               {histId === s.id && (
                 <div style={{ borderTop: '1px solid var(--border)', padding: '10px 16px 14px', background: 'var(--surface-hi)' }}>
                   {histData === null ? <div style={{ color: 'var(--fg-3)', fontSize: 12, padding: 8 }}>{Ic.loader(16)}</div>

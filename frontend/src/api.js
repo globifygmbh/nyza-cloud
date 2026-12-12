@@ -270,6 +270,10 @@ export const API = {
   updateShare: (id, body) => request('/api/shares/' + id, { method: 'PATCH', body }),
   deleteShare: (id) => request('/api/shares/' + id, { method: 'DELETE' }),
   shareEvents: (id) => request('/api/shares/' + id + '/events'),
+  shareSelections:      (id) => request('/api/shares/' + id + '/selections'),
+  deleteShareSelection: (id, sid) => request('/api/shares/' + id + '/selections/' + sid, { method: 'DELETE' }),
+  shareSelection:    (token, key, password) => request('/api/s/' + token + '/selection?key=' + encodeURIComponent(key) + (password ? '&p=' + encodeURIComponent(password) : ''), { skipAuth: true }),
+  putShareSelection: (token, body) => request('/api/s/' + token + '/selection', { method: 'PUT', body, skipAuth: true }),
   publicShare: (token, password) =>
     request('/api/s/' + token + (password ? '?p=' + encodeURIComponent(password) : ''), { skipAuth: true }),
   shareBrowseFolder: (token, fid, password) =>

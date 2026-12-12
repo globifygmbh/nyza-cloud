@@ -25,6 +25,8 @@ final class ShareRoutes
             $g->patch('/{id}',  [self::class, 'update']);
             $g->delete('/{id}', [self::class, 'delete']);
             $g->get('/{id}/events', [self::class, 'events']);
+            $g->get('/{id}/selections', [self::class, 'selections']);
+            $g->delete('/{id}/selections/{sid}', [self::class, 'deleteSelection']);
         })->add(new AuthMiddleware());
 
         // Public (no auth) endpoints
@@ -37,6 +39,8 @@ final class ShareRoutes
         $app->get('/api/s/{token}/file/{id}/comments',  [self::class, 'fileComments']);
         $app->post('/api/s/{token}/file/{id}/comments', [self::class, 'addFileComment']);
         $app->post('/api/s/{token}/file/{id}/label', [self::class, 'setFileLabel']);
+        $app->get('/api/s/{token}/selection', [self::class, 'getSelection']);
+        $app->put('/api/s/{token}/selection', [self::class, 'putSelection']);
     }
 
     /** Verify a file is reachable through this share; returns the share or null. */
@@ -139,6 +143,145 @@ final class ShareRoutes
         return Json::ok($res, ['comments' => FileRoutes::listComments((int)$args['id'])], 201);
     }
 
+    // ───── Client picks ("Bildauswahl") ─────────────────────────────────────
+
+    private static function selMax($v): ?int
+    {
+        $n = (int)$v;
+        return $n > 0 ? min($n, 100000) : null;
+    }
+
+    /** Share + visitor key for the public selection endpoints, or an error response. */
+    private static function selectionContext(Request $req, Response $res, string $token, array $b): array
+    {
+        $share = self::loadByToken($token);
+        if (!$share || empty($share['selection']) || !$share['folder_id']) return [null, null, Json::err($res, 'Not found', 404)];
+        $err = self::gate($share, $req);
+        if ($err) return [null, null, Json::err($res, $err['error'], $err['status'])];
+        $key = (string)($b['key'] ?? $req->getQueryParams()['key'] ?? '');
+        if (!preg_match('/^[A-Za-z0-9_-]{16,64}$/', $key)) return [null, null, Json::err($res, 'Invalid key', 422)];
+        return [$share, $key, null];
+    }
+
+    private static function selectionRow(int $shareId, string $key): ?array
+    {
+        $st = Database::pdo()->prepare('SELECT * FROM share_selections WHERE share_id = ? AND visitor_key = ?');
+        $st->execute([$shareId, $key]);
+        return $st->fetch() ?: null;
+    }
+
+    private static function selectionOut(?array $row): array
+    {
+        return [
+            'file_ids' => $row ? array_values(array_map('intval', json_decode($row['file_ids'], true) ?: [])) : [],
+            'name' => $row['name'] ?? null, 'email' => $row['email'] ?? null, 'note' => $row['note'] ?? null,
+            'submitted_at' => $row['submitted_at'] ?? null,
+        ];
+    }
+
+    public static function getSelection(Request $req, Response $res, array $args): Response
+    {
+        [$share, $key, $err] = self::selectionContext($req, $res, $args['token'], []);
+        if ($err) return $err;
+        return Json::ok($res, self::selectionOut(self::selectionRow((int)$share['id'], $key)));
+    }
+
+    /** Save the visitor's hearts (sent on every change); `submit` also needs a
+     *  name, stamps submitted_at and tells the owner. Re-submitting is fine. */
+    public static function putSelection(Request $req, Response $res, array $args): Response
+    {
+        if (!\Nyza\RateLimiter::allowReq($req, 'share_selection', 240, 300, $args['token'])) {
+            return Json::err($res, 'Zu viele Anfragen', 429, 'rate_limited');
+        }
+        $b = (array)$req->getParsedBody();
+        [$share, $key, $err] = self::selectionContext($req, $res, $args['token'], $b);
+        if ($err) return $err;
+        $pdo = Database::pdo();
+
+        // Only files inside the shared tree count.
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)($b['file_ids'] ?? [])))));
+        if ($ids) {
+            $tree = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $tp = implode(',', array_fill(0, count($tree), '?'));
+            $chk = $pdo->prepare("SELECT id FROM files WHERE id IN ($ph) AND folder_id IN ($tp) AND deleted_at IS NULL");
+            $chk->execute(array_merge($ids, $tree));
+            $ok = array_map('intval', array_column($chk->fetchAll(), 'id'));
+            $ids = array_values(array_filter($ids, fn($i) => in_array($i, $ok, true)));
+        }
+        $max = !empty($share['selection_max']) ? (int)$share['selection_max'] : 0;
+        if ($max && count($ids) > $max) return Json::err($res, "Maximal $max Bilder auswählbar", 422, 'selection_max');
+
+        $row = self::selectionRow((int)$share['id'], $key);
+        $submit = !empty($b['submit']);
+        $name = array_key_exists('name', $b) ? (mb_substr(trim((string)$b['name']), 0, 120) ?: null) : ($row['name'] ?? null);
+        $email = array_key_exists('email', $b) ? (filter_var(trim((string)$b['email']), FILTER_VALIDATE_EMAIL) ?: null) : ($row['email'] ?? null);
+        $note = array_key_exists('note', $b) ? (mb_substr(trim((string)$b['note']), 0, 5000) ?: null) : ($row['note'] ?? null);
+        if ($submit && !$name) return Json::err($res, 'Bitte gib deinen Namen an', 422);
+        if ($submit && !$ids) return Json::err($res, 'Noch nichts ausgewählt', 422);
+
+        $json = json_encode($ids);
+        if ($row) {
+            $pdo->prepare('UPDATE share_selections SET file_ids = ?, name = ?, email = ?, note = ?' . ($submit ? ', submitted_at = NOW()' : '') . ' WHERE id = ?')
+                ->execute([$json, $name, $email, $note, (int)$row['id']]);
+        } else {
+            $pdo->prepare('INSERT INTO share_selections (share_id, visitor_key, name, email, note, file_ids, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ' . ($submit ? 'NOW()' : 'NULL') . ')')
+                ->execute([(int)$share['id'], $key, $name, $email, $note, $json]);
+        }
+
+        if ($submit) {
+            self::logEvent((int)$share['id'], 'selection', null, $name . ' · ' . count($ids) . ' Dateien', $req);
+            try {
+                $o = $pdo->prepare('SELECT u.email, fo.name AS folder FROM users u JOIN folders fo ON fo.id = ? WHERE u.id = ?');
+                $o->execute([(int)$share['folder_id'], (int)$share['user_id']]);
+                if ($r = $o->fetch()) {
+                    \Nyza\Mailer::send($r['email'], 'Bildauswahl: ' . $r['folder'] . ' (' . count($ids) . ')',
+                        "$name hat in \"{$r['folder']}\" " . count($ids) . " Dateien ausgewählt und abgeschickt."
+                        . ($note ? "\n\nNotiz:\n$note" : '') . ($email ? "\n\nE-Mail: $email" : '')
+                        . "\n\nDie Auswahl findest du unter Links → Auswahlen.\n\n— Nyza Cloud");
+                }
+            } catch (\Throwable $e) {}
+        }
+        return Json::ok($res, self::selectionOut(self::selectionRow((int)$share['id'], $key)));
+    }
+
+    /** Owner: every visitor's picks on one link, newest first, with file names. */
+    public static function selections(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $pdo = Database::pdo();
+        $own = $pdo->prepare('SELECT id FROM share_links WHERE id = ? AND user_id = ?');
+        $own->execute([(int)$args['id'], $uid]);
+        if (!$own->fetch()) return Json::err($res, 'Not found', 404);
+        $st = $pdo->prepare('SELECT * FROM share_selections WHERE share_id = ? ORDER BY submitted_at IS NULL, COALESCE(submitted_at, updated_at) DESC');
+        $st->execute([(int)$args['id']]);
+        $out = [];
+        foreach ($st->fetchAll() as $row) {
+            $ids = array_map('intval', json_decode($row['file_ids'], true) ?: []);
+            $files = [];
+            if ($ids) {
+                $ph = implode(',', array_fill(0, count($ids), '?'));
+                $f = $pdo->prepare("SELECT id, name, kind FROM files WHERE id IN ($ph) AND deleted_at IS NULL ORDER BY name");
+                $f->execute($ids);
+                $files = array_map(fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'kind' => $r['kind']], $f->fetchAll());
+            }
+            if (!$files && !$row['submitted_at']) continue; // empty drafts aren't worth showing
+            $out[] = [
+                'id' => (int)$row['id'], 'name' => $row['name'], 'email' => $row['email'], 'note' => $row['note'],
+                'submitted_at' => $row['submitted_at'], 'updated_at' => $row['updated_at'], 'files' => $files,
+            ];
+        }
+        return Json::ok($res, ['selections' => $out]);
+    }
+
+    public static function deleteSelection(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        Database::pdo()->prepare('DELETE s FROM share_selections s JOIN share_links l ON l.id = s.share_id WHERE s.id = ? AND l.id = ? AND l.user_id = ?')
+            ->execute([(int)$args['sid'], (int)$args['id'], $uid]);
+        return Json::ok($res, ['ok' => true]);
+    }
+
     public static function list(Request $req, Response $res): Response
     {
         $uid = (int)$req->getAttribute('uid');
@@ -147,7 +290,8 @@ final class ShareRoutes
         $stmt = Database::pdo()->prepare(
             'SELECT s.*, '
             . '  (SELECT name FROM folders WHERE id = s.folder_id) AS folder_name, '
-            . '  (SELECT name FROM files   WHERE id = s.file_id)   AS file_name '
+            . '  (SELECT name FROM files   WHERE id = s.file_id)   AS file_name, '
+            . '  (SELECT COUNT(*) FROM share_selections WHERE share_id = s.id AND submitted_at IS NOT NULL) AS selection_count '
             . 'FROM share_links s WHERE s.user_id = ? ORDER BY s.created_at DESC'
         );
         $stmt->execute([$uid]);
@@ -171,12 +315,14 @@ final class ShareRoutes
         $showInfo = isset($b['show_info']) ? (int)(bool)$b['show_info'] : 0;
         $showLabels = isset($b['show_labels']) ? (int)(bool)$b['show_labels'] : 1;
         $cover = ($folder && !empty($b['cover_file_id'])) ? (int)$b['cover_file_id'] : null;
+        $selection = ($folder && !empty($b['selection'])) ? 1 : 0;
+        $selMax = self::selMax($b['selection_max'] ?? null);
 
         $ins = Database::pdo()->prepare(
-            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, cover_file_id) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, cover_file_id, selection, selection_max) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $cover]);
+        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $cover, $selection, $selMax]);
         $id = (int)Database::pdo()->lastInsertId();
 
         // Optional: invite people by email. The frontend passes the fully-built
@@ -203,6 +349,7 @@ final class ShareRoutes
                 'expires_at' => $expires, 'allow_download' => (bool)$allowDownload,
                 'has_password' => $passwordHash !== null, 'gallery' => (bool)$gallery,
                 'show_info' => (bool)$showInfo, 'show_labels' => (bool)$showLabels,
+                'selection' => (bool)$selection, 'selection_max' => $selMax,
                 'invited' => $sent,
             ],
         ], 201);
@@ -243,6 +390,8 @@ final class ShareRoutes
         if (array_key_exists('gallery', $b)) { $sets[] = 'gallery = ?'; $params[] = ($share['folder_id'] && !empty($b['gallery'])) ? 1 : 0; }
         if (array_key_exists('show_info', $b)) { $sets[] = 'show_info = ?'; $params[] = (int)(bool)$b['show_info']; }
         if (array_key_exists('show_labels', $b)) { $sets[] = 'show_labels = ?'; $params[] = (int)(bool)$b['show_labels']; }
+        if (array_key_exists('selection', $b)) { $sets[] = 'selection = ?'; $params[] = ($share['folder_id'] && !empty($b['selection'])) ? 1 : 0; }
+        if (array_key_exists('selection_max', $b)) { $sets[] = 'selection_max = ?'; $params[] = self::selMax($b['selection_max']); }
         if (array_key_exists('cover_file_id', $b)) { $sets[] = 'cover_file_id = ?'; $params[] = !empty($b['cover_file_id']) ? (int)$b['cover_file_id'] : null; }
         if (array_key_exists('expires_at', $b)) { $sets[] = 'expires_at = ?'; $params[] = !empty($b['expires_at']) ? (string)$b['expires_at'] : null; }
         if (!empty($b['clear_password'])) { $sets[] = 'password_hash = ?'; $params[] = null; }
@@ -389,6 +538,8 @@ final class ShareRoutes
             'show_info' => !empty($share['show_info']),
             'show_labels' => !isset($share['show_labels']) || !empty($share['show_labels']),
             'cover_file_id' => !empty($share['cover_file_id']) ? (int)$share['cover_file_id'] : null,
+            'selection' => !empty($share['selection']) && !empty($share['folder_id']),
+            'selection_max' => !empty($share['selection_max']) ? (int)$share['selection_max'] : null,
             'expires_at' => $share['expires_at'],
             'owner' => $ownerRow ? [
                 'id' => (int)$ownerRow['id'], 'name' => $ownerRow['name'], 'email' => $ownerRow['email'],
