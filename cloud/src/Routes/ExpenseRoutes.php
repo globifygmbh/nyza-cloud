@@ -64,11 +64,11 @@ final class ExpenseRoutes
         $b = (array) $req->getParsedBody();
         $f = self::fields($b, true);
         Database::pdo()->prepare(
-            'INSERT INTO expenses (user_id, company_id, contact_id, exp_date, vendor, description, category, net, tax_rate, tax, gross, deductible, paid_at) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO expenses (user_id, company_id, contact_id, exp_date, vendor, description, category, net, tax_rate, tax, gross, deductible, paid_at, paid_with) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
             $uid, $cid, $f['contact_id'], $f['exp_date'], $f['vendor'], $f['description'], $f['category'],
-            $f['net'], $f['tax_rate'], $f['tax'], $f['gross'], $f['deductible'], $f['paid_at'],
+            $f['net'], $f['tax_rate'], $f['tax'], $f['gross'], $f['deductible'], $f['paid_at'], $f['paid_with'] ?? null,
         ]);
         $id = (int)Database::pdo()->lastInsertId();
         return Json::ok($res, ['expense' => self::shape(self::joined($cid, $id))], 201);
@@ -234,6 +234,10 @@ final class ExpenseRoutes
         } elseif ($defaults) {
             $out['paid_at'] = null;
         }
+        if (array_key_exists('paid_with', $b) || $defaults) {
+            $v = (string)($b['paid_with'] ?? '');
+            $out['paid_with'] = in_array($v, ['bank', 'card', 'cash', 'private'], true) ? $v : null;
+        }
 
         $touchesMoney = array_key_exists('gross', $b) || array_key_exists('tax_rate', $b);
         if ($touchesMoney || $defaults) {
@@ -293,6 +297,7 @@ final class ExpenseRoutes
             'gross'        => (float)$r['gross'],
             'deductible'   => (int)$r['deductible'],
             'paid_at'      => $r['paid_at'],
+            'paid_with'    => $r['paid_with'] ?? null,
             'has_receipt'  => !empty($r['receipt_path']),
             'receipt_name' => $r['receipt_name'] ?? null,
             'receipt_mime' => $r['receipt_mime'] ?? null,

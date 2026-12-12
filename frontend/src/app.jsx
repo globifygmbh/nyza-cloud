@@ -9892,10 +9892,10 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
                       <span style={{ fontSize: 14, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.vendor || x.description || x.category}</span>
                       {x.has_receipt && <span title="Beleg vorhanden" style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{Ic.paperclip ? Ic.paperclip(13) : Ic.fileGen(13)}</span>}
                     </div>
-                    <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{x.category}{x.contact_name ? ' · ' + x.contact_name : ''}{!x.deductible ? ' · keine Vorsteuer' : ''}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{x.category}{x.contact_name ? ' · ' + x.contact_name : ''}{x.paid_at && x.paid_with ? ' · ' + paidWithLabel(x.paid_with) : ''}{!x.deductible ? ' · keine Vorsteuer' : ''}</div>
                     {expTags.idsFor(x.id).length > 0 && <div style={{ marginTop: 5 }}><TagChips ids={expTags.idsFor(x.id)} tags={expTags.tags} small/></div>}
                   </div>
-                  <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: x.paid_at ? 'color-mix(in oklab, #22c55e 18%, transparent)' : 'var(--surface-hi)', color: x.paid_at ? '#22c55e' : 'var(--fg-3)', textTransform: 'uppercase', flexShrink: 0 }}>{x.paid_at ? 'Bezahlt' : 'Offen'}</span>
+                  <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, padding: '3px 8px', borderRadius: 999, background: x.paid_at ? 'color-mix(in oklab, #22c55e 18%, transparent)' : 'var(--surface-hi)', color: x.paid_at ? '#22c55e' : 'var(--fg-3)', textTransform: 'uppercase', flexShrink: 0 }}>{x.paid_at ? (x.paid_with === 'private' ? 'Zu erstatten' : 'Bezahlt') : 'Offen'}</span>
                   <div style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', width: 110, textAlign: 'right', flexShrink: 0 }}>{fmtEUR(x.gross)}</div>
                   <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
                     ...(x.has_receipt ? [{ label: 'Beleg ansehen', icon: Ic.eye(15), onClick: () => window.open(API.expenseReceiptUrl(x.id, false), '_blank', 'noopener') }] : []),
@@ -11337,7 +11337,7 @@ function ReceiptBatch({ files, existing = [], onClose, onSaved }) {
     const gross = Number(String(x.gross).replace(',', '.')) || 0;
     patch(i, { state: 'saving' });
     try {
-      const res = await API.newExpense({ exp_date: x.exp_date || null, vendor: x.vendor.trim() || null, category: x.category, description: x.description.trim() || null, gross, tax_rate: Number(x.tax_rate) || 0, deductible: x.deductible ? 1 : 0, paid_at: x.paid ? (x.exp_date || todayKeyLocal()) : '' });
+      const res = await API.newExpense({ exp_date: x.exp_date || null, vendor: x.vendor.trim() || null, category: x.category, description: x.description.trim() || null, gross, tax_rate: Number(x.tax_rate) || 0, deductible: x.deductible ? 1 : 0, paid_at: x.paid ? (x.exp_date || todayKeyLocal()) : '', paid_with: x.paid ? x.paid_with || null : null });
       if (res && res.expense) await API.uploadExpenseReceipt(res.expense.id, x.file);
       patch(i, { state: 'saved' });
       return true;
@@ -11405,6 +11405,7 @@ function ReceiptBatch({ files, existing = [], onClose, onSaved }) {
             <div style={{ fontSize: 12.5, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>Netto {fmtEUR(net)} · USt {fmtEUR(g - net)}</div>
             {lbl('Notiz', <input value={it.description} onChange={(e) => edit({ description: e.target.value })} style={fld} disabled={it.state === 'saved'}/>)}
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}><input type="checkbox" className="nyza-check" checked={it.paid} onChange={(e) => edit({ paid: e.target.checked })} disabled={it.state === 'saved'}/>Schon bezahlt</label>
+            {it.paid && lbl('Bezahlt mit (optional)', <select value={it.paid_with || ''} onChange={(e) => edit({ paid_with: e.target.value })} style={{ ...fld, cursor: 'pointer' }} disabled={it.state === 'saved'}>{PAID_WITH.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>)}
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}><input type="checkbox" className="nyza-check" checked={it.deductible} onChange={(e) => edit({ deductible: e.target.checked })} disabled={it.state === 'saved'}/>Vorsteuer abziehbar</label>
             {dupe && it.state !== 'saved' && <div style={{ fontSize: 12.5, color: '#eab308' }}>Achtung: Es gibt schon eine Ausgabe über {fmtEUR(g)} am selben Tag{dupe.vendor ? ' (' + dupe.vendor + ')' : ''}.</div>}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 4 }}>
@@ -11421,6 +11422,9 @@ function ReceiptBatch({ files, existing = [], onClose, onSaved }) {
   );
 }
 
+const PAID_WITH = [['', '— nicht angegeben —'], ['bank', 'Bankkonto'], ['card', 'Karte'], ['cash', 'Bar'], ['private', 'Privat ausgelegt (zu erstatten)']];
+const paidWithLabel = (v) => ({ bank: 'Bank', card: 'Karte', cash: 'Bar', private: 'Privat ausgelegt' })[v] || '';
+
 function ExpenseModal({ exp, contacts, onSave, onClose, onChanged }) {
   const [date, setDate] = useState(exp.exp_date || todayKeyLocal());
   const [vendor, setVendor] = useState(exp.vendor || '');
@@ -11431,6 +11435,7 @@ function ExpenseModal({ exp, contacts, onSave, onClose, onChanged }) {
   const [taxRate, setTaxRate] = useState(exp.tax_rate != null ? exp.tax_rate : 20);
   const [deductible, setDeductible] = useState(exp.deductible != null ? !!exp.deductible : true);
   const [paid, setPaid] = useState(!!exp.paid_at);
+  const [paidWith, setPaidWith] = useState(exp.paid_with || '');
   const [hasReceipt, setHasReceipt] = useState(!!exp.has_receipt);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -11451,7 +11456,7 @@ function ExpenseModal({ exp, contacts, onSave, onClose, onChanged }) {
   const submit = async () => {
     setBusy(true);
     try {
-      const res = await onSave({ id: exp.id, exp_date: date || null, vendor: vendor.trim() || null, contact_id: contactId || null, category, description: description.trim() || null, gross: g, tax_rate: r, deductible: deductible ? 1 : 0, paid_at: paid ? (date || todayKeyLocal()) : '' });
+      const res = await onSave({ id: exp.id, exp_date: date || null, vendor: vendor.trim() || null, contact_id: contactId || null, category, description: description.trim() || null, gross: g, tax_rate: r, deductible: deductible ? 1 : 0, paid_at: paid ? (date || todayKeyLocal()) : '', paid_with: paid ? paidWith || null : null });
       const savedId = exp.id || res?.expense?.id;
       if (savedId && (pendingFile || pendingDmsId)) {
         try {
@@ -11547,6 +11552,8 @@ function ExpenseModal({ exp, contacts, onSave, onClose, onChanged }) {
           <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: 13.5 }}>
             <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}/> Bereits bezahlt
           </label>
+          {paid && <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Bezahlt mit (optional)</span>
+            <select value={paidWith} onChange={(e) => setPaidWith(e.target.value)} style={{ ...fld, cursor: 'pointer' }}>{PAID_WITH.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
           {/* Receipt */}
           <div style={{ paddingTop: 6, borderTop: '1px solid var(--border)' }}>
             <div style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)', marginBottom: 8 }}>Beleg</div>
