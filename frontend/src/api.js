@@ -270,6 +270,7 @@ export const API = {
   newShare:    (body) => request('/api/shares', { method: 'POST', body }),
   updateShare: (id, body) => request('/api/shares/' + id, { method: 'PATCH', body }),
   deleteShare: (id) => request('/api/shares/' + id, { method: 'DELETE' }),
+  docPreview:  (body) => request('/api/documents/preview', { method: 'POST', body }).then((r) => r.text()),
   shareEvents: (id) => request('/api/shares/' + id + '/events'),
   shareSelections:      (id) => request('/api/shares/' + id + '/selections'),
   deleteShareSelection: (id, sid) => request('/api/shares/' + id + '/selections/' + sid, { method: 'DELETE' }),

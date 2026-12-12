@@ -30,6 +30,7 @@ final class DocumentRoutes
             $g->get('',                  [self::class, 'list']);
             $g->post('',                 [self::class, 'create']);
             $g->get('/mail-template',    [self::class, 'getMailTemplate']);
+            $g->post('/preview',         [self::class, 'preview']);
             $g->put('/mail-template',    [self::class, 'putMailTemplate']);
             $g->post('/{id}/email',      [self::class, 'email']);
             $g->get('/{id}',             [self::class, 'show']);
@@ -135,6 +136,38 @@ final class DocumentRoutes
 
         $d = self::fetchOne($cid, $docId);
         return Json::ok($res, ['document' => self::shapeFull($uid, $cid, $d)], 201);
+    }
+
+    /**
+     * Live preview for the editor: the same HTML the PDF is rendered from, built
+     * from the unsaved form data. Nothing is stored and no number is used up.
+     */
+    public static function preview(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $cid = CompanyContext::active($req, $uid);
+        $b = (array) $req->getParsedBody();
+        $type = (string)($b['type'] ?? 'invoice');
+        if (!in_array($type, self::TYPES, true)) return Json::err($res, 'Ungültiger Dokumenttyp', 422);
+        $contactId = !empty($b['contact_id']) ? (int)$b['contact_id'] : null;
+        $items = self::normalizeItems($b['items'] ?? []);
+        $totals = self::computeTotals($items);
+        $snapshot = self::buildSnapshot($uid, $contactId);
+        $existing = !empty($b['id']) ? self::fetchOne($cid, (int)$b['id']) : null;
+        $d = [
+            'type' => $type,
+            'number' => $existing['number'] ?? ($type === 'offer' ? 'AN-Entwurf' : 'RE-Entwurf'),
+            'client_snapshot' => json_encode($existing && $existing['contact_id'] == $contactId ? self::decodeSnapshot($existing['client_snapshot']) : $snapshot, JSON_UNESCAPED_UNICODE),
+            'attn_name' => self::textOrNull($b['attn_name'] ?? null),
+            'doc_date' => self::parseDate($b['doc_date'] ?? null) ?? date('Y-m-d'),
+            'delivery_date' => self::parseDate($b['delivery_date'] ?? null),
+            'intro_text' => self::textOrNull($b['intro_text'] ?? null),
+            'footer_text' => self::textOrNull($b['footer_text'] ?? null),
+            'net' => $totals['net'], 'tax' => $totals['tax'], 'gross' => $totals['gross'],
+        ];
+        $html = self::renderHtml($uid, $d, $items, CompanyContext::profile($cid), null, $cid);
+        $res->getBody()->write($html);
+        return $res->withHeader('Content-Type', 'text/html; charset=utf-8')->withHeader('Cache-Control', 'no-store');
     }
 
     // ───── Update ────────────────────────────────────────────────────────────

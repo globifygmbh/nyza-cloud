@@ -133,7 +133,7 @@ createRoot(document.getElementById('root')).render(<Root/>);
 const myBundle = ([...document.scripts].map((s) => s.src).find((s) => /\/app-[\w-]+\.js/.test(s)) || '').split('/').pop();
 let updChecking = false;
 async function checkForUpdate() {
-  if (!myBundle || updChecking || document.querySelector('.nyza-modal-backdrop')) return;
+  if (!myBundle || updChecking || document.querySelector('.nyza-modal-backdrop, [data-editing]')) return;
   updChecking = true;
   try {
     const html = await (await fetch((BASE || '') + '/', { cache: 'no-store', credentials: 'same-origin' })).text();

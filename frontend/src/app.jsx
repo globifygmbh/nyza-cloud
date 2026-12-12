@@ -10107,6 +10107,9 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
   );
 }
 
+// The PDF's page margins come from @page, which a browser frame ignores; give the preview the same margins (28mm/18mm/32mm at 96dpi).
+const PREVIEW_PAGE_CSS = '<style>@media screen { html, body { margin: 0; } body { padding: 106px 68px 121px; } }</style>';
+
 function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClose, onOpenPdf }) {
   const today = new Date().toISOString().slice(0, 10);
   const [contactId, setContactId] = useState(doc.contact_id ? String(doc.contact_id) : '');
@@ -10184,18 +10187,62 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
 
   const fld = { height: 40, padding: '0 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
   const numIn = { ...fld, textAlign: 'right' };
+  // Live preview: the server renders the same HTML the PDF is made from, from the unsaved form.
+  const isMobile = useIsMobile();
+  const wide = typeof window !== 'undefined' && window.innerWidth >= 1100;
+  const [pane, setPane] = useState('edit'); // narrow screens: 'edit' | 'preview'
+  const [previewHtml, setPreviewHtml] = useState('');
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const showPreview = wide ? true : pane === 'preview';
+  // The sheet is laid out at real A4 width (794px) and scaled down to fit, like a PDF viewer.
+  const sheetBox = useRef(null);
+  const [sheetScale, setSheetScale] = useState(1);
+  useEffect(() => {
+    const el = sheetBox.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSheetScale(Math.min(1, el.clientWidth / 794)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [showPreview]);
+  useEffect(() => {
+    if (!showPreview) return;
+    let off = false;
+    setPreviewBusy(true);
+    const t = setTimeout(() => {
+      API.docPreview({ id: doc.id, type, contact_id: contactId || null, attn_name: attnName || null, doc_date: docDate || null, delivery_date: deliveryDate || null, intro_text: intro || null, footer_text: footer || null, items })
+        .then((h) => { if (!off) setPreviewHtml(h); }).catch(() => {}).finally(() => { if (!off) setPreviewBusy(false); });
+    }, 500);
+    return () => { off = true; clearTimeout(t); };
+  }, [showPreview, contactId, attnName, docDate, deliveryDate, intro, footer, items, type, doc.id]);
+  const title = doc.id ? (type === 'offer' ? 'Angebot ' : 'Rechnung ') + doc.number : (type === 'offer' ? 'Neues Angebot' : 'Neue Rechnung');
+  const customer = contacts.find((c) => String(c.id) === String(contactId));
+
   return (
-    <div className="nyza-modal-backdrop" onClick={onClose}>
-      <Glass style={{ width: '100%', maxWidth: 760, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.fileGen(18)}</div>
-          <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>
-            {doc.id ? (type === 'offer' ? 'Angebot ' : 'Rechnung ') + doc.number : (type === 'offer' ? 'Neues Angebot' : 'Neue Rechnung')}
-          </h2>
-          {doc.id && <IconBtn size={32} title="PDF öffnen" onClick={() => onOpenPdf(doc.id)}>{Ic.eye(16)}</IconBtn>}
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+    <div data-editing className="nyza-doc-editor" style={{ position: 'fixed', inset: 0, zIndex: 100, background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
+      {/* Toolbar */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', paddingTop: 'calc(10px + env(safe-area-inset-top))', borderBottom: '1px solid var(--border)', background: 'var(--surface)', flexShrink: 0, flexWrap: 'wrap' }}>
+        <IconBtn size={36} title="Zurück (ohne Speichern)" onClick={onClose}>{Ic.chevronL(18)}</IconBtn>
+        <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</div>
+          <div style={{ fontSize: 12, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {customer ? customer.name : 'Noch kein Kunde'} · <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--fg-2)', fontWeight: 600 }}>{fmtEUR(gross)}</span> brutto
+          </div>
         </div>
-        <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
+        {!wide && (
+          <div role="tablist" style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+            {[['edit', 'Bearbeiten'], ['preview', 'Vorschau']].map(([k, l]) => (
+              <button key={k} role="tab" aria-selected={pane === k} onClick={() => setPane(k)} style={{ height: 30, padding: '0 14px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 560, background: pane === k ? 'var(--accent-grad)' : 'transparent', color: pane === k ? '#fff' : 'var(--fg-2)' }}>{l}</button>
+            ))}
+          </div>
+        )}
+        {doc.id && <Btn variant="glass" size="sm" icon={Ic.filePdf(14)} onClick={() => onOpenPdf(doc.id)}>{isMobile ? 'PDF' : 'Gespeichertes PDF'}</Btn>}
+        <Btn variant="primary" size="sm" disabled={busy} onClick={submit} icon={busy ? Ic.loader(14) : Ic.check(14)}>Speichern</Btn>
+      </div>
+
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        {/* Form */}
+        <div data-scroll style={{ flex: wide ? '0 0 min(640px, 48%)' : 1, display: showPreview && !wide ? 'none' : 'block', overflowY: 'auto', borderRight: wide ? '1px solid var(--border)' : 'none' }}>
+        <div style={{ padding: isMobile ? '16px 14px 40px' : '22px 26px 60px', display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 720, margin: '0 auto' }}>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <label style={{ flex: '2 1 220px', display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Kunde</span>
@@ -10262,7 +10309,7 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
                   <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                     <textarea value={it.description} onChange={(e) => setItem(i, 'description', e.target.value)} aria-label="Beschreibung, z. B. Animation" placeholder="Beschreibung, z. B. Animation"
                       rows={Math.min(6, String(it.description || '').split('\n').length)}
-                      style={{ ...fld, flex: '1 1 240px', minWidth: 0, height: 'auto', minHeight: 40, padding: '9px 10px', resize: 'vertical', lineHeight: 1.45 }}/>
+                      style={{ ...fld, flex: '1 1 200px', minWidth: 0, height: 'auto', minHeight: 40, padding: '9px 10px', resize: 'vertical', lineHeight: 1.45 }}/>
                     <input type="number" inputMode="decimal" step="0.01" value={it.quantity} onChange={(e) => setItem(i, 'quantity', e.target.value)} title="Menge" aria-label="Menge" placeholder="Menge" style={{ ...numIn, width: 64 }}/>
                     <input value={it.unit} onChange={(e) => setItem(i, 'unit', e.target.value)} title="Einheit" aria-label="Einheit" placeholder="Einh." style={{ ...fld, width: 56 }}/>
                     <input type="number" inputMode="decimal" step="0.01" value={it.unit_price_net} onChange={(e) => setItem(i, 'unit_price_net', e.target.value)} title="Einzelpreis netto" aria-label="Einzelpreis netto" placeholder="Preis netto" style={{ ...numIn, width: 90 }}/>
@@ -10293,11 +10340,21 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
             <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Interne Notiz</span><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} aria-label="Nicht auf dem PDF" placeholder="Nicht auf dem PDF" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/></label>
           </div>
         </div>
-        <div style={{ padding: '16px 24px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
-          <Btn variant="primary" disabled={busy} onClick={submit} icon={busy ? Ic.loader(15) : Ic.check(15)}>Speichern</Btn>
         </div>
-      </Glass>
+
+        {/* Preview: an A4 sheet that shows what the PDF will look like */}
+        {showPreview && (
+          <div style={{ flex: 1, minWidth: 0, overflow: 'auto', background: 'color-mix(in oklab, var(--bg) 70%, #000)', padding: isMobile ? 12 : 28, position: 'relative' }}>
+            {previewBusy && <div style={{ position: 'absolute', top: 10, right: 16, color: 'var(--fg-3)', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>{Ic.loader(13)} aktualisiert …</div>}
+            <div ref={sheetBox} style={{ width: '100%', maxWidth: 794, margin: '0 auto' }}>
+              <div style={{ height: 1123 * sheetScale, background: '#fff', borderRadius: 4, boxShadow: '0 20px 60px -20px rgba(0,0,0,0.6)', overflow: 'hidden' }}>
+                <iframe title="Vorschau" srcDoc={previewHtml ? PREVIEW_PAGE_CSS + previewHtml : ''} sandbox="" style={{ width: 794, height: 1123, border: 0, display: 'block', background: '#fff', transform: 'scale(' + sheetScale + ')', transformOrigin: '0 0' }}/>
+              </div>
+            </div>
+            <div style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--fg-4)', marginTop: 10 }}>{doc.id ? '' : 'Die Nummer wird beim Speichern vergeben · '}AGB-Seite und Seitenumbrüche siehst du im PDF</div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
