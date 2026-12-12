@@ -1466,94 +1466,203 @@ function FieldInput({ label, value, onChange, type = 'text', placeholder }) {
   );
 }
 
-// ───── Sidebar ─────────────────────────────────────────────────────────────
-function Sidebar({ active, stats, user, onNavigate, onLogout, onTheme, theme, onUpload, onSearch, onAccount }) {
+// ───── Sidebar: slim rail (areas, pinned apps, profile) + folder panel ───────
+function usePinnedApps(user) {
+  const isAdmin = user?.role === 'admin';
+  const [pinned, setPinned] = useState([]);
+  const [hasCompany, setHasCompany] = useState(isAdmin);
+  const load = useCallback(() => {
+    API.getSettings('apps').then((d) => setPinned(Array.isArray(d?.settings?.pinned) ? d.settings.pinned : [])).catch(() => {});
+  }, []);
+  useEffect(() => { load(); window.addEventListener('nyza.pins', load); return () => window.removeEventListener('nyza.pins', load); }, [load]);
+  useEffect(() => { if (!isAdmin) API.companies().then((d) => setHasCompany((d.companies || []).length > 0)).catch(() => setHasCompany(false)); }, [isAdmin]);
+  const allowed = APP_DEFS.filter((a) => !APP_GATED.has(a.id) || isAdmin || hasCompany);
+  const save = (next) => {
+    setPinned(next);
+    API.saveSettings('apps', { pinned: next }).then(() => window.dispatchEvent(new Event('nyza.pins'))).catch((e) => toast(e.message, 'error'));
+  };
+  return { pinned, allowed, apps: pinned.map((id) => allowed.find((a) => a.id === id)).filter(Boolean), save };
+}
+
+function RailButton({ icon, label, active, badge, onClick, children }) {
+  return (
+    <button onClick={onClick} title={label} aria-label={label} aria-current={active ? 'page' : undefined} className="nyza-rail-btn" data-on={active ? '1' : undefined} style={{
+      position: 'relative', width: 44, height: 44, borderRadius: 14, border: 'none', cursor: 'pointer', flexShrink: 0,
+      display: 'flex', alignItems: 'center', justifyContent: 'center',
+      background: active ? 'var(--accent-grad)' : 'transparent', color: active ? '#fff' : 'var(--fg-2)',
+      boxShadow: active ? '0 8px 20px -8px var(--accent-glow)' : 'none',
+    }}>
+      {children || icon(19)}
+      {badge ? <span style={{ position: 'absolute', top: 4, right: 4, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 8, background: 'var(--danger)', color: '#fff', fontSize: 9.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{badge > 99 ? '99+' : badge}</span> : null}
+    </button>
+  );
+}
+
+function SidebarRail({ active, activeApp, user, theme, onTheme, onNavigate, onAccount, onLogout, onTogglePanel, panelOpen, showPanelToggle }) {
+  const { pinned, allowed, apps, save } = usePinnedApps(user);
   const [menuOpen, setMenuOpen] = useState(false);
-  const items = [
-    { id: 'files',    label: 'Meine Dateien', icon: Ic.home,   count: stats?.files },
-    { id: 'favorites',label: 'Favoriten',     icon: Ic.star },
-    { id: 'shared-with-me', label: 'Mit mir geteilt', icon: Ic.users },
-    { id: 'links',    label: 'Links',         icon: Ic.link,   count: ((stats?.shares || 0) + (stats?.upload_links || 0)) || null },
-    { id: 'apps',     label: 'Apps',          icon: Ic.grid },
-    { id: 'activity', label: 'Aktivität',     icon: Ic.clock },
-    { id: 'trash',    label: 'Papierkorb',    icon: Ic.trash,  count: stats?.trash || null },
+  const [pinOpen, setPinOpen] = useState(false);
+  const areas = [
+    { id: 'files', label: 'Meine Dateien', icon: Ic.home },
+    { id: 'links', label: 'Links', icon: Ic.link },
+    { id: 'apps', label: 'Alle Apps', icon: Ic.grid },
+    { id: 'activity', label: 'Aktivität', icon: Ic.clock },
+    { id: 'trash', label: 'Papierkorb', icon: Ic.trash },
   ];
+  return (
+    <div className="nyza-rail" style={{
+      width: 68, height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+      padding: '16px 0 14px', borderRight: '1px solid var(--border)', background: 'var(--surface)', position: 'relative', zIndex: 3,
+      backdropFilter: 'blur(var(--blur)) saturate(180%)', WebkitBackdropFilter: 'blur(var(--blur)) saturate(180%)',
+    }}>
+      <button onClick={() => onNavigate({ name: 'files' })} title="Meine Dateien" aria-label="Startseite" style={{ width: 44, height: 44, border: 'none', background: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 6, padding: 0 }}>
+        {user?.has_logo
+          ? <img src={API.logoUrl(user.id, user.logo_v)} alt="" style={{ maxWidth: 44, maxHeight: 40, objectFit: 'contain' }}/>
+          : <span style={{ width: 38, height: 38, borderRadius: 12, background: 'var(--accent-grad)', color: '#fff', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px -8px var(--accent-glow)' }}>N</span>}
+      </button>
+      {showPanelToggle && (
+        <button onClick={onTogglePanel} title={panelOpen ? 'Ordnerspalte ausblenden' : 'Ordnerspalte einblenden'} aria-label="Ordnerspalte umschalten" style={{ width: 28, height: 22, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-hi)', color: 'var(--fg-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}>
+          {panelOpen ? Ic.chevronL(13) : Ic.chevronR(13)}
+        </button>
+      )}
+      {areas.map((a) => <RailButton key={a.id} icon={a.icon} label={a.label} active={active === a.id && !(a.id === 'apps' && activeApp && pinned.includes(activeApp))} onClick={() => onNavigate({ name: a.id })}/>)}
+      <div style={{ width: 28, height: 1, background: 'var(--border)', margin: '6px 0' }}/>
+      <div className="nyza-rail-apps" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, minHeight: 0, overflowY: 'auto', scrollbarWidth: 'none', padding: '2px 0' }}>
+        {apps.map((a) => (
+          <RailButton key={a.id} label={a.label} active={activeApp === a.id} onClick={() => onNavigate({ name: 'app-' + a.id })}>
+            <span style={{ width: 34, height: 34, borderRadius: 11, background: a.grad, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: activeApp === a.id ? '0 0 0 2px var(--bg), 0 0 0 4px var(--accent)' : 'none' }}>
+              {React.cloneElement(a.icon, { width: 17, height: 17 })}
+            </span>
+          </RailButton>
+        ))}
+      </div>
+      <div style={{ position: 'relative' }}>
+        <button onClick={() => setPinOpen((o) => !o)} title="App anheften" aria-label="App anheften" style={{ width: 40, height: 40, borderRadius: 13, border: '1.5px dashed var(--border-hi)', background: 'transparent', color: 'var(--fg-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 2 }}>{Ic.plus(17)}</button>
+        {pinOpen && (
+          <>
+            <div onClick={() => setPinOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 80 }}/>
+            <div role="menu" style={{ position: 'absolute', left: 52, top: -10, zIndex: 81, width: 260, maxHeight: 420, overflowY: 'auto', padding: 8, borderRadius: 'var(--r-lg)', background: 'linear-gradient(var(--surface-hi), var(--surface-hi)) var(--bg)', border: '1px solid var(--border-hi)', boxShadow: '0 18px 50px -12px rgba(0,0,0,0.55)', animation: 'nyzaMenuIn .14s ease-out' }}>
+              <div style={{ fontSize: 12, fontWeight: 650, color: 'var(--fg-3)', padding: '4px 8px 8px' }}>Apps in der Leiste</div>
+              {allowed.map((a) => {
+                const on = pinned.includes(a.id);
+                return (
+                  <button key={a.id} onClick={() => save(on ? pinned.filter((x) => x !== a.id) : [...pinned, a.id])} className="nyza-menu-item" style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '6px 8px', borderRadius: 'var(--r-sm)', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, color: 'var(--fg)', textAlign: 'left' }}>
+                    <span style={{ width: 28, height: 28, borderRadius: 9, background: a.grad, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{React.cloneElement(a.icon, { width: 14, height: 14 })}</span>
+                    <span style={{ flex: 1 }}>{a.label}</span>
+                    <span style={{ width: 18, height: 18, borderRadius: 6, border: '1.5px solid ' + (on ? 'transparent' : 'var(--border-hi)'), background: on ? 'var(--accent-grad)' : 'transparent', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && Ic.check(11)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+      <div style={{ flex: 1 }}/>
+      <RailButton icon={Ic.cog} label="Einstellungen" active={active === 'app-settings'} onClick={() => onAccount(null)}/>
+      <div style={{ position: 'relative', marginTop: 4 }}>
+        <button onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen} title={user?.name || 'Profil'} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', borderRadius: '50%', boxShadow: menuOpen ? '0 0 0 2px var(--accent)' : 'none' }}>
+          <Avatar user={user} size={36}/>
+        </button>
+        {menuOpen && <AccountMenu user={user} theme={theme} onTheme={onTheme} onAccount={onAccount}
+          onOpenSettings={() => onAccount(null)} onLogout={onLogout} onClose={() => setMenuOpen(false)}/>}
+      </div>
+    </div>
+  );
+}
+
+// Folder tree with connecting lines; expanded state remembered per browser.
+function FolderPanel({ stats, allFolders, activeFolderId, active, onNavigate, onUpload, onSearch, onNewFolder }) {
+  const [open, setOpen] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('nyza.tree') || '[]')); } catch { return new Set(); } });
+  const byParent = useMemo(() => {
+    const m = {};
+    (allFolders || []).forEach((f) => { (m[f.parent_id || 0] ||= []).push(f); });
+    Object.values(m).forEach((arr) => arr.sort((a, b) => a.name.localeCompare(b.name, 'de')));
+    return m;
+  }, [allFolders]);
+  // Open the path to the folder you're in.
+  useEffect(() => {
+    if (!activeFolderId) return;
+    const byId = Object.fromEntries((allFolders || []).map((f) => [f.id, f]));
+    const next = new Set(open); let changed = false;
+    for (let f = byId[byId[activeFolderId]?.parent_id]; f; f = byId[f.parent_id]) { if (!next.has(f.id)) { next.add(f.id); changed = true; } }
+    if (changed) setOpen(next);
+  }, [activeFolderId, allFolders]);
+  const toggle = (id) => {
+    const next = new Set(open); next.has(id) ? next.delete(id) : next.add(id);
+    setOpen(next); try { localStorage.setItem('nyza.tree', JSON.stringify([...next])); } catch {}
+  };
   const used = stats?.storage_used || 0;
   const quota = stats?.quota || 200 * 1024 * 1024 * 1024;
   const pct = Math.min(100, Math.round((used / quota) * 100));
-
-  return (
-    <Glass hi={false} className="nyza-sidebar" style={{
-      width: 248, height: '100%', borderRadius: 0,
-      borderRight: '1px solid var(--border)', borderTop: 0, borderLeft: 0, borderBottom: 0,
-      display: 'flex', flexDirection: 'column', flexShrink: 0, padding: '20px 14px',
-    }}>
-      <div role="link" tabIndex={0} aria-label="Meine Dateien" onKeyDown={pressKey} style={{ padding: '4px 10px 22px', cursor: 'pointer' }} onClick={() => onNavigate({ name: 'files' })}>
-        {user?.has_logo
-          ? <img src={API.logoUrl(user.id, user.logo_v)} alt="Logo" style={{ maxHeight: 30, maxWidth: 160, objectFit: 'contain' }}/>
-          : <NyzaWordmark size={16}/>}
+  const quick = [
+    { id: 'files', label: 'Meine Dateien', icon: Ic.home, count: stats?.files },
+    { id: 'favorites', label: 'Favoriten', icon: Ic.star },
+    { id: 'shared-with-me', label: 'Mit mir geteilt', icon: Ic.users },
+  ];
+  const row = (f, depth) => {
+    const kids = byParent[f.id] || [];
+    const isOpen = open.has(f.id);
+    const on = f.id === activeFolderId;
+    return (
+      <div key={f.id}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, height: 32, borderRadius: 'var(--r-sm)', background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent', color: on ? 'var(--fg)' : 'var(--fg-2)' }} className="nyza-tree-row">
+          <button onClick={() => kids.length && toggle(f.id)} aria-label={isOpen ? 'Zuklappen' : 'Aufklappen'} tabIndex={kids.length ? 0 : -1} style={{ width: 20, height: 20, flexShrink: 0, border: 'none', background: 'none', padding: 0, cursor: kids.length ? 'pointer' : 'default', color: 'var(--fg-4)', display: 'flex', alignItems: 'center', justifyContent: 'center', visibility: kids.length ? 'visible' : 'hidden' }}>
+            {isOpen ? Ic.chevronD(12) : Ic.chevronR(12)}
+          </button>
+          <button onClick={() => onNavigate({ name: 'folder', id: f.id })} style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, fontWeight: on ? 600 : 450, color: 'inherit', textAlign: 'left', padding: '0 6px 0 0' }}>
+            <span style={{ color: folderDot(f.tone), display: 'inline-flex', flexShrink: 0 }}>{f.kind === 'gallery' ? Ic.fileImg(15) : Ic.folder(15)}</span>
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+          </button>
+        </div>
+        {isOpen && kids.length > 0 && (
+          <div style={{ marginLeft: 9, paddingLeft: 9, borderLeft: '1px solid var(--border-hi)' }}>{kids.map((k) => row(k, depth + 1))}</div>
+        )}
       </div>
+    );
+  };
+  return (
+    <div className="nyza-folder-panel" style={{
+      width: 256, height: '100%', flexShrink: 0, display: 'flex', flexDirection: 'column', padding: '18px 12px 14px',
+      borderRight: '1px solid var(--border)', background: 'color-mix(in oklab, var(--surface) 60%, transparent)',
+    }}>
       <Btn variant="primary" size="md" icon={Ic.upload(16)} full onClick={onUpload}>Hochladen</Btn>
-      <button onClick={onSearch} style={{
-        display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginTop: 10, padding: '9px 12px',
-        borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)',
-        color: 'var(--fg-3)', fontSize: 13, cursor: 'pointer', textAlign: 'left',
-      }}>
-        <span style={{ display: 'inline-flex' }}>{Ic.search(15)}</span>
-        <span style={{ flex: 1 }}>Suchen…</span>
+      <button onClick={onSearch} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', marginTop: 10, padding: '9px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg-3)', fontSize: 13, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit' }}>
+        <span style={{ display: 'inline-flex' }}>{Ic.search(15)}</span><span style={{ flex: 1 }}>Suchen…</span>
         <kbd style={{ fontSize: 10, border: '1px solid var(--border)', borderRadius: 5, padding: '1px 5px' }}>⌘K</kbd>
       </button>
-      <div style={{ height: 1, background: 'var(--border)', margin: '18px 4px 12px' }}/>
-
-      <nav className="nyza-sidebar-nav" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {items.map((it) => {
-          const isActive = it.id === active;
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 14 }}>
+        {quick.map((q) => {
+          const on = active === q.id && !activeFolderId;
           return (
-            <div key={it.id} role="link" tabIndex={0} aria-current={isActive ? 'page' : undefined} onKeyDown={pressKey} onClick={() => onNavigate({ name: it.id })} style={{
-              display: 'flex', alignItems: 'center', gap: 12, padding: '9px 12px',
-              borderRadius: 'var(--r-sm)', cursor: 'pointer',
-              background: isActive ? 'var(--surface-hi)' : 'transparent',
-              color: isActive ? 'var(--fg)' : 'var(--fg-2)',
-              fontSize: 14, fontWeight: isActive ? 540 : 460, transition: 'all .18s', position: 'relative',
-            }}>
-              {isActive && <div style={{ position: 'absolute', left: -14, top: 8, bottom: 8, width: 3, borderRadius: 2, background: 'var(--accent-grad)' }}/>}
-              <span style={{ color: isActive ? 'var(--accent)' : 'var(--fg-3)', display: 'inline-flex' }}>{it.icon(16)}</span>
-              <span style={{ flex: 1 }}>{it.label}</span>
-              {it.badge && <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.6, padding: '2px 6px', borderRadius: 4, background: 'var(--accent-grad)', color: '#fff' }}>{it.badge}</span>}
-              {it.count != null && <span style={{ color: 'var(--fg-4)', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>{it.count}</span>}
-            </div>
+            <button key={q.id} onClick={() => onNavigate({ name: q.id })} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 34, padding: '0 10px', borderRadius: 'var(--r-sm)', border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13.5, textAlign: 'left', background: on ? 'color-mix(in oklab, var(--accent) 16%, transparent)' : 'transparent', color: on ? 'var(--fg)' : 'var(--fg-2)', fontWeight: on ? 600 : 450 }}>
+              <span style={{ color: on ? 'var(--accent)' : 'var(--fg-3)', display: 'inline-flex' }}>{q.icon(16)}</span>
+              <span style={{ flex: 1 }}>{q.label}</span>
+              {q.count != null && <span style={{ fontSize: 11.5, color: 'var(--fg-4)', fontVariantNumeric: 'tabular-nums' }}>{q.count}</span>}
+            </button>
           );
         })}
-      </nav>
-
-      <div style={{ marginTop: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div style={{ padding: '14px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-            <span style={{ fontSize: 12, fontWeight: 540 }}>Speicher</span>
-            <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{humanSize(used)} / {humanSize(quota)}</span>
-          </div>
-          <div style={{ height: 5, borderRadius: 3, background: 'var(--surface-hi)', overflow: 'hidden', border: '1px solid var(--border)' }}>
-            <div style={{ width: pct + '%', height: '100%', background: 'var(--accent-grad)' }}/>
-          </div>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', padding: '16px 10px 6px' }}>
+        <span style={{ flex: 1, fontSize: 12, fontWeight: 650, color: 'var(--fg-3)' }}>Ordner</span>
+        <button onClick={onNewFolder} title="Neuer Ordner" aria-label="Neuer Ordner" style={{ width: 24, height: 24, borderRadius: 7, border: 'none', background: 'var(--surface-hi)', color: 'var(--fg-2)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.plus(13)}</button>
+      </div>
+      <div className="nyza-tree" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+        {(byParent[0] || []).map((f) => row(f, 0))}
+        <button onClick={onNewFolder} style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', height: 36, marginTop: 8, padding: '0 12px', borderRadius: 'var(--r-sm)', border: '1.5px dashed var(--border-hi)', background: 'transparent', color: 'var(--fg-3)', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13 }}>
+          <span style={{ width: 20, height: 20, borderRadius: '50%', background: 'color-mix(in oklab, var(--accent) 18%, transparent)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.plus(12)}</span>
+          Neuer Ordner
+        </button>
+      </div>
+      <div style={{ marginTop: 12, padding: '12px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+          <span style={{ fontSize: 12, fontWeight: 560 }}>Speicher</span>
+          <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{humanSize(used)} / {humanSize(quota)}</span>
         </div>
-        <div style={{ position: 'relative', marginTop: 8 }}>
-          <button onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen} className="nyza-user-btn" style={{
-            display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px', borderRadius: 'var(--r-md)', cursor: 'pointer',
-            border: '1px solid ' + (menuOpen ? 'var(--border-hi)' : 'transparent'), background: menuOpen ? 'var(--surface-hi)' : 'transparent',
-            fontFamily: 'inherit', color: 'var(--fg)', textAlign: 'left',
-          }}>
-            <Avatar user={user} size={32}/>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 560, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.name || ''}</div>
-              <div style={{ fontSize: 10.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email || ''}</div>
-            </div>
-            <span style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{menuOpen ? Ic.chevronD(14) : Ic.chevronU(14)}</span>
-          </button>
-          {menuOpen && <AccountMenu user={user} theme={theme} onTheme={onTheme} onAccount={onAccount}
-            onOpenSettings={() => onAccount(null)} onLogout={onLogout} onClose={() => setMenuOpen(false)}/>}
+        <div style={{ height: 5, borderRadius: 3, background: 'var(--border)', overflow: 'hidden' }}>
+          <div style={{ width: pct + '%', height: '100%', background: 'var(--accent-grad)' }}/>
         </div>
       </div>
-    </Glass>
+    </div>
   );
 }
 
@@ -1974,93 +2083,68 @@ function KebabMenu({ items }) {
 // ───── Folder card ─────────────────────────────────────────────────────────
 function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDropFiles, onContext, sharedBy, selecting, selected, onToggleSelect }) {
   const t = folderTone(folder.tone);
-  const tones = t.h;
+  const [h0, h1] = t.h;
   const cc = t.c;
   const [dropOver, setDropOver] = useState(false);
+  const meta = ((folder.item_count || 0) === 1 ? '1 Datei' : (folder.item_count || 0) + ' Dateien') + (folder.total_size > 0 ? ' · ' + humanSize(folder.total_size) : '');
+  const chip = { width: 26, height: 26, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.18)', color: '#fff', backdropFilter: 'blur(6px)', flexShrink: 0 };
   return (
-    <div data-folder-card role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} onClick={selecting && onToggleSelect ? () => onToggleSelect(folder.id) : onClick} onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined} style={{
-      borderRadius: 'var(--r-lg)', background: 'var(--surface)', position: 'relative',
-      border: '1px solid ' + (dropOver ? 'var(--accent)' : 'var(--border)'),
-      outline: selected ? '3px solid var(--accent)' : 'none', outlineOffset: -2,
-      backdropFilter: 'blur(20px) saturate(160%)', WebkitBackdropFilter: 'blur(20px) saturate(160%)',
-      overflow: 'hidden', cursor: 'pointer',
-      transition: 'transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s, border-color .15s',
-      boxShadow: dropOver ? '0 0 0 3px var(--accent-glow)' : '0 1px 0 var(--inner-hi) inset, 0 8px 24px -12px rgba(0,0,0,0.25)',
-    }}
-    onDragOver={onDropFiles ? (e) => { if (e.dataTransfer.types.includes('application/x-nyza-files')) { e.preventDefault(); setDropOver(true); } } : undefined}
-    onDragLeave={onDropFiles ? () => setDropOver(false) : undefined}
-    onDrop={onDropFiles ? (e) => {
-      e.preventDefault(); setDropOver(false);
-      try { const ids = JSON.parse(e.dataTransfer.getData('application/x-nyza-files') || '[]'); if (ids.length) onDropFiles(folder.id, ids); } catch {}
-    } : undefined}
-    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
-      <div className="nyza-folder-head" style={{ height: 84, position: 'relative', overflow: 'hidden' }}>
-        <div style={{
-          position: 'absolute', inset: 0,
-          background: `linear-gradient(135deg, oklch(0.4 ${0.12 * cc} ${tones[0]} / 0.5), oklch(0.3 ${0.08 * cc} ${tones[1]} / 0.7))`,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}>
-          <div style={{
-            width: 46, height: 46, borderRadius: 14,
-            background: `linear-gradient(135deg, oklch(0.7 ${0.18 * cc} ${tones[0]}), oklch(0.55 ${0.2 * cc} ${tones[1]}))`,
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 1px 0 rgba(255,255,255,0.3) inset, 0 8px 24px -8px oklch(0.65 ' + (0.2 * cc) + ' ' + tones[0] + ' / 0.6)', color: '#fff',
-          }}>{folder.kind === 'gallery' ? Ic.fileImg(22) : Ic.folder(22)}</div>
-        </div>
-        {folder.kind === 'gallery' && <div style={{
-          position: 'absolute', top: 8, right: 8, padding: '3px 8px', borderRadius: 999,
-          fontSize: 10.5, fontWeight: 600, background: 'rgba(0,0,0,0.5)', color: '#fff', backdropFilter: 'blur(10px)',
-        }}>Galerie</div>}
-        {!!folder.pinned && !selecting && (
-          <div style={{ position: 'absolute', top: 10, left: 10, color: 'var(--accent)', background: 'rgba(0,0,0,0.45)', borderRadius: 999, width: 26, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(6px)' }}
-            title="Angepinnt">{Ic.pin(13)}</div>
-        )}
-        {onToggleSelect && (selecting || selected) && (
-          <div onClick={(e) => { e.stopPropagation(); onToggleSelect(folder.id); }} title="Auswählen" style={{
-            position: 'absolute', top: 10, left: 10, width: 26, height: 26, borderRadius: 8, cursor: 'pointer', zIndex: 2,
-            background: selected ? 'var(--accent)' : 'rgba(0,0,0,0.45)', border: '2px solid ' + (selected ? 'var(--accent)' : 'rgba(255,255,255,0.8)'),
-            color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(6px)',
-          }}>{selected && Ic.check(15)}</div>
-        )}
-        {sharedBy && (
-          <div title={'Geteilt von ' + sharedBy} style={{
-            position: 'absolute', bottom: 10, left: 10, display: 'flex', alignItems: 'center', gap: 6,
-            padding: '3px 9px 3px 3px', borderRadius: 999, background: 'rgba(0,0,0,0.5)', color: '#fff',
-            backdropFilter: 'blur(10px)', fontSize: 11, fontWeight: 540, maxWidth: 'calc(100% - 20px)',
-          }}>
-            <span style={{
-              width: 20, height: 20, borderRadius: '50%', flexShrink: 0,
-              background: 'linear-gradient(135deg, oklch(0.72 0.16 60), oklch(0.55 0.2 25))',
-              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 700,
-            }}>{sharedBy.slice(0, 2).toUpperCase()}</span>
-            <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sharedBy}</span>
-          </div>
-        )}
-        {!!folder.locked && (
-          <div style={{ position: 'absolute', top: 10, left: folder.pinned ? 42 : 10, color: '#fff', background: 'rgba(0,0,0,0.5)', borderRadius: 999, width: 26, height: 26, display: 'flex', alignItems: 'center', justifyContent: 'center', backdropFilter: 'blur(6px)' }}
-            title="Gesperrt">{Ic.lock(13)}</div>
-        )}
-      </div>
-      <div style={{ padding: '14px 16px 16px' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
-          <div style={{ flex: 1, fontSize: 14, fontWeight: 540, lineHeight: 1.3, letterSpacing: -0.1 }}>{folder.name}</div>
+    // A real folder shape: back tab + two sheets peeking out + the coloured front with the info on it.
+    <div data-folder-card role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} title={folder.name + ' · ' + meta + ' · geändert ' + timeAgo(folder.updated_at)}
+      onClick={selecting && onToggleSelect ? () => onToggleSelect(folder.id) : onClick}
+      onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined}
+      className="nyza-folder" style={{
+        position: 'relative', height: 148, cursor: 'pointer', borderRadius: 20,
+        outline: selected ? '3px solid var(--accent)' : 'none', outlineOffset: 3,
+        transition: 'transform .25s cubic-bezier(.2,.8,.2,1)',
+      }}
+      onDragOver={onDropFiles ? (e) => { if (e.dataTransfer.types.includes('application/x-nyza-files')) { e.preventDefault(); setDropOver(true); } } : undefined}
+      onDragLeave={onDropFiles ? () => setDropOver(false) : undefined}
+      onDrop={onDropFiles ? (e) => {
+        e.preventDefault(); setDropOver(false);
+        try { const ids = JSON.parse(e.dataTransfer.getData('application/x-nyza-files') || '[]'); if (ids.length) onDropFiles(folder.id, ids); } catch {}
+      } : undefined}
+      onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; }}
+      onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
+      <div style={{ position: 'absolute', top: 0, left: 0, width: '44%', height: 34, borderRadius: '16px 16px 0 0', background: `oklch(0.42 ${0.13 * cc} ${h0} / 0.95)` }}/>
+      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 11, left: '20%', right: '9%', height: 44, borderRadius: 12, background: `color-mix(in oklab, #fff 72%, oklch(0.7 ${0.15 * cc} ${h0}))`, transform: 'rotate(-2.5deg)', boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}/>
+      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 17, left: '13%', right: '16%', height: 44, borderRadius: 12, background: '#fafafc', boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}/>
+      <div style={{
+        position: 'absolute', top: 26, left: 0, right: 0, bottom: 0, borderRadius: '0 18px 18px 18px', padding: '12px 14px 13px',
+        display: 'flex', flexDirection: 'column', color: '#fff', overflow: 'hidden',
+        background: `linear-gradient(150deg, oklch(0.6 ${0.17 * cc} ${h0} / 0.94), oklch(0.43 ${0.15 * cc} ${h1} / 0.97))`,
+        boxShadow: dropOver ? '0 0 0 3px var(--accent), 0 14px 30px -14px rgba(0,0,0,0.5)' : '0 1px 0 rgba(255,255,255,0.28) inset, 0 14px 30px -16px rgba(0,0,0,0.45)',
+        backdropFilter: 'blur(14px) saturate(150%)', WebkitBackdropFilter: 'blur(14px) saturate(150%)',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {onToggleSelect && (selecting || selected) ? (
+            <div onClick={(e) => { e.stopPropagation(); onToggleSelect(folder.id); }} title="Auswählen" style={{ ...chip, cursor: 'pointer', background: selected ? '#fff' : 'rgba(255,255,255,0.18)', color: selected ? 'var(--accent)' : '#fff', border: '2px solid rgba(255,255,255,0.85)' }}>{selected && Ic.check(14)}</div>
+          ) : (
+            <div style={chip}>{folder.kind === 'gallery' ? Ic.fileImg(14) : Ic.folder(14)}</div>
+          )}
+          {!!folder.pinned && !selecting && <div style={chip} title="Angepinnt">{Ic.pin(12)}</div>}
+          {!!folder.locked && <div style={chip} title="Gesperrt">{Ic.lock(12)}</div>}
+          <span style={{ flex: 1 }}/>
+          {folder.kind === 'gallery' && <span style={{ fontSize: 10.5, fontWeight: 600, padding: '3px 8px', borderRadius: 999, background: 'rgba(255,255,255,0.2)' }}>Galerie</span>}
           {onContext ? (
             <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); onContext(folder, { clientX: b.right, clientY: b.bottom, preventDefault() {}, stopPropagation() {} }); }}
-              style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0 }}>{Ic.more(16)}</span>
+              style={{ color: 'rgba(255,255,255,0.9)', cursor: 'pointer', display: 'inline-flex', flexShrink: 0, padding: 2 }}>{Ic.more(16)}</span>
           ) : (onShare || onDelete || onRename || onMove) && (
-            <KebabMenu items={[
+            <span style={{ color: 'rgba(255,255,255,0.9)' }}><KebabMenu items={[
               ...(onRename ? [{ label: 'Umbenennen', icon: Ic.fileGen(15), onClick: onRename }] : []),
               ...(onMove ? [{ label: 'Verschieben', icon: Ic.folder(15), onClick: onMove }] : []),
               ...(onShare ? [{ label: 'Teilen', icon: Ic.share(15), onClick: onShare }] : []),
               ...(onDelete ? [{ label: 'Löschen', icon: Ic.trash(15), onClick: onDelete, danger: true }] : []),
-            ]}/>
+            ]}/></span>
           )}
         </div>
-        <div style={{ fontSize: 11.5, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {(folder.item_count || 0) === 1 ? '1 Datei' : (folder.item_count || 0) + ' Dateien'}
-          {folder.total_size > 0 && ' · ' + humanSize(folder.total_size)}
-          {' · ' + timeAgo(folder.updated_at)}
+        <div style={{ flex: 1 }}/>
+        <div style={{ fontSize: 14.5, fontWeight: 650, lineHeight: 1.25, letterSpacing: -0.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textShadow: '0 1px 8px rgba(0,0,0,0.18)' }}>{folder.name}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3 }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: 'rgba(255,255,255,0.8)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</span>
+          {sharedBy && (
+            <span title={'Geteilt von ' + sharedBy} style={{ width: 24, height: 24, borderRadius: '50%', flexShrink: 0, border: '2px solid rgba(255,255,255,0.9)', background: 'linear-gradient(135deg, oklch(0.72 0.16 60), oklch(0.55 0.2 25))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 9, fontWeight: 700 }}>{sharedBy.slice(0, 2).toUpperCase()}</span>
+          )}
         </div>
       </div>
     </div>
@@ -4124,6 +4208,10 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
     catch (e) { toast(e.message, 'error'); }
   };
 
+  // Folder panel next to the rail: only in the file areas (apps get the full width), collapsible.
+  const fileArea = ['files', 'folder', 'favorites', 'shared-with-me', 'links', 'shared', 'activity', 'trash'].includes(nav.name);
+  const [panelOpen, setPanelOpen] = useState(() => { try { return localStorage.getItem('nyza.panel') !== '0'; } catch { return true; } });
+  const togglePanel = () => setPanelOpen((v) => { try { localStorage.setItem('nyza.panel', v ? '0' : '1'); } catch {} return !v; });
   const activeNav = nav.name === 'folder' ? 'files'
     : nav.name === 'shared' ? 'links'
     : nav.name.startsWith('app-') ? 'apps'
@@ -4132,15 +4220,28 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
   return (
     <div style={{ display: 'flex', height: '100%', position: 'relative', zIndex: 1 }}>
       {!isMobile && (
-        <Sidebar active={activeNav} stats={stats} user={user} onTheme={onTheme} theme={theme}
-          onNavigate={(n) => { setNav(n); setSearch(''); }}
-          onUpload={() => triggerUpload(nav.name === 'folder' ? nav.id : null)}
-          onSearch={() => setSearchOpen(true)}
-          onAccount={openSettings}
-          onLogout={() => { setToken(null); location.reload(); }}/>
+        <>
+          <SidebarRail active={nav.name === 'app-settings' ? 'app-settings' : activeNav} activeApp={nav.name.startsWith('app-') ? nav.name.slice(4) : null}
+            user={user} theme={theme} onTheme={onTheme}
+            onNavigate={(n) => { setNav(n); setSearch(''); }}
+            onAccount={openSettings}
+            onLogout={() => { setToken(null); location.reload(); }}
+            showPanelToggle={fileArea} panelOpen={panelOpen} onTogglePanel={togglePanel}/>
+          {fileArea && panelOpen && (
+            <FolderPanel stats={stats} allFolders={allFolders} active={activeNav} activeFolderId={nav.name === 'folder' ? nav.id : null}
+              onNavigate={(n) => { setNav(n); setSearch(''); }}
+              onUpload={() => triggerUpload(nav.name === 'folder' ? nav.id : null)}
+              onSearch={() => setSearchOpen(true)}
+              onNewFolder={() => setShowNewFolderMobile(true)}/>
+          )}
+        </>
       )}
 
-      <div className={isMobile ? 'nyza-mobile-content' : ''} style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      {/* Desktop: the area you're in sits in a rounded frame next to the navigation. */}
+      <div className={isMobile ? 'nyza-mobile-content' : 'nyza-main-frame'} style={isMobile ? { flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 } : {
+        flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, margin: '10px 10px 10px 0', borderRadius: 22, overflow: 'hidden',
+        border: '1px solid var(--border)', background: 'color-mix(in oklab, var(--surface) 55%, transparent)', boxShadow: '0 20px 60px -30px rgba(0,0,0,0.35)',
+      }}>
         {nav.name === 'files' && (
           <FilesView
             onMoveSelection={(sel) => openMove({ kind: 'mixed', ...sel })} onBulkChanged={refreshAll} foldersLoading={!foldersLoaded}
@@ -5317,6 +5418,29 @@ function LinksHub({ refreshTick, basePath, onCreate, afterChange, initialTab = '
 }
 
 // ───── Apps launcher — Handy-Style Kacheln ──────────────────────────────────
+// All apps (launcher + pinned apps in the sidebar rail).
+const APP_DEFS = [
+    { id: 'tasks', cat: 'work',    label: 'Tasks',    desc: 'Aufgaben & To-dos', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.18 282), oklch(0.64 0.17 248))' },
+    { id: 'contacts', cat: 'clients', label: 'Kontakte', desc: 'Kunden & Adressen',  icon: Ic.users(26),      grad: 'linear-gradient(135deg, oklch(0.7 0.16 240), oklch(0.66 0.16 210))' },
+    { id: 'times', cat: 'work',    label: 'Zeiten',   desc: 'Zeiterfassung',      icon: Ic.clock(26),      grad: 'linear-gradient(135deg, oklch(0.74 0.16 200), oklch(0.66 0.16 230))' },
+    { id: 'roadmap', cat: 'work',  label: 'Roadmap',  desc: 'Planung & Meilensteine', icon: Ic.bolt(26),   grad: 'linear-gradient(135deg, oklch(0.74 0.18 30), oklch(0.66 0.2 360))' },
+    { id: 'settings', cat: 'tools', label: 'Einstellungen', desc: 'Konfiguration',     icon: Ic.cog(26),    grad: 'linear-gradient(135deg, oklch(0.6 0.02 260), oklch(0.5 0.02 260))' },
+    { id: 'accounting', cat: 'clients', label: 'Buchhaltung', desc: 'Rechnungen & Angebote', icon: Ic.archive(26), grad: 'linear-gradient(135deg, oklch(0.74 0.17 155), oklch(0.68 0.15 175))' },
+    { id: 'calendar', cat: 'work',   label: 'Kalender',     desc: 'Termine & Events',       icon: Ic.clock(26),   grad: 'linear-gradient(135deg, oklch(0.72 0.2 350), oklch(0.66 0.2 320))' },
+    { id: 'signatures', cat: 'clients', label: 'Signaturen',   desc: 'E-Signatur per Link',     icon: Ic.check(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.17 300), oklch(0.64 0.16 265))' },
+    { id: 'forms', cat: 'clients',      label: 'Formulare',    desc: 'Intake-Formulare',        icon: Ic.list(26),    grad: 'linear-gradient(135deg, oklch(0.72 0.16 210), oklch(0.66 0.17 185))' },
+    { id: 'vault', cat: 'tools',      label: 'Zugänge',      desc: 'Passwörter & Logins',     icon: Ic.lock(26),    grad: 'linear-gradient(135deg, oklch(0.66 0.13 280), oklch(0.56 0.1 250))' },
+    { id: 'mail', cat: 'content',       label: 'Mail',         desc: 'Postfächer & Belege',     icon: Ic.inbox(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.16 30), oklch(0.62 0.19 12))' },
+    { id: 'portal', cat: 'clients',     label: 'Kundenportal', desc: 'Kunden-Zugänge',          icon: Ic.users(26),   grad: 'linear-gradient(135deg, oklch(0.68 0.15 165), oklch(0.6 0.13 200))' },
+    { id: 'pdf', cat: 'tools',        label: 'PDF',          desc: 'Format ändern',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
+    { id: 'snippets', cat: 'content',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
+    { id: 'content', cat: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
+    { id: 'contentplan', cat: 'content', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
+    { id: 'lists', cat: 'work',      label: 'Listen',       desc: 'Gemeinsame Checklisten', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.15 130), oklch(0.64 0.16 160))' },
+];
+// Buchhaltung/Kontakte only for admins or members of a company.
+const APP_GATED = new Set(['accounting', 'contacts']);
+
 function AppsView({ user, onOpenApp }) {
   const isAdmin = user?.role === 'admin';
   // Non-admins only see Buchhaltung/Kontakte once the owner has granted them
@@ -5340,7 +5464,7 @@ function AppsView({ user, onOpenApp }) {
   }, []);
   const savePins = (next) => {
     setPinned(next);                                  // optimistic
-    API.saveSettings('apps', { pinned: next }).catch((e) => toast(e.message, 'error'));
+    API.saveSettings('apps', { pinned: next }).then(() => window.dispatchEvent(new Event('nyza.pins'))).catch((e) => toast(e.message, 'error'));
   };
   const togglePin = (id) => {
     const next = pinned.includes(id) ? pinned.filter((x) => x !== id) : [...pinned, id];
@@ -5357,25 +5481,7 @@ function AppsView({ user, onOpenApp }) {
   };
 
   const gatedIds = new Set(['accounting', 'contacts']);
-  const live = [
-    { id: 'tasks', cat: 'work',    label: 'Tasks',    desc: 'Aufgaben & To-dos', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.18 282), oklch(0.64 0.17 248))' },
-    { id: 'contacts', cat: 'clients', label: 'Kontakte', desc: 'Kunden & Adressen',  icon: Ic.users(26),      grad: 'linear-gradient(135deg, oklch(0.7 0.16 240), oklch(0.66 0.16 210))' },
-    { id: 'times', cat: 'work',    label: 'Zeiten',   desc: 'Zeiterfassung',      icon: Ic.clock(26),      grad: 'linear-gradient(135deg, oklch(0.74 0.16 200), oklch(0.66 0.16 230))' },
-    { id: 'roadmap', cat: 'work',  label: 'Roadmap',  desc: 'Planung & Meilensteine', icon: Ic.bolt(26),   grad: 'linear-gradient(135deg, oklch(0.74 0.18 30), oklch(0.66 0.2 360))' },
-    { id: 'settings', cat: 'tools', label: 'Einstellungen', desc: 'Konfiguration',     icon: Ic.cog(26),    grad: 'linear-gradient(135deg, oklch(0.6 0.02 260), oklch(0.5 0.02 260))' },
-    { id: 'accounting', cat: 'clients', label: 'Buchhaltung', desc: 'Rechnungen & Angebote', icon: Ic.archive(26), grad: 'linear-gradient(135deg, oklch(0.74 0.17 155), oklch(0.68 0.15 175))' },
-    { id: 'calendar', cat: 'work',   label: 'Kalender',     desc: 'Termine & Events',       icon: Ic.clock(26),   grad: 'linear-gradient(135deg, oklch(0.72 0.2 350), oklch(0.66 0.2 320))' },
-    { id: 'signatures', cat: 'clients', label: 'Signaturen',   desc: 'E-Signatur per Link',     icon: Ic.check(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.17 300), oklch(0.64 0.16 265))' },
-    { id: 'forms', cat: 'clients',      label: 'Formulare',    desc: 'Intake-Formulare',        icon: Ic.list(26),    grad: 'linear-gradient(135deg, oklch(0.72 0.16 210), oklch(0.66 0.17 185))' },
-    { id: 'vault', cat: 'tools',      label: 'Zugänge',      desc: 'Passwörter & Logins',     icon: Ic.lock(26),    grad: 'linear-gradient(135deg, oklch(0.66 0.13 280), oklch(0.56 0.1 250))' },
-    { id: 'mail', cat: 'content',       label: 'Mail',         desc: 'Postfächer & Belege',     icon: Ic.inbox(26),   grad: 'linear-gradient(135deg, oklch(0.7 0.16 30), oklch(0.62 0.19 12))' },
-    { id: 'portal', cat: 'clients',     label: 'Kundenportal', desc: 'Kunden-Zugänge',          icon: Ic.users(26),   grad: 'linear-gradient(135deg, oklch(0.68 0.15 165), oklch(0.6 0.13 200))' },
-    { id: 'pdf', cat: 'tools',        label: 'PDF',          desc: 'Format ändern',           icon: Ic.filePdf(26), grad: 'linear-gradient(135deg, oklch(0.66 0.2 20), oklch(0.58 0.19 8))' },
-    { id: 'snippets', cat: 'content',   label: 'Textbausteine', desc: 'Vorlagen für Mails',     icon: Ic.fileGen(26), grad: 'linear-gradient(135deg, oklch(0.7 0.14 235), oklch(0.6 0.13 260))' },
-    { id: 'content', cat: 'content',    label: 'Content',      desc: 'TikTok & Reels planen',   icon: Ic.camera(26),  grad: 'linear-gradient(135deg, oklch(0.68 0.2 350), oklch(0.6 0.2 300))' },
-    { id: 'contentplan', cat: 'content', label: 'Content Plan', desc: 'Redaktionsplan & Freigabe', icon: Ic.calendar(26), grad: 'linear-gradient(135deg, oklch(0.7 0.17 60), oklch(0.62 0.19 25))' },
-    { id: 'lists', cat: 'work',      label: 'Listen',       desc: 'Gemeinsame Checklisten', icon: Ic.checkSquare(26), grad: 'linear-gradient(135deg, oklch(0.72 0.15 130), oklch(0.64 0.16 160))' },
-  ].filter((a) => !gatedIds.has(a.id) || isAdmin || hasCompany);
+  const live = APP_DEFS.filter((a) => !gatedIds.has(a.id) || isAdmin || hasCompany);
   // Pinned first, in the order the user arranged them; everything else keeps
   // the natural order. Ids of apps that no longer exist are simply ignored.
   const pinnedApps = pinned.map((id) => live.find((a) => a.id === id)).filter(Boolean);
