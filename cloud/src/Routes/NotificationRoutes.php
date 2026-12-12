@@ -23,6 +23,8 @@ final class NotificationRoutes
     {
         $app->get('/api/notifications', [self::class, 'list'])->add(new AuthMiddleware());
         $app->post('/api/notifications/seen', [self::class, 'seen'])->add(new AuthMiddleware());
+        $app->get('/api/watched-folders', [self::class, 'watched'])->add(new AuthMiddleware());
+        $app->post('/api/folders/{id:[0-9]+}/watch', [self::class, 'watch'])->add(new AuthMiddleware());
     }
 
     public static function list(Request $req, Response $res): Response
@@ -37,6 +39,52 @@ final class NotificationRoutes
     {
         Mailer::kvSet('notif_seen:' . (int)$req->getAttribute('uid'), gmdate('Y-m-d H:i:s'));
         return Json::ok($res, ['ok' => true]);
+    }
+
+    public static function watched(Request $req, Response $res): Response
+    {
+        $s = Database::pdo()->prepare('SELECT folder_id FROM folder_watches WHERE user_id = ?');
+        $s->execute([(int)$req->getAttribute('uid')]);
+        return Json::ok($res, ['ids' => array_map('intval', $s->fetchAll(\PDO::FETCH_COLUMN))]);
+    }
+
+    /** {"on": true|false}: start or stop watching a folder the user can read. */
+    public static function watch(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $fid = (int)$args['id'];
+        if (!InternalShareRoutes::accessibleFolder($uid, $fid)) return Json::err($res, 'Not found', 404);
+        $on = !empty(((array)$req->getParsedBody())['on']);
+        $pdo = Database::pdo();
+        if ($on) $pdo->prepare('INSERT IGNORE INTO folder_watches (user_id, folder_id, pushed_until) VALUES (?, ?, NOW())')->execute([$uid, $fid]);
+        else $pdo->prepare('DELETE FROM folder_watches WHERE user_id = ? AND folder_id = ?')->execute([$uid, $fid]);
+        return Json::ok($res, ['watching' => $on]);
+    }
+
+    /**
+     * New files in watched folders (and their subfolders) since the watch started, newer than $from (UTC),
+     * grouped per folder and day: [['folder_id', 'name', 'count', 'at'], …]. Your own uploads in the app don't count.
+     */
+    public static function watchedNew(int $uid, string $from, array $fromByFolder = []): array
+    {
+        $pdo = Database::pdo();
+        $w = $pdo->prepare('SELECT w.folder_id, w.since, f.name, f.user_id AS owner FROM folder_watches w JOIN folders f ON f.id = w.folder_id AND f.deleted_at IS NULL WHERE w.user_id = ?');
+        $w->execute([$uid]);
+        $out = [];
+        foreach ($w->fetchAll() as $row) {
+            // The watched folder plus everything below it (one query for the owner's tree).
+            $all = $pdo->prepare('SELECT id, parent_id FROM folders WHERE user_id = ? AND deleted_at IS NULL');
+            $all->execute([(int)$row['owner']]);
+            $kids = [];
+            foreach ($all->fetchAll() as $f) $kids[(int)($f['parent_id'] ?? 0)][] = (int)$f['id'];
+            $ids = [(int)$row['folder_id']];
+            for ($i = 0; $i < count($ids) && $i < 5000; $i++) foreach ($kids[$ids[$i]] ?? [] as $k) $ids[] = $k;
+            $q = $pdo->prepare('SELECT DATE(created_at) AS d, COUNT(*) AS n, MAX(created_at) AS at FROM files WHERE folder_id IN (' . implode(',', $ids) . ') '
+                . 'AND deleted_at IS NULL AND created_at > ? AND created_at > ? AND NOT (user_id = ? AND upload_link_id IS NULL AND uploader_name IS NULL) GROUP BY DATE(created_at)');
+            $q->execute([$row['since'], max($from, $fromByFolder[(int)$row['folder_id']] ?? $from), $uid]);
+            foreach ($q->fetchAll() as $g) $out[] = ['folder_id' => (int)$row['folder_id'], 'name' => (string)$row['name'], 'count' => (int)$g['n'], 'at' => (string)$g['at']];
+        }
+        return $out;
     }
 
     /** Newest first, at most 60. 'at' is when the item became relevant, in UTC like the DB timestamps ('Y-m-d H:i:s'). */
@@ -59,6 +107,13 @@ final class NotificationRoutes
             $items[] = [
                 'kind' => $r['kind'], 'at' => (string)$r['at'], 'link' => ['type' => 'share', 'id' => (int)$r['share_id']],
                 'title' => $r['kind'] === 'open' ? $name . ' wurde zum ersten Mal geöffnet' : 'Erster Download aus ' . $name,
+            ];
+        }
+
+        foreach (self::watchedNew($uid, gmdate('Y-m-d H:i:s', strtotime($today . ' -30 days'))) as $g) {
+            $items[] = [
+                'kind' => 'watch', 'at' => $g['at'], 'link' => ['type' => 'folder', 'id' => $g['folder_id']],
+                'title' => $g['count'] . ($g['count'] === 1 ? ' neue Datei' : ' neue Dateien') . ' in „' . $g['name'] . '“',
             ];
         }
 

@@ -254,6 +254,7 @@ final class PushRoutes
             if (!empty($prefs['calendar'])) {
                 $sent += self::checkCalendar($uid, $now);
             }
+            $sent += self::checkWatched($uid);
             if (!empty($prefs['task_due'])) {
                 $sent += self::checkTasks($uid, $now, $today);
             }
@@ -308,6 +309,29 @@ final class PushRoutes
             ]);
             $n++;
         }
+        return $n;
+    }
+
+    /** Watched folders: one push per folder for files that arrived since the last push. */
+    private static function checkWatched(int $uid): int
+    {
+        $pdo = Database::pdo();
+        $n = 0;
+        try { $w = $pdo->prepare('SELECT folder_id, pushed_until FROM folder_watches WHERE user_id = ?'); $w->execute([$uid]); $rows = $w->fetchAll(); }
+        catch (\Throwable $e) { return 0; } // table missing until migration 080 ran
+        $byFolder = [];
+        foreach ($rows as $r) $byFolder[(int)$r['folder_id']] = (string)($r['pushed_until'] ?? '1970-01-01 00:00:00');
+        $now = $pdo->query('SELECT NOW()')->fetchColumn(); // DB time (UTC), same clock as files.created_at
+        $news = [];
+        foreach (\Nyza\Routes\NotificationRoutes::watchedNew($uid, gmdate('Y-m-d H:i:s', time() - 86400), $byFolder) as $g) {
+            $news[$g['folder_id']] = ($news[$g['folder_id']] ?? ['name' => $g['name'], 'count' => 0]);
+            $news[$g['folder_id']]['count'] += $g['count'];
+        }
+        foreach ($news as $fid => $g) {
+            self::sendToUser($uid, ['title' => 'Neue Dateien', 'body' => $g['count'] . ($g['count'] === 1 ? ' neue Datei' : ' neue Dateien') . ' in „' . $g['name'] . '“', 'url' => '/']);
+            $n++;
+        }
+        $pdo->prepare('UPDATE folder_watches SET pushed_until = ? WHERE user_id = ?')->execute([$now, $uid]);
         return $n;
     }
 

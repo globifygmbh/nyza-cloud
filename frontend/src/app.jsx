@@ -2044,7 +2044,7 @@ function NotificationBell() {
   const [data, setData] = useState({ items: [], unread: 0 });
   const [open, setOpen] = useState(false);
   const load = () => API.notifications().then(setData).catch(() => {});
-  useEffect(() => { load(); const t = setInterval(load, 120000); return () => clearInterval(t); }, []);
+  useEffect(() => { load(); loadWatched(); const t = setInterval(load, 120000); return () => clearInterval(t); }, []);
   useEffect(() => {
     if (!open) return;
     const k = (e) => { if (e.key === 'Escape') setOpen(false); };
@@ -2058,9 +2058,9 @@ function NotificationBell() {
   };
   const go = (it) => {
     setOpen(false);
-    window.dispatchEvent(new CustomEvent('nyza-go', { detail: it.link.type === 'invoice' ? { name: 'app-accounting', doc: it.link.id } : { name: 'links' } }));
+    window.dispatchEvent(new CustomEvent('nyza-go', { detail: it.link.type === 'invoice' ? { name: 'app-accounting', doc: it.link.id } : it.link.type === 'folder' ? { name: 'folder', id: it.link.id } : { name: 'links' } }));
   };
-  const look = { open: [Ic.eye, 'var(--accent)'], download: [Ic.download, 'var(--accent)'], due: [Ic.clock, '#eab308'], overdue: [Ic.clock, '#ef4444'], extend: [Ic.clock, 'var(--accent)'] };
+  const look = { watch: [Ic.bell, 'var(--accent)'], open: [Ic.eye, 'var(--accent)'], download: [Ic.download, 'var(--accent)'], due: [Ic.clock, '#eab308'], overdue: [Ic.clock, '#ef4444'], extend: [Ic.clock, 'var(--accent)'] };
   const extend = async (it) => { // one click: 14 more days from today
     const d = new Date(Date.now() + 14 * 86400000);
     try { await API.updateShare(it.link.id, { expires_at: d.toISOString().slice(0, 10) + ' 23:59:59' }); toast('Link bis ' + d.toLocaleDateString('de-AT') + ' verlängert', 'success'); load(); } catch (e) { toast(e.message, 'error'); }
@@ -5302,6 +5302,18 @@ function fileMenuItems(file, o) {
     o.onDelete && { label: 'In den Papierkorb', icon: Ic.trash(15), danger: true, onClick: () => o.onDelete(file) },
   ];
 }
+// Folders the user watches ("Ordner beobachten"); loaded once, kept in step by the menu.
+const _watched = new Set();
+const loadWatched = () => API.watchedFolders().then((d) => { _watched.clear(); (d.ids || []).forEach((id) => _watched.add(id)); }).catch(() => {});
+async function toggleWatch(folder) {
+  const on = !_watched.has(folder.id);
+  try {
+    await API.watchFolder(folder.id, on);
+    if (on) _watched.add(folder.id); else _watched.delete(folder.id);
+    toast(on ? 'Du bekommst eine Mitteilung, wenn in „' + folder.name + '“ neue Dateien landen' : 'Ordner wird nicht mehr beobachtet', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
+
 function folderMenuItems(folder, o) {
   return [
     { label: 'Öffnen', icon: Ic.folder(15), onClick: () => o.onOpen(folder) },
@@ -5314,6 +5326,7 @@ function folderMenuItems(folder, o) {
     !folder.encrypted && pasteItem(folder.id, 'Hier einfügen'),
     o.onShare && { label: 'Teilen (Link)', icon: Ic.share(15), onClick: () => o.onShare(folder) },
     o.onShareInternal && { label: 'Intern teilen (Mitglieder)', icon: Ic.users(15), onClick: () => o.onShareInternal(folder) },
+    { label: _watched.has(folder.id) ? 'Nicht mehr beobachten' : 'Ordner beobachten', icon: Ic.bell(15), onClick: () => toggleWatch(folder) },
     o.onLock && (folder.locked
       ? { label: 'Sperre entfernen', icon: Ic.lock(15), onClick: () => o.onUnlock(folder) }
       : { label: 'Sperren (Passwort)…', icon: Ic.lock(15), onClick: () => o.onLock(folder) }),
