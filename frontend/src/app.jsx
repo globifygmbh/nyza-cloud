@@ -910,13 +910,64 @@ function DriveSection() {
   return (
     <>
       <SectionHead title="Als Laufwerk verbinden" desc="Deine Cloud direkt im Finder oder Windows-Explorer, wie eine Festplatte."/>
-      <SettingsCard title="WebDAV-Adresse" desc="Mac: Finder → „Gehe zu“ → „Mit Server verbinden“ (⌘K). Windows: „Netzlaufwerk verbinden“. Anmelden mit deiner E-Mail und deinem Passwort.">
+      <SettingsCard title="WebDAV-Adresse" desc="Mac: Finder → „Gehe zu“ → „Mit Server verbinden“ (⌘K). Windows: „Netzlaufwerk verbinden“. Anmelden mit deiner E-Mail und einem App-Passwort (unten) oder deinem Passwort.">
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <code style={{ flex: '1 1 240px', fontSize: 12.5, wordBreak: 'break-all', background: 'var(--surface-hi)', padding: '10px 12px', borderRadius: 'var(--r-sm)', border: '1px solid var(--border)' }}>{url}</code>
           <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(url); toast('Adresse kopiert', 'success'); }}>Kopieren</Btn>
         </div>
       </SettingsCard>
+      <AppPasswordsCard/>
     </>
+  );
+}
+
+/** One password per device for Finder / Explorer / rclone: your real password stays out of their keychains, revoke one without touching the others. */
+function AppPasswordsCard() {
+  const [list, setList] = useState(null);
+  const [name, setName] = useState('');
+  const [fresh, setFresh] = useState(null); // { name, password } — shown once
+  const load = () => API.appPasswords().then((d) => setList(d.passwords || [])).catch(loadFail(setList));
+  useEffect(() => { load(); }, []);
+  const create = async () => {
+    try { const d = await API.newAppPassword(name.trim()); setFresh(d); setName(''); load(); } catch (e) { toast(e.message, 'error'); }
+  };
+  const del = async (p) => {
+    if (!await confirmDialog({ title: 'App-Passwort löschen?', message: '„' + p.name + '“ kann sich danach nicht mehr verbinden.', confirmLabel: 'Löschen', danger: true })) return;
+    try { await API.deleteAppPassword(p.id); load(); } catch (e) { toast(e.message, 'error'); }
+  };
+  const fld = { flex: 1, minWidth: 0, height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' };
+  const when = (v) => v ? new Date(v.replace(' ', 'T') + 'Z').toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' }) : 'noch nie';
+  return (
+    <SettingsCard title="App-Passwörter" desc="Für Finder, Explorer oder rclone ein eigenes Passwort pro Gerät statt deines Hauptpassworts. Anmelden mit deiner E-Mail und dem App-Passwort. Geht ein Gerät verloren, löschst du nur dessen Passwort.">
+      {fresh && (
+        <div style={{ padding: 12, borderRadius: 'var(--r-sm)', border: '1px solid color-mix(in oklab, var(--accent) 50%, transparent)', background: 'color-mix(in oklab, var(--accent) 10%, transparent)', marginBottom: 12 }}>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-2)', marginBottom: 6 }}>Passwort für „{fresh.name}“, wird nur jetzt angezeigt:</div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <code style={{ flex: '1 1 200px', fontSize: 16, letterSpacing: 1, fontWeight: 600 }}>{fresh.password}</code>
+            <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(fresh.password); toast('Kopiert', 'success'); }}>Kopieren</Btn>
+            <Btn variant="glass" size="sm" onClick={() => setFresh(null)}>Fertig</Btn>
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+        <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && create()} placeholder="Gerät, z. B. MacBook Finder" aria-label="Name des Geräts" style={fld}/>
+        <Btn variant="primary" size="sm" icon={Ic.plus(13)} disabled={!name.trim()} onClick={create}>Erstellen</Btn>
+      </div>
+      {list === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(16)}</div> : list.length === 0 ? <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine App-Passwörter.</div> : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {list.map((p) => (
+            <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+              <span style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{Ic.drive(15)}</span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 540 }}>{p.name}</div>
+                <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>Zuletzt benutzt: {when(p.last_used_at)}</div>
+              </div>
+              <IconBtn size={30} title="Löschen" onClick={() => del(p)}>{Ic.trash(14)}</IconBtn>
+            </div>
+          ))}
+        </div>
+      )}
+    </SettingsCard>
   );
 }
 

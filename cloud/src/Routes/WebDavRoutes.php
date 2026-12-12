@@ -5,6 +5,8 @@ namespace Nyza\Routes;
 
 use Nyza\Database;
 use Nyza\Json;
+use Nyza\Middleware\AuthMiddleware;
+use Nyza\RateLimiter;
 use Nyza\Storage;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -35,6 +37,41 @@ final class WebDavRoutes
     {
         $app->map(self::METHODS, '/webdav', [self::class, 'handle']);
         $app->map(self::METHODS, '/webdav/{path:.*}', [self::class, 'handle']);
+        $app->get('/api/app-passwords', [self::class, 'appPasswords'])->add(new AuthMiddleware());
+        $app->post('/api/app-passwords', [self::class, 'createAppPassword'])->add(new AuthMiddleware());
+        $app->delete('/api/app-passwords/{id:[0-9]+}', [self::class, 'deleteAppPassword'])->add(new AuthMiddleware());
+    }
+
+    // ───── App passwords (one per device, for Finder / Explorer / rclone) ─────
+    private static function secretHash(string $secret): string
+    {
+        return hash('sha256', strtoupper(str_replace(['-', ' '], '', $secret))); // pasted with or without dashes
+    }
+
+    public static function appPasswords(Request $req, Response $res): Response
+    {
+        $s = Database::pdo()->prepare('SELECT id, name, created_at, last_used_at FROM app_passwords WHERE user_id = ? ORDER BY created_at DESC');
+        $s->execute([(int)$req->getAttribute('uid')]);
+        return Json::ok($res, ['passwords' => array_map(static fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'created_at' => $r['created_at'], 'last_used_at' => $r['last_used_at']], $s->fetchAll())]);
+    }
+
+    /** Returns the secret once; only its hash is stored. */
+    public static function createAppPassword(Request $req, Response $res): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $name = mb_substr(trim((string)(((array)$req->getParsedBody())['name'] ?? '')), 0, 80);
+        if ($name === '') return Json::err($res, 'Bitte einen Namen angeben (z. B. „MacBook Finder“)', 422);
+        $abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
+        $raw = '';
+        for ($i = 0; $i < 16; $i++) $raw .= $abc[random_int(0, 31)]; // 80 bits
+        Database::pdo()->prepare('INSERT INTO app_passwords (user_id, name, secret_hash) VALUES (?, ?, ?)')->execute([$uid, $name, self::secretHash($raw)]);
+        return Json::ok($res, ['id' => (int)Database::pdo()->lastInsertId(), 'name' => $name, 'password' => implode('-', str_split($raw, 4))], 201);
+    }
+
+    public static function deleteAppPassword(Request $req, Response $res, array $args): Response
+    {
+        Database::pdo()->prepare('DELETE FROM app_passwords WHERE id = ? AND user_id = ?')->execute([(int)$args['id'], (int)$req->getAttribute('uid')]);
+        return Json::ok($res, ['ok' => true]);
     }
 
     public static function handle(Request $req, Response $res, array $args): Response
@@ -86,11 +123,26 @@ final class WebDavRoutes
         if ($decoded === false || !str_contains($decoded, ':')) return null;
         [$email, $pass] = explode(':', $decoded, 2);
 
-        $stmt = Database::pdo()->prepare('SELECT id, password_hash FROM users WHERE email = ?');
+        // Wrong passwords are slowed down per IP (Finder retries on its own, so the limit is generous).
+        $failKey = 'webdav_fail:' . RateLimiter::clientIp($req);
+        if (RateLimiter::exceeded($failKey, 30, 600)) return null;
+        $pdo = Database::pdo();
+        $stmt = $pdo->prepare('SELECT id, password_hash, active FROM users WHERE email = ?');
         $stmt->execute([trim($email)]);
         $u = $stmt->fetch();
-        if (!$u || !password_verify($pass, $u['password_hash'])) return null;
-        return (int)$u['id'];
+        if ($u && (int)$u['active'] === 1) {
+            // An app password first: a cheap hash lookup instead of bcrypt on every Finder request.
+            $a = $pdo->prepare('SELECT id FROM app_passwords WHERE user_id = ? AND secret_hash = ?');
+            $a->execute([(int)$u['id'], self::secretHash($pass)]);
+            if ($ap = $a->fetch()) {
+                $pdo->prepare('UPDATE app_passwords SET last_used_at = NOW() WHERE id = ? AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL 5 MINUTE)')->execute([(int)$ap['id']]);
+                return (int)$u['id'];
+            }
+            // shortcut: the account password still works here so existing Finder mounts keep running; enforce app passwords for 2FA accounts once everyone has switched.
+            if (password_verify($pass, $u['password_hash'])) return (int)$u['id'];
+        }
+        RateLimiter::allow($failKey, 30, 600);
+        return null;
     }
 
     // ───── path resolution ───────────────────────────────────────────────────
