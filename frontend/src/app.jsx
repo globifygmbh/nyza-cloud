@@ -965,6 +965,105 @@ function MailSection() {
   );
 }
 
+// Server-to-server move: create a code here (old server) or pull everything in from another nyza (new, empty server).
+function MigrateSection() {
+  const [st, setSt] = useState(null);
+  const [code, setCode] = useState(null); // freshly created code (shown once)
+  const [url, setUrl] = useState('');
+  const [inCode, setInCode] = useState('');
+  const [job, setJob] = useState(null);
+  const [running, setRunning] = useState(false);
+  const stopRef = useRef(false);
+  const load = () => API.migrateStatus().then((d) => { setSt(d); setJob(d.job); }).catch(loadFail(() => setSt({})));
+  useEffect(() => { load(); return () => { stopRef.current = true; }; }, []);
+  const fld = { height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%' };
+
+  const run = async () => {
+    setRunning(true); stopRef.current = false;
+    const key = (() => { try { return sessionStorage.getItem('nyza.migrateStep'); } catch { return null; } })();
+    try {
+      for (;;) {
+        if (stopRef.current) break;
+        const d = await API.migrateStep(key);
+        setJob(d.job);
+        if (d.job.phase === 'done') { toast('Umzug abgeschlossen', 'success'); break; }
+      }
+    } catch (e) { toast(e.message + ' — mit „Weiter“ geht es an derselben Stelle weiter.', 'error'); }
+    finally { setRunning(false); }
+  };
+  const start = async () => {
+    if (!await confirmDialog({ title: 'Alle Daten hierher holen?', message: 'Alles auf diesem Server (Konten, Einstellungen) wird durch die Daten des alten Servers ersetzt. Danach meldest du dich mit deinen Zugangsdaten vom alten Server an.', confirmLabel: 'Umzug starten', danger: true })) return;
+    try {
+      const d = await API.migrateStart(url.trim(), inCode.trim());
+      try { sessionStorage.setItem('nyza.migrateStep', d.step_key); } catch {}
+      setJob(d.job); run();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 100);
+  const bar = (label, a, b, text) => (
+    <div style={{ marginTop: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--fg-3)', marginBottom: 5 }}><span>{label}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{text}</span></div>
+      <div style={{ height: 8, borderRadius: 4, background: 'var(--surface-hi)', overflow: 'hidden', border: '1px solid var(--border)' }}><div style={{ width: pct(a, b) + '%', height: '100%', background: 'var(--accent-grad)', transition: 'width .3s' }}/></div>
+    </div>
+  );
+  if (!st) return <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>;
+  const here = location.origin + (BASE || '');
+  return (
+    <>
+      <SectionHead title="Umzug auf einen anderen Server" desc="Datenbank und alle Dateien von einem nyza auf einen anderen übertragen — ohne FTP, ohne Export-Dateien."/>
+      <SettingsCard title="Von diesem Server wegziehen" desc="Erzeugt einen Code, mit dem der neue Server hier alles abholen darf. Gilt 24 Stunden und nur für den Umzug.">
+        {code ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>Am neuen Server unter Einstellungen → Umzug eintragen:</div>
+            {[['Adresse', here], ['Umzugs-Code', code.code]].map(([l, v]) => (
+              <div key={l} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span style={{ width: 96, fontSize: 12, color: 'var(--fg-3)' }}>{l}</span>
+                <code style={{ flex: 1, fontSize: 13, padding: '8px 10px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', wordBreak: 'break-all' }}>{v}</code>
+                <IconBtn size={30} title="Kopieren" onClick={() => { navigator.clipboard?.writeText(v); toast('Kopiert', 'success'); }}>{Ic.copy(14)}</IconBtn>
+              </div>
+            ))}
+            <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>Gültig bis {code.expires}. Der Code wird nur jetzt angezeigt.</div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Btn variant="primary" size="sm" icon={Ic.shield(13)} onClick={async () => { try { setCode(await API.migrateCode()); } catch (e) { toast(e.message, 'error'); } }}>Umzugs-Code erzeugen</Btn>
+            {st.code_active && <>
+              <span style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>Ein Code ist aktiv bis {st.code_expires}.</span>
+              <Btn variant="ghost" size="sm" onClick={async () => { await API.migrateDeleteCode().catch(() => {}); load(); }}>Code löschen</Btn>
+            </>}
+          </div>
+        )}
+      </SettingsCard>
+      <SettingsCard title="Hierher umziehen" desc="Nur auf einem frisch eingerichteten nyza. Beide Server müssen auf demselben Stand sein (vorher beide aktualisieren).">
+        {job ? (
+          <>
+            <div style={{ fontSize: 13.5, fontWeight: 600 }}>{job.phase === 'done' ? 'Umzug abgeschlossen ✓' : running ? 'Umzug läuft … dieses Fenster offen lassen' : 'Umzug pausiert'}</div>
+            <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>von {job.url}</div>
+            {bar('Datenbank', job.phase === 'tables' ? job.table_i : job.tables_total, job.tables_total, (job.phase === 'tables' ? job.table_i : job.tables_total) + ' / ' + job.tables_total + ' Tabellen')}
+            {bar('Dateien', job.bytes_done, job.bytes_total, job.file_i + ' / ' + job.files_total + ' · ' + humanSize(job.bytes_done) + ' / ' + humanSize(job.bytes_total))}
+            <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
+              {job.phase === 'done'
+                ? <Btn variant="primary" size="sm" onClick={() => { setToken(null); location.reload(); }}>Neu anmelden</Btn>
+                : running
+                  ? <Btn variant="glass" size="sm" onClick={() => { stopRef.current = true; }}>Pausieren</Btn>
+                  : <Btn variant="primary" size="sm" icon={Ic.rotate(13)} onClick={run}>Weiter</Btn>}
+            </div>
+            {job.phase === 'done' && <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: 10, lineHeight: 1.5 }}>Melde dich jetzt mit deinen Zugangsdaten vom alten Server an. Danach einmal unter Mail-Versand speichern (neue Adresse für Mail-Links) und den Cronjob auf diesem Server einrichten.</div>}
+          </>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Adresse des alten Servers, z. B. https://cloud.nyza-studio.at" aria-label="Adresse des alten Servers" style={fld}/>
+            <input value={inCode} onChange={(e) => setInCode(e.target.value)} placeholder="Umzugs-Code vom alten Server" aria-label="Umzugs-Code" style={{ ...fld, fontFamily: 'var(--font-mono)' }}/>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <Btn variant="primary" size="sm" disabled={!url.trim() || !inCode.trim()} icon={Ic.download(13)} onClick={start}>Umzug starten</Btn>
+            </div>
+          </div>
+        )}
+      </SettingsCard>
+    </>
+  );
+}
+
 function UpdatesSection() {
   return (
     <>
@@ -8620,6 +8719,7 @@ function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onCha
         { key: 'workspaces', label: 'Kontogruppen', icon: Ic.grid },
         { key: 'branding', label: 'Marke & Vorschau', icon: Ic.sparkle },
         { key: 'mail', label: 'Mail-Versand', icon: Ic.mail },
+        { key: 'migrate', label: 'Umzug', icon: Ic.drive },
       ] : []),
       { key: 'cron', label: 'Cron-Jobs', icon: Ic.clock },
       ...(user?.is_primary ? [{ key: 'updates', label: 'Updates', icon: Ic.rotate }] : []),
@@ -8770,6 +8870,7 @@ function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onCha
           {adminBlock('companies', 'Firmen', 'Mandanten für die Buchhaltung und wer darauf zugreifen darf.', <CompaniesAdminSection onChanged={() => API.companies().then((d) => setCompanies(d.companies || [])).catch(() => {})}/>)}
           {user?.is_primary && adminBlock('workspaces', 'Kontogruppen', 'Teams voneinander trennen. Nur Hauptadmin.', <WorkspacesAdminSection/>)}
           {user?.is_primary && <SettingsBlock k="mail"><MailSection/></SettingsBlock>}
+          {user?.is_primary && <SettingsBlock k="migrate"><MigrateSection/></SettingsBlock>}
           {user?.is_primary && adminBlock('branding', 'Marke & Link-Vorschau', 'Name der Installation, App-Icon und Vorschau beim Teilen von Links. Nur Hauptadmin.', <BrandingSection/>)}
           {adminBlock('cron', 'Cron-Jobs', 'Hintergrund-Aufgaben wie Erinnerungen und Aufräumen.', <CronSection/>)}
           {user?.is_primary && <SettingsBlock k="updates"><UpdatesSection/></SettingsBlock>}

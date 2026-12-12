@@ -18,6 +18,7 @@ use Nyza\Middleware\CorsMiddleware;
 use Nyza\Routes\ActivityRoutes;
 use Nyza\Routes\AdminRoutes;
 use Nyza\Routes\AgbRoutes;
+use Nyza\Routes\MigrateRoutes;
 use Nyza\Routes\AuthRoutes;
 use Nyza\Routes\CalendarRoutes;
 use Nyza\Routes\CompanyRoutes;
@@ -317,6 +318,7 @@ SnippetRoutes::mount($app);
 PushRoutes::mount($app);
 WebDavRoutes::mount($app);
 AgbRoutes::mount($app);
+MigrateRoutes::mount($app);
 
 /** Asset / SPA fallback for all non-API GETs. */
 $app->get('/{path:.+}', function ($req, $res, $args) use ($assetsRoot, $serveSpa, $basePath) {
