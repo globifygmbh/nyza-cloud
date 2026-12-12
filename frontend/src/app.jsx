@@ -295,7 +295,7 @@ export function MediaViewer({ file, src, downloadHref, items, startIndex = 0, sr
   };
 
   return (
-    <div onClick={onClose} style={{
+    <div role="dialog" aria-modal="true" aria-label={cur.name} onClick={onClose} style={{
       position: 'fixed', inset: 0, zIndex: 200,
       background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(20px)',
       WebkitBackdropFilter: 'blur(20px)',
@@ -1623,6 +1623,7 @@ function AccountMenu({ user, theme, onTheme, onAccount, onOpenSettings, onLogout
         {item(theme === 'dark' ? Ic.moon(16) : Ic.sun(16), 'Dunkles Design', onTheme, { keepOpen: true, right: <Toggle on={theme === 'dark'} onClick={(e) => { e?.stopPropagation?.(); onTheme(); }}/> })}
         {item(Ic.palette(16), 'Darstellung', () => onAccount('appearance'))}
         {item(Ic.cog(16), 'Alle Einstellungen', onOpenSettings)}
+        {item(Ic.keyboard(16), 'Tastenkürzel', () => window.dispatchEvent(new Event('nyza-keys')), { right: <kbd className="nyza-kbd">?</kbd> })}
         {sep}
         {item(Ic.logout(16), 'Abmelden', onLogout, { danger: true })}
       </div>
@@ -1940,6 +1941,34 @@ function PopCard({ title, header, onClose, children, maxWidth = 420 }) {
         <div style={{ overflowY: 'auto', minHeight: 0, padding: '0 12px 14px' }}>{children}</div>
       </Glass>
     </div>
+  );
+}
+
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Strg';
+const KEY_GROUPS = [
+  ['Überall', [[[MOD, 'K', 'oder', '/'], 'Suche öffnen'], [['?'], 'Diese Übersicht']]],
+  ['Dateien & Ordner', [
+    [['N'], 'Neuer Ordner'], [['U'], 'Dateien hochladen'], [[MOD, 'A'], 'Alles auswählen'], [['Esc'], 'Auswahl aufheben'],
+    [['Entf'], 'In den Papierkorb'], [[MOD, 'C'], 'Kopieren'], [[MOD, 'X'], 'Ausschneiden'], [[MOD, 'V'], 'Einfügen'],
+    [['F2'], 'Umbenennen'], [['⇧', 'Aufziehen'], 'Zur Auswahl hinzufügen'],
+  ]],
+  ['Vorschau', [[['←', '→'], 'Vorherige / nächste Datei'], [['1', '2', '3'], 'Freigegeben / Auswahl / Überarbeiten'], [['0'], 'Markierung entfernen'], [['Esc'], 'Schließen']]],
+];
+function KeysHelp({ onClose }) {
+  return (
+    <PopCard title="Tastenkürzel" onClose={onClose} maxWidth={460}>
+      {KEY_GROUPS.map(([group, rows]) => (
+        <div key={group} style={{ padding: '4px 6px 10px' }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-3)', padding: '6px 0' }}>{group}</div>
+          {rows.map(([keys, label]) => (
+            <div key={group + label + keys.join()} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '6px 0', fontSize: 13.5 }}>
+              <span style={{ flex: 1 }}>{label}</span>
+              <span style={{ display: 'inline-flex', gap: 4 }}>{keys.map((k) => k === 'oder' ? <span key={k} style={{ fontSize: 12, color: 'var(--fg-4)', alignSelf: 'center' }}>oder</span> : <kbd key={k} className="nyza-kbd">{k}</kbd>)}</span>
+            </div>
+          ))}
+        </div>
+      ))}
+    </PopCard>
   );
 }
 
@@ -3738,7 +3767,7 @@ export function RenameFolderModal({ folder, onClose, onSaved }) {
           <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()}
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') onClose(); }}
             style={{ height: 42, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
           <div style={{ display: 'flex', gap: 10 }}>
             <select value={kind} onChange={(e) => setKind(e.target.value)} style={{ flex: 1, height: 42, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg)' }}>
@@ -3787,7 +3816,7 @@ export function RenameFileModal({ file, onClose, onSaved }) {
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>Datei umbenennen</h2>
           <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
-        <input ref={inputRef} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()}
+        <input ref={inputRef} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') onClose(); }}
           style={{ width: '100%', height: 42, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
           <Btn variant="ghost" onClick={onClose}>Abbrechen</Btn>
@@ -4355,13 +4384,25 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
-  // ⌘K / Ctrl+K opens the global search palette from anywhere.
+  // Global shortcuts: ⌘K or / search, ? overview, and in the file views N new folder, U upload.
+  const [showKeys, setShowKeys] = useState(false);
+  const navNow = useRef(null); navNow.current = nav;
   useEffect(() => {
     const onKey = (e) => {
-      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setSearchOpen((v) => !v); }
+      if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setSearchOpen((v) => !v); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey || keysBlocked(e)) return;
+      const n = navNow.current || {};
+      const inFiles = n.name === 'files' || n.name === 'folder';
+      const k = e.key.toLowerCase();
+      if (e.key === '?') { e.preventDefault(); setShowKeys(true); }
+      else if (e.key === '/') { e.preventDefault(); setSearchOpen(true); }
+      else if (inFiles && k === 'n') { e.preventDefault(); setShowNewFolderMobile(true); }
+      else if (inFiles && k === 'u') { e.preventDefault(); triggerUpload(n.name === 'folder' ? n.id : null); }
     };
+    const open = () => setShowKeys(true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('nyza-keys', open);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('nyza-keys', open); };
   }, []);
   const [stats, setStats] = useState(null);
   const [folders, setFolders] = useState([]);
@@ -4932,6 +4973,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
         />
       )}
 
+      {showKeys && <KeysHelp onClose={() => setShowKeys(false)}/>}
       {conflict && <UploadConflict files={conflict.files} dupes={conflict.dupes} folderName={conflict.folderName} folderKey={conflict.fid ?? 'root'} onChoose={resolveConflict} onCancel={() => setConflict(null)}/>}
 
       <input ref={uploadInputRef} type="file" multiple style={{ display: 'none' }} onChange={(e) => {
