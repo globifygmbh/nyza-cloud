@@ -414,6 +414,7 @@ export const API = {
   cpPublic:         (token, pw) => request('/api/cp/' + token + (pw ? '?p=' + encodeURIComponent(pw) : ''), { skipAuth: true }),
   cpPublicUnlock:   (token, password) => request('/api/cp/' + token + '/unlock', { method: 'POST', body: { password }, skipAuth: true }),
   cpPublicMediaUrl: (token, mid, pw, download) => url('/api/cp/' + token + '/media/' + mid) + '?' + (pw ? 'p=' + encodeURIComponent(pw) + '&' : '') + (download ? 'download=1' : ''),
+  cpPublicApproveAll: (token, body, pw) => request('/api/cp/' + token + '/approve-all' + (pw ? '?p=' + encodeURIComponent(pw) : ''), { method: 'POST', body, skipAuth: true }),
   cpPublicReview:   (token, id, body, pw) => request('/api/cp/' + token + '/items/' + id + '/review' + (pw ? '?p=' + encodeURIComponent(pw) : ''), { method: 'POST', body, skipAuth: true }),
   contentAccounts:      () => request('/api/content/accounts'),
   newContentAccount:    (name, seed) => request('/api/content/accounts', { method: 'POST', body: { name, seed: !!seed } }),

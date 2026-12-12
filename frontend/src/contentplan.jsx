@@ -187,6 +187,7 @@ function MediaStrip({ media, mediaUrl, onOpen, onDelete, compact }) {
             : m.is_video ? <video src={mediaUrl(m.id)} muted preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
             : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--fg-3)' }}>{Ic.fileGen(20)}</div>}
           {m.is_video && <span style={{ position: 'absolute', left: 4, bottom: 4, color: '#fff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.7))' }}>{Ic.fileVid(12)}</span>}
+          {m.version > 1 && <span title={'Version ' + m.version} style={{ position: 'absolute', top: 3, left: 3, padding: '1px 5px', borderRadius: 6, background: 'rgba(0,0,0,0.65)', color: '#fff', fontSize: 9.5, fontWeight: 700 }}>V{m.version}</span>}
           {onDelete && (
             <span onClick={(e) => { e.stopPropagation(); onDelete(m); }} title="Entfernen" style={{ position: 'absolute', top: 3, right: 3, width: 18, height: 18, borderRadius: '50%', background: 'rgba(0,0,0,0.6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.close(10)}</span>
           )}
@@ -509,16 +510,21 @@ function ShareModal({ client, year, month, onClose }) {
   const [share, setShare] = useState(null);
   const [pw, setPw] = useState('');
   const [intro, setIntro] = useState('');
+  const [due, setDue] = useState('');
+  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    API.cpCreateShare({ client_id: client.id, year, month }).then((d) => { setShare(d.share); setIntro(d.share.intro || ''); }).catch((e) => toast(e.message, 'error'));
+    API.cpCreateShare({ client_id: client.id, year, month }).then((d) => { setShare(d.share); setIntro(d.share.intro || ''); setDue(d.share.due_date || ''); setEmail(d.share.notify_email || ''); }).catch((e) => toast(e.message, 'error'));
   }, [client.id, year, month]);
   const link = share ? location.origin + (window.NYZA_BASE || '') + '/cp/' + share.token : '';
   const copy = () => { navigator.clipboard?.writeText(link).then(() => toast('Link kopiert', 'success')).catch(() => {}); };
-  const save = async () => {
+  const save = async (send = false) => {
     setBusy(true);
-    try { const body = { intro }; if (pw !== '') body.password = pw; const d = await API.cpUpdateShare(share.id, body); setShare(d.share); setPw(''); toast('Gespeichert', 'success'); }
-    catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+    try {
+      const body = { intro, due_date: due || null, notify_email: email.trim(), send }; if (pw !== '') body.password = pw;
+      const d = await API.cpUpdateShare(share.id, body); setShare(d.share); setPw('');
+      toast(send ? 'Link an ' + email.trim() + ' geschickt' : 'Gespeichert', 'success');
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
   const clearPw = async () => { try { const d = await API.cpUpdateShare(share.id, { password: '' }); setShare(d.share); toast('Passwort entfernt', 'success'); } catch (e) { toast(e.message, 'error'); } };
   const revoke = async () => {
@@ -542,6 +548,13 @@ function ShareModal({ client, year, month, onClose }) {
               <Btn variant="primary" size="md" icon={Ic.copy(14)} onClick={copy}>Kopieren</Btn>
               <Btn variant="glass" size="md" icon={Ic.eye(14)} onClick={() => window.open(link, '_blank', 'noopener')}>Öffnen</Btn>
             </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <label style={{ flex: '1 1 150px', display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Freigabe bis (optional)</span>
+                <input type="date" value={due} onChange={(e) => setDue(e.target.value)} style={fld}/></label>
+              <label style={{ flex: '2 1 200px', display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>E-Mail des Kunden (optional)</span>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="kunde@firma.at" style={fld}/></label>
+            </div>
+            {due && email.trim() && <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: -6 }}>Ist noch etwas offen, bekommt der Kunde 2 Tage vor der Frist und am Tag selbst eine Erinnerung.</div>}
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Begrüßung (optional)</span>
               <textarea value={intro} onChange={(e) => setIntro(e.target.value)} rows={2} aria-label="Hallo! Hier ist der Contentplan für" placeholder="Hallo! Hier ist der Contentplan für …" style={area}/></label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Passwort {share.has_password ? <span style={{ color: '#22c55e', fontWeight: 400 }}>— gesetzt</span> : <span style={{ color: 'var(--fg-4)', fontWeight: 400 }}>— keins</span>}</span>
@@ -553,7 +566,8 @@ function ShareModal({ client, year, month, onClose }) {
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <Btn variant="ghost" size="sm" onClick={revoke} style={{ color: '#ef4444' }}>Link zurückziehen</Btn>
               <span style={{ flex: 1 }}/>
-              <Btn variant="primary" disabled={busy} icon={busy ? Ic.loader(14) : Ic.check(14)} onClick={save}>Speichern</Btn>
+              {email.trim() && <Btn variant="glass" disabled={busy} icon={Ic.send ? Ic.send(14) : Ic.share(14)} onClick={() => save(true)}>Per Mail schicken</Btn>}
+              <Btn variant="primary" disabled={busy} icon={busy ? Ic.loader(14) : Ic.check(14)} onClick={() => save(false)}>Speichern</Btn>
             </div>
           </>)}
         </div>
@@ -764,7 +778,11 @@ function PublicItemModal({ token, pw, item, clientName, onClose, onUpdated }) {
   const [viewing, setViewing] = useState(null);
   const url = (id) => API.cpPublicMediaUrl(token, id, pw);
   const rv = CP_REVIEW[it.review_status] || CP_REVIEW.pending;
-  const resultMedia = (it.media || []).filter((m) => m.kind === 'result');
+  // The customer sees the newest version; earlier ones stay reachable below it.
+  const allResult = (it.media || []).filter((m) => m.kind === 'result');
+  const latest = Math.max(1, ...allResult.map((m) => m.version || 1));
+  const resultMedia = allResult.filter((m) => (m.version || 1) === latest);
+  const olderMedia = allResult.filter((m) => (m.version || 1) < latest);
   const ideaMedia = (it.media || []).filter((m) => m.kind === 'idea');
 
   const send = async (dec) => {
@@ -797,8 +815,14 @@ function PublicItemModal({ token, pw, item, clientName, onClose, onUpdated }) {
             {pl.length > 0 && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{pl.map((p) => <Pill key={p.id} color={p.color === '#111111' ? 'var(--fg)' : p.color}>{p.label}</Pill>)}</div>}
             {resultMedia.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <span style={lbl}>Ergebnis</span>
+                <span style={lbl}>Ergebnis{latest > 1 ? ' · Version ' + latest + ' (überarbeitet)' : ''}</span>
                 <MediaStrip media={resultMedia} mediaUrl={url} onOpen={setViewing}/>
+                {olderMedia.length > 0 && (
+                  <details style={{ fontSize: 12, color: 'var(--fg-3)' }}>
+                    <summary style={{ cursor: 'pointer' }}>Frühere Version ansehen</summary>
+                    <div style={{ marginTop: 8 }}><MediaStrip media={olderMedia} mediaUrl={url} onOpen={setViewing} compact/></div>
+                  </details>
+                )}
               </div>
             )}
             {it.caption && (
@@ -892,6 +916,14 @@ export function PublicContentPlanPage({ token }) {
   }
 
   const done = stats.total ? Math.round(((stats.approved + stats.rejected + stats.revision) / stats.total) * 100) : 0;
+  const approveAll = async () => {
+    if (!await confirmDialog({ title: 'Alles freigeben?', message: stats.pending + (stats.pending === 1 ? ' offener Beitrag wird' : ' offene Beiträge werden') + ' freigegeben. Beiträge, zu denen du schon etwas geschrieben hast, bleiben, wie sie sind.', confirmLabel: 'Alle freigeben' })) return;
+    try {
+      const d = await API.cpPublicApproveAll(token, { name: localStorage.getItem('nyza.cp.reviewer') || null }, pw);
+      toast(d.approved + ' freigegeben, danke!', 'success'); load(pw);
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const dueDate = data.due_date ? new Date(data.due_date + 'T00:00:00') : null;
 
   return (
     <div style={{ minHeight: '100vh', padding: mobile ? '18px 12px 60px' : '30px 28px 80px', maxWidth: 1240, margin: '0 auto' }}>
@@ -908,6 +940,16 @@ export function PublicContentPlanPage({ token }) {
           </div>
         </div>
       </div>
+
+      {stats.pending > 0 && (
+        <Glass style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 16px', borderRadius: 'var(--r-md)', marginBottom: 16 }}>
+          <div style={{ flex: 1, minWidth: 200, fontSize: 13.5, color: 'var(--fg-2)' }}>
+            <b style={{ color: 'var(--fg)' }}>{stats.pending} {stats.pending === 1 ? 'Beitrag wartet' : 'Beiträge warten'} auf deine Freigabe</b>
+            {dueDate && <span>{' '}· bitte bis {dueDate.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}
+          </div>
+          <Btn variant="primary" size="sm" icon={Ic.check(14)} onClick={approveAll}>Alle freigeben</Btn>
+        </Glass>
+      )}
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
         {[['all', 'Alle', 'var(--fg-2)', stats.total], ['pending', 'Offen', CP_REVIEW.pending.color, stats.pending], ['approved', 'Freigegeben', CP_REVIEW.approved.color, stats.approved], ['revision', 'Überarbeiten', CP_REVIEW.revision.color, stats.revision], ['rejected', 'Abgelehnt', CP_REVIEW.rejected.color, stats.rejected]].map(([k, label, col, n]) => (

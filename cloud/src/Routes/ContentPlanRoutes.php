@@ -63,6 +63,7 @@ final class ContentPlanRoutes
         $app->get('/api/cp/{token}',                    [self::class, 'publicShow']);
         $app->get('/api/cp/{token}/media/{mid}',        [self::class, 'publicMedia']);
         $app->post('/api/cp/{token}/items/{id}/review', [self::class, 'publicReview']);
+        $app->post('/api/cp/{token}/approve-all',       [self::class, 'publicApproveAll']);
     }
 
     // ───────────────────────── Clients ──────────────────────────────────────
@@ -285,12 +286,21 @@ final class ContentPlanRoutes
         if ((int)$file->getSize() > self::MEDIA_MAX) return Json::err($res, 'Datei zu groß (max 200 MB)', 413);
 
         $kind = ((string)((array)$req->getParsedBody())['kind'] ?? '') === 'idea' ? 'idea' : 'result';
+        // A result uploaded after "please change" is the next version and goes back to the customer for approval.
+        $item = self::fetchItem($uid, $id);
+        $v = Database::pdo()->prepare("SELECT COALESCE(MAX(version), 1) FROM cp_media WHERE item_id = ? AND kind = 'result'");
+        $v->execute([$id]);
+        $version = (int)$v->fetchColumn();
+        if ($kind === 'result' && in_array($item['review_status'], ['revision', 'rejected'], true)) {
+            $version++;
+            Database::pdo()->prepare("UPDATE cp_items SET review_status = 'pending' WHERE id = ?")->execute([$id]);
+        }
         $name = $file->getClientFilename() ?: 'datei.bin';
         $mime = $file->getClientMediaType() ?: 'application/octet-stream';
         $rel = Storage::relPath($uid, $name);
         $file->moveTo(Storage::abs($rel));
-        Database::pdo()->prepare('INSERT INTO cp_media (item_id, kind, path, name, mime, size) VALUES (?, ?, ?, ?, ?, ?)')
-            ->execute([$id, $kind, $rel, mb_substr($name, 0, 255), mb_substr($mime, 0, 100), (int)$file->getSize()]);
+        Database::pdo()->prepare('INSERT INTO cp_media (item_id, kind, path, name, mime, size, version) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$id, $kind, $rel, mb_substr($name, 0, 255), mb_substr($mime, 0, 100), (int)$file->getSize(), $kind === 'result' ? $version : 1]);
         return Json::ok($res, ['item' => self::shapeItem(self::fetchItem($uid, $id), true)], 201);
     }
 
@@ -379,6 +389,12 @@ final class ContentPlanRoutes
         $b = (array)$req->getParsedBody();
         $sets = []; $params = [];
         if (array_key_exists('intro', $b)) { $sets[] = 'intro = ?'; $params[] = self::str($b['intro'], 2000); }
+        if (array_key_exists('due_date', $b)) { $sets[] = 'due_date = ?'; $params[] = self::date($b['due_date']); $sets[] = 'reminded_count = 0'; }
+        if (array_key_exists('notify_email', $b)) {
+            $em = trim((string)$b['notify_email']);
+            if ($em !== '' && !filter_var($em, FILTER_VALIDATE_EMAIL)) return Json::err($res, 'Ungültige E-Mail-Adresse', 422);
+            $sets[] = 'notify_email = ?'; $params[] = $em !== '' ? $em : null;
+        }
         if (array_key_exists('password', $b)) {
             $pw = (string)$b['password'];
             $sets[] = 'password_hash = ?';
@@ -388,7 +404,57 @@ final class ContentPlanRoutes
             $params[] = (int)$args['id'];
             Database::pdo()->prepare('UPDATE cp_shares SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
         }
-        return Json::ok($res, ['share' => self::shapeShare(self::fetchShare($uid, (int)$args['id']))]);
+        $share = self::fetchShare($uid, (int)$args['id']);
+        if (!empty($b['send'])) {
+            $sent = self::mailShare($share, false);
+            if ($sent !== true) return Json::err($res, $sent, 422);
+        }
+        return Json::ok($res, ['share' => self::shapeShare($share), 'sent' => !empty($b['send'])]);
+    }
+
+    /** Mail the month link (or a reminder) to the share's e-mail. True, or why it couldn't be sent. */
+    private static function mailShare(array $share, bool $reminder)
+    {
+        $to = (string)($share['notify_email'] ?? '');
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return 'Bitte zuerst die E-Mail des Kunden eintragen';
+        $base = \Nyza\Mailer::kv('app_url');
+        if (!$base) return 'Die Cloud-Adresse fehlt noch: einmal unter Einstellungen → Mail-Versand speichern';
+        $c = Database::pdo()->prepare('SELECT name FROM cp_clients WHERE id = ?');
+        $c->execute([(int)$share['client_id']]);
+        $months = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+        $month = $months[(int)$share['month'] - 1] . ' ' . $share['year'];
+        $due = $share['due_date'] ? date('d.m.Y', strtotime((string)$share['due_date'])) : null;
+        $owner = Database::pdo()->prepare('SELECT id, name, email FROM users WHERE workspace_id <=> ? ORDER BY is_primary DESC, id LIMIT 1');
+        $owner->execute([$share['workspace_id']]);
+        $o = $owner->fetch() ?: ['id' => 0, 'name' => 'Nyza', 'email' => null];
+        $title = $reminder ? 'Erinnerung: Content-Plan ' . $month . ' wartet auf deine Freigabe' : 'Content-Plan ' . $month . ' zur Freigabe';
+        $link = rtrim($base, '/') . '/cp/' . $share['token'];
+        $html = \Nyza\Mailer::html(['brand' => \Nyza\Brand::mailBrand((int)$o['id']), 'title' => $title,
+            'intro' => 'Du kannst jeden Beitrag ansehen, freigeben oder Änderungen wünschen, oder alles auf einmal freigeben.',
+            'rows' => array_values(array_filter([['Kunde', (string)($c->fetchColumn() ?: '')], ['Monat', $month], $due ? ['Bitte freigeben bis', $due] : null])),
+            'cta_label' => 'Plan ansehen & freigeben', 'cta_url' => $link]);
+        if (!\Nyza\Mailer::send($to, $title, $title . "\n\n" . $link, $o['email'] ?: null, $o['name'], $html)) return 'Mail konnte nicht verschickt werden (Mail-Versand eingerichtet?)';
+        return true;
+    }
+
+    /** Cron: a month link with a deadline and open items reminds the customer 2 days before and on the day. */
+    public static function cronRemind(): int
+    {
+        try {
+            $rows = Database::pdo()->query("SELECT * FROM cp_shares WHERE due_date IS NOT NULL AND notify_email IS NOT NULL AND reminded_count < 2 "
+                . "AND (reminded_at IS NULL OR reminded_at < CURDATE()) AND due_date <= CURDATE() + INTERVAL IF(reminded_count = 0, 2, 0) DAY AND due_date >= CURDATE() - INTERVAL 7 DAY LIMIT 50")->fetchAll();
+        } catch (\Throwable $e) { return 0; } // columns missing until migration 087 ran
+        $n = 0;
+        foreach ($rows as $sh) {
+            [$from, $to] = self::monthRange((int)$sh['year'], (int)$sh['month']);
+            $open = Database::pdo()->prepare("SELECT COUNT(*) FROM cp_items WHERE client_id = ? AND plan_date BETWEEN ? AND ? AND status <> 'idea' AND review_status = 'pending'");
+            $open->execute([(int)$sh['client_id'], $from, $to]);
+            if ((int)$open->fetchColumn() === 0) continue;
+            if (self::mailShare($sh, true) !== true) continue;
+            Database::pdo()->prepare('UPDATE cp_shares SET reminded_count = reminded_count + 1, reminded_at = CURDATE() WHERE id = ?')->execute([(int)$sh['id']]);
+            $n++;
+        }
+        return $n;
     }
 
     public static function deleteShare(Request $req, Response $res, array $args): Response
@@ -434,6 +500,7 @@ final class ContentPlanRoutes
             'year'    => (int)$share['year'],
             'month'   => (int)$share['month'],
             'intro'   => $share['intro'],
+            'due_date'=> $share['due_date'] ?? null,
             'items'   => array_map(fn($r) => self::shapeItem($r, true), $s->fetchAll()),
         ]);
     }
@@ -454,6 +521,21 @@ final class ContentPlanRoutes
         $row = $m->fetch();
         if (!$row) return Json::err($res, 'Not found', 404);
         return self::stream($row, !empty($req->getQueryParams()['download']));
+    }
+
+    /** The customer approves every item of the month that still waits for a decision. */
+    public static function publicApproveAll(Request $req, Response $res, array $args): Response
+    {
+        $share = self::shareByToken((string)$args['token']);
+        if (!$share) return Json::err($res, 'Not found', 404);
+        if (!self::publicAuthed($req, $share)) return Json::err($res, 'Passwort erforderlich', 401, 'password');
+        [$from, $to] = self::monthRange((int)$share['year'], (int)$share['month']);
+        $b = (array)$req->getParsedBody();
+        $who = trim((string)($b['name'] ?? '')) !== '' ? mb_substr(trim((string)$b['name']), 0, 160) : 'Kunde';
+        $u = Database::pdo()->prepare("UPDATE cp_items SET review_status = 'approved', review_comment = NULL, reviewed_at = NOW(), reviewed_by = ? "
+            . "WHERE client_id = ? AND plan_date BETWEEN ? AND ? AND status <> 'idea' AND review_status = 'pending'");
+        $u->execute([$who, (int)$share['client_id'], $from, $to]);
+        return Json::ok($res, ['approved' => $u->rowCount()]);
     }
 
     public static function publicReview(Request $req, Response $res, array $args): Response
@@ -572,6 +654,7 @@ final class ContentPlanRoutes
             'size'  => (int)$m['size'],
             'is_image' => str_starts_with((string)$m['mime'], 'image/'),
             'is_video' => str_starts_with((string)$m['mime'], 'video/'),
+            'version' => (int)($m['version'] ?? 1),
         ], $s->fetchAll());
     }
 
@@ -626,6 +709,9 @@ final class ContentPlanRoutes
             'token'       => $s['token'],
             'intro'       => $s['intro'],
             'has_password'=> !empty($s['password_hash']),
+            'due_date'    => $s['due_date'] ?? null,
+            'notify_email'=> $s['notify_email'] ?? null,
+            'reminded_count' => (int)($s['reminded_count'] ?? 0),
             'created_at'  => $s['created_at'],
         ];
     }

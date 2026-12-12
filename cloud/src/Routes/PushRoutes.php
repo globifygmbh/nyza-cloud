@@ -280,6 +280,7 @@ final class PushRoutes
 
         // Signing links nobody signed: reminder after 7 and 14 days.
         try { \Nyza\Routes\SignatureRoutes::cronRemind(); } catch (\Throwable $e) {}
+        try { \Nyza\Routes\ContentPlanRoutes::cronRemind(); } catch (\Throwable $e) {}
 
         // Unfinished uploads older than 24 h (and their partial files).
         try { \Nyza\Routes\FileRoutes::cleanupUploads(); } catch (\Throwable $e) {}
