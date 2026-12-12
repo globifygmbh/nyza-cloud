@@ -11056,7 +11056,9 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
 }
 
 // The PDF's page margins come from @page, which a browser frame ignores; give the preview the same margins (28mm/18mm/32mm at 96dpi).
-const PREVIEW_PAGE_CSS = '<style>@media screen { html, body { margin: 0; } body { padding: 106px 68px 121px; } }</style>';
+// Screen preview of the A4 page: the PDF's page margins as padding, and the company footer
+// (UID, Steuernummer, bank) moved from below the page margin, where only the PDF shows it, to the page bottom.
+const PREVIEW_PAGE_CSS = '<style>@media screen { html, body { margin: 0; } body { padding: 106px 68px 121px; } .pagefoot { bottom: 38px !important; left: 68px !important; right: 68px !important; } }</style>';
 
 function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClose, onOpenPdf, onReopen }) {
   const locked = !!doc.id && doc.status !== 'draft'; // finalized: read-only until "Wieder bearbeiten"
