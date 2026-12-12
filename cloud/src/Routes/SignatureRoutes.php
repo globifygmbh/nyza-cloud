@@ -159,7 +159,9 @@ final class SignatureRoutes
         $r = self::byToken((string)$args['token']);
         if (!$r) return Json::err($res, 'Nicht gefunden', 404);
         $isDoc = $r['document_id'] !== null;
+        $doc = $isDoc ? DocumentRoutes::docForSignature((int)$r['company_id'], (int)$r['document_id']) : null;
         return Json::ok($res, ['request' => [
+            'offer'       => $doc && $doc['type'] === 'offer' && $r['status'] === 'pending' ? DocumentRoutes::offerForSigning($doc) : null,
             'title'       => $r['title'],
             'message'     => $r['message'],
             'signer_name' => $r['signer_name'],
@@ -212,11 +214,14 @@ final class SignatureRoutes
         $ip = self::clientIp($req);
         $when = date('Y-m-d H:i:s');
 
+        $d = null; // the invoice/offer, when this request signs one
         if ($r['document_id'] !== null) {
             // Embed the signature into the invoice/offer PDF and replace the
             // document's archived PDF + mark it signed.
             $d = DocumentRoutes::docForSignature((int)$r['company_id'], (int)$r['document_id']);
             if (!$d) return Json::err($res, 'Dokument nicht gefunden', 404);
+            // An offer: the optional items the customer ticked become part of it before it is signed.
+            if ($d['type'] === 'offer') $d = DocumentRoutes::takeOptions((int)$r['company_id'], $d, (array)($b['options'] ?? []));
             $bytes = DocumentRoutes::pdfBytesFor((int)$r['user_id'], (int)$r['company_id'], $d, [
                 'image' => $sig, 'name' => $name, 'date' => date('d.m.Y H:i', strtotime($when)) . ' Uhr', 'ip' => $ip,
             ]);
@@ -231,7 +236,18 @@ final class SignatureRoutes
             'UPDATE signature_requests SET status = ?, signed_name = ?, signed_at = ?, signer_ip = ?, signed_file_id = ? WHERE id = ?'
         )->execute(['signed', mb_substr($name, 0, 255), $when, $ip, $fileId, (int)$r['id']]);
 
-        return Json::ok($res, ['ok' => true]);
+        // A signed offer is accepted: per its payment terms the prepayment/deposit invoice is created and mailed.
+        $acc = null;
+        if ($d && $d['type'] === 'offer') {
+            try { $acc = DocumentRoutes::offerAccepted((int)$r['user_id'], (int)$r['company_id'], (int)$d['id'], (string)($r['signer_email'] ?? '')); }
+            catch (\Throwable $e) { error_log('offer accept: ' . $e->getMessage()); }
+        }
+        $body = $name . ' hat unterschrieben.';
+        if ($acc && $acc['invoice']) $body .= ' Rechnung ' . $acc['invoice'] . ($acc['mailed'] ? ' ist per Mail verschickt.' : ' ist erstellt, aber nicht verschickt (keine E-Mail).');
+        try { PushRoutes::sendToUser((int)$r['user_id'], ['title' => ($d && $d['type'] === 'offer' ? 'Angebot angenommen: ' : 'Unterschrieben: ') . $r['title'], 'body' => $body, 'url' => '/']); }
+        catch (\Throwable $e) {}
+
+        return Json::ok($res, ['ok' => true, 'invoice_mailed' => (bool)($acc['mailed'] ?? false)]);
     }
 
     /**

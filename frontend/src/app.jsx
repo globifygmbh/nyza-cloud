@@ -9436,7 +9436,7 @@ function UserModal({ u, self, workspaces = [], onSave, onClose }) {
 const TEXT_SUGGESTIONS = {
   offer_intro: 'Sehr geehrte Damen und Herren,\n\nvielen Dank für Ihre Anfrage. Gerne unterbreiten wir Ihnen folgendes Angebot:',
   invoice_intro: 'Sehr geehrte Damen und Herren,\n\nfür die von uns erbrachten Leistungen erlauben wir uns, wie folgt zu berechnen:',
-  offer_footer: 'Dieses Angebot ist freibleibend und bis 30 Tage ab Angebotsdatum gültig. Änderungen und Irrtümer vorbehalten.\n\nMit Annahme dieses Angebots ist eine Anzahlung in Höhe von 50 % der Angebotssumme fällig. Der Restbetrag ist nach Fertigstellung bzw. Lieferung zu begleichen.',
+  offer_footer: 'Dieses Angebot ist freibleibend und bis 30 Tage ab Angebotsdatum gültig. Änderungen und Irrtümer vorbehalten.', // payment terms: the offer's own "Zahlung nach Annahme"
   invoice_footer: 'Bitte überweisen Sie den Rechnungsbetrag unter Angabe der Rechnungsnummer innerhalb der angegebenen Zahlungsfrist auf das oben genannte Konto. Bei Fragen stehen wir Ihnen gerne zur Verfügung.',
 };
 
@@ -9829,7 +9829,7 @@ export const DOC_STATUS = {
   upcoming: { label: 'Geplant',     color: 'var(--fg-3)' },
   accepted: { label: 'Angenommen',  color: '#22c55e' },
 };
-function fmtEUR(n) { return (Number(n) || 0).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
+export function fmtEUR(n) { return (Number(n) || 0).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
 function fmtDateShort(s) { return s ? new Date(s + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'; }
 
 // Phones: one compact row instead of section pills + filter pills (which took almost half the screen):
@@ -10202,7 +10202,7 @@ function BuchhaltungApp({ onBack, onOpenSettings, openDocId }) {
                 ...(d.type === 'invoice' && (d.reminder_stage || 0) > 0 ? [{ label: 'Letzte Mahnung (PDF)', icon: Ic.eye(15), onClick: () => lastReminderPdf(d) }, { label: 'Mahnung zurücksetzen', icon: Ic.rotate(15), onClick: () => removeLastReminder(d) }] : []),
                 ...(d.type === 'offer' ? [
                   { label: 'In Rechnung umwandeln', icon: Ic.copy(15), onClick: () => convert(d) },
-                  { label: 'Anzahlungsrechnung (50 %)', icon: Ic.fileGen(15), onClick: () => partialInv(d, { percent: 50 }) },
+                  { label: 'Anzahlungsrechnung (' + String(d.deposit_pct || 50).replace('.', ',') + ' %)', icon: Ic.fileGen(15), onClick: () => partialInv(d, { percent: d.deposit_pct || 50 }) },
                   { label: 'Schlussrechnung (Restbetrag)', icon: Ic.fileGen(15), onClick: () => partialInv(d, { final: true }) },
                 ] : []),
                 { separator: true },
@@ -11870,8 +11870,11 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
   const [footer, setFooter] = useState(doc.footer_text || '');
   const [notes, setNotes] = useState(doc.notes || '');
   const [items, setItems] = useState(() => (doc.items && doc.items.length)
-    ? doc.items.map((it) => ({ description: it.description, note: it.note || '', quantity: it.quantity, unit: it.unit, unit_price_net: it.unit_price_net, tax_rate: it.tax_rate }))
+    ? doc.items.map((it) => ({ description: it.description, note: it.note || '', quantity: it.quantity, unit: it.unit, unit_price_net: it.unit_price_net, tax_rate: it.tax_rate, optional: !!it.optional }))
     : [{ description: '', note: '', quantity: 1, unit: 'Stk', unit_price_net: 0, tax_rate: 20 }]);
+  // Offers: what the customer pays once they accept online ('' = nothing automatic).
+  const [payMode, setPayMode] = useState(doc.pay_mode || '');
+  const [depositPct, setDepositPct] = useState(doc.deposit_pct || 50);
   const [busy, setBusy] = useState(false);
   const [profile, setProfile] = useState(null);
   const [reverseCharge, setReverseCharge] = useState(false);
@@ -11924,13 +11927,15 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
   };
 
   const lineNet = (it) => Math.round((Number(it.quantity) || 0) * (Number(it.unit_price_net) || 0) * 100) / 100;
-  const net = items.reduce((a, it) => a + lineNet(it), 0);
-  const tax = items.reduce((a, it) => a + Math.round(lineNet(it) * (Number(it.tax_rate) || 0)) / 100, 0);
+  const counted = items.filter((it) => !it.optional); // optional offer items aren't in the sum until the customer takes them
+  const net = counted.reduce((a, it) => a + lineNet(it), 0);
+  const tax = counted.reduce((a, it) => a + Math.round(lineNet(it) * (Number(it.tax_rate) || 0)) / 100, 0);
+  const terms = type === 'offer' ? { pay_mode: payMode || null, deposit_pct: depositPct } : {};
   const gross = net + tax;
 
   const submit = async (finish = false) => {
     setBusy(true);
-    const r = await onSave({ id: doc.id, type, contact_id: contactId || null, attn_name: attnName || null, doc_date: docDate || null, delivery_date: deliveryDate || null, intro_text: intro || null, footer_text: footer || null, notes: notes || null, items }, finish);
+    const r = await onSave({ id: doc.id, type, contact_id: contactId || null, attn_name: attnName || null, doc_date: docDate || null, delivery_date: deliveryDate || null, intro_text: intro || null, footer_text: footer || null, notes: notes || null, items, ...terms }, finish);
     setBusy(false);
     return r;
   };
@@ -11961,11 +11966,11 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
     let off = false;
     setPreviewBusy(true);
     const t = setTimeout(() => {
-      API.docPreview({ id: doc.id, type, contact_id: contactId || null, attn_name: attnName || null, doc_date: docDate || null, delivery_date: deliveryDate || null, intro_text: intro || null, footer_text: footer || null, items })
+      API.docPreview({ id: doc.id, type, contact_id: contactId || null, attn_name: attnName || null, doc_date: docDate || null, delivery_date: deliveryDate || null, intro_text: intro || null, footer_text: footer || null, items, ...terms })
         .then((h) => { if (!off) setPreviewHtml(h); }).catch(() => {}).finally(() => { if (!off) setPreviewBusy(false); });
     }, 500);
     return () => { off = true; clearTimeout(t); };
-  }, [showPreview, contactId, attnName, docDate, deliveryDate, intro, footer, items, type, doc.id]);
+  }, [showPreview, contactId, attnName, docDate, deliveryDate, intro, footer, items, type, doc.id, payMode, depositPct]);
   const title = doc.id ? (type === 'offer' ? 'Angebot ' : 'Rechnung ') + doc.number : (type === 'offer' ? 'Neues Angebot' : 'Neue Rechnung');
   const customer = contacts.find((c) => String(c.id) === String(contactId));
 
@@ -12092,12 +12097,19 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
                     <select value={it.tax_rate} onChange={(e) => setItem(i, 'tax_rate', e.target.value)} title="USt-Satz" style={{ ...fld, width: 64, cursor: 'pointer' }}>
                       <option value={20}>20%</option><option value={13}>13%</option><option value={10}>10%</option><option value={0}>0%</option>
                     </select>
-                    <div style={{ width: 84, textAlign: 'right', fontSize: 13, fontVariantNumeric: 'tabular-nums', flexShrink: 0, lineHeight: '40px' }}>{fmtEUR(lineNet(it))}</div>
+                    <div title={it.optional ? 'Optional: nicht in der Summe' : undefined} style={{ width: 84, textAlign: 'right', fontSize: 13, fontVariantNumeric: 'tabular-nums', flexShrink: 0, lineHeight: '40px', color: it.optional ? 'var(--fg-4)' : undefined }}>{it.optional ? '(' + fmtEUR(lineNet(it)) + ')' : fmtEUR(lineNet(it))}</div>
                     <button type="button" onClick={() => rmRow(i)} title="Position entfernen" aria-label="Position entfernen" style={{ background: 'none', border: 'none', padding: 6, cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex', flexShrink: 0, marginTop: 7 }}>{Ic.close(14)}</button>
                   </div>
-                  <textarea value={it.note} onChange={(e) => setItem(i, 'note', e.target.value)} aria-label="Zusatzinfo (optional, erscheint klein unter der Position)" placeholder="Zusatzinfo (optional, erscheint klein unter der Position)"
-                    rows={Math.min(6, String(it.note || '').split('\n').length)}
-                    style={{ ...fld, height: 'auto', minHeight: 30, padding: '6px 10px', fontSize: 12, color: 'var(--fg-3)', resize: 'vertical', lineHeight: 1.45 }}/>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <textarea value={it.note} onChange={(e) => setItem(i, 'note', e.target.value)} aria-label="Zusatzinfo (optional, erscheint klein unter der Position)" placeholder="Zusatzinfo (optional, erscheint klein unter der Position)"
+                      rows={Math.min(6, String(it.note || '').split('\n').length)}
+                      style={{ ...fld, flex: 1, minWidth: 0, height: 'auto', minHeight: 30, padding: '6px 10px', fontSize: 12, color: 'var(--fg-3)', resize: 'vertical', lineHeight: 1.45 }}/>
+                    {type === 'offer' && (
+                      <label title="Nicht in der Summe. Der Kunde kann es beim Annehmen ankreuzen." style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: it.optional ? 'var(--accent)' : 'var(--fg-3)', cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}>
+                        <input type="checkbox" checked={!!it.optional} onChange={(e) => setItem(i, 'optional', e.target.checked)} style={{ width: 15, height: 15, accentColor: 'var(--accent)' }}/> Optional
+                      </label>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -12109,7 +12121,30 @@ function DocumentEditor({ doc, contacts, products, activeCompany, onSave, onClos
             <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--fg-2)' }}><span>Netto</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtEUR(net)}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--fg-2)' }}><span>USt</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtEUR(tax)}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 15, marginTop: 4, paddingTop: 6, borderTop: '1px solid var(--border)' }}><span>Gesamt</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtEUR(gross)}</span></div>
+            {counted.length < items.length && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', textAlign: 'right' }}>ohne optionale Positionen</div>}
           </div>
+
+          {type === 'offer' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Zahlung nach Annahme</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <select value={payMode} onChange={(e) => setPayMode(e.target.value)} style={{ ...fld, flex: '1 1 220px', width: 'auto', cursor: 'pointer' }}>
+                  <option value="">Nicht angeben</option>
+                  <option value="deposit">Anzahlung</option>
+                  <option value="prepay">Vorauszahlung (alles)</option>
+                  <option value="after">Nach Fertigstellung</option>
+                </select>
+                {payMode === 'deposit' && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--fg-2)' }}>
+                    <input type="number" inputMode="decimal" min="1" max="99" value={depositPct} onChange={(e) => setDepositPct(e.target.value)} aria-label="Anzahlung in Prozent" style={{ ...numIn, width: 70 }}/> %
+                  </label>
+                )}
+              </div>
+              {(payMode === 'deposit' || payMode === 'prepay') && (
+                <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>Unterschreibt der Kunde das Angebot online, wird die {payMode === 'deposit' ? 'Anzahlungsrechnung' : 'Rechnung'} automatisch erstellt und an ihn gemailt.</span>
+              )}
+            </div>
+          )}
 
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Fußtext</span><textarea value={footer} onChange={(e) => setFooter(e.target.value)} rows={2} aria-label="Zahlbar innerhalb 14 Tagen" placeholder="Zahlbar innerhalb 14 Tagen …" style={{ ...fld, height: 'auto', padding: '8px 10px', resize: 'vertical' }}/></label>
@@ -12625,7 +12660,7 @@ function SignatureList({ reloadKey }) {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.title}</div>
                   <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>
-                    {s.signed_name ? 'von ' + s.signed_name + (s.signed_at ? ' · ' + fmtDateShort(s.signed_at) : '') : (s.signer_name || s.signer_email || 'Kein Empfänger')}
+                    {s.signed_name ? 'von ' + s.signed_name + (s.signed_at ? ' · ' + fmtDateShort(String(s.signed_at).slice(0, 10)) : '') : (s.signer_name || s.signer_email || 'Kein Empfänger')}
                     {s.status === 'pending' && s.mailed_at ? ' · per Mail' + (s.remind_count ? ', ' + s.remind_count + '× erinnert' : '') : ''}
                   </div>
                 </div>

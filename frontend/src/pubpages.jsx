@@ -7,7 +7,7 @@ import {
   Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, BrandLogo, FileIcon, PhotoPlaceholder,
   humanSize, applyAccent,
 } from './system.jsx';
-import { Dropzone, UploadRow, MediaViewer, UploadReview, folderTone, DOC_STATUS, PdfViewer } from './app.jsx';
+import { Dropzone, UploadRow, MediaViewer, UploadReview, folderTone, DOC_STATUS, PdfViewer, fmtEUR } from './app.jsx';
 import { uploadClient, uploadPortal, withUploadLock } from './uploads.js';
 import { ensurePoster, setPosterOwner } from './videoposter.js';
 import { toast } from './toast.jsx';
@@ -1177,6 +1177,8 @@ export function PublicSignPage({ token }) {
   const [hasDrawn, setHasDrawn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [picked, setPicked] = useState([]); // offer: ids of the optional items the customer takes
+  const [mailed, setMailed] = useState(false);
   const canvasRef = useRef(null);
   useEffect(() => { applyAccent('violet'); }, []);
   useEffect(() => {
@@ -1185,7 +1187,17 @@ export function PublicSignPage({ token }) {
 
   if (info === undefined) return <CenteredLoader/>;
   if (info === null) return <CenteredMessage title="Nicht gefunden" desc="Dieser Signatur-Link ist ungültig oder wurde entfernt."/>;
+  const offer = info.offer;
+  if (done && offer) return <CenteredMessage title="Angebot angenommen ✓" desc={'Vielen Dank für deinen Auftrag! ' + (mailed ? 'Die Rechnung ' + (offer.pay_mode === 'deposit' ? 'über die Anzahlung ' : '') + 'kommt gleich per E-Mail. ' : '') + 'Du kannst dieses Fenster schließen.'}/>;
   if (done || info.status === 'signed') return <CenteredMessage title="Unterschrieben ✓" desc="Vielen Dank! Das Dokument wurde erfolgreich signiert. Du kannst dieses Fenster schließen."/>;
+
+  // Offer: optional items to tick, and the sum of what is taken (rounded per line like the PDF).
+  const options = offer ? offer.items.filter((it) => it.optional) : [];
+  const taken = offer ? offer.items.filter((it) => !it.optional || picked.includes(it.id)) : [];
+  const lineNet = (it) => Math.round(it.quantity * it.unit_price_net * 100) / 100;
+  const oNet = taken.reduce((a, it) => a + lineNet(it), 0);
+  const oGross = oNet + taken.reduce((a, it) => a + Math.round(lineNet(it) * it.tax_rate) / 100, 0);
+  const payText = offer && { prepay: 'Vorauszahlung des Gesamtbetrags nach der Annahme.', deposit: String(offer.deposit_pct ?? 50).replace('.', ',') + ' % Anzahlung nach der Annahme, der Rest nach Fertigstellung.', after: 'Nach Fertigstellung.' }[offer.pay_mode];
 
   const clear = () => { const c = canvasRef.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); setHasDrawn(false); };
   const submit = async () => {
@@ -1195,7 +1207,8 @@ export function PublicSignPage({ token }) {
     setBusy(true);
     try {
       const signature = canvasRef.current.toDataURL('image/png');
-      await API.signSubmit(token, { name: name.trim(), signature });
+      const r = await API.signSubmit(token, { name: name.trim(), signature, options: picked });
+      setMailed(!!r.invoice_mailed);
       setDone(true);
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
@@ -1218,6 +1231,26 @@ export function PublicSignPage({ token }) {
             </div>
           )}
 
+          {offer && (
+            <div style={{ marginTop: 18, padding: 16, borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {options.length > 0 && <>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>Optionen dazunehmen</div>
+                {options.map((it) => (
+                  <label key={it.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 14 }}>
+                    <input type="checkbox" checked={picked.includes(it.id)} onChange={(e) => setPicked((p) => e.target.checked ? [...p, it.id] : p.filter((x) => x !== it.id))} style={{ width: 18, height: 18, accentColor: 'var(--accent)', marginTop: 1, flexShrink: 0 }}/>
+                    <span style={{ flex: 1, minWidth: 0, whiteSpace: 'pre-wrap' }}>{it.description}</span>
+                    <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--fg-2)', whiteSpace: 'nowrap' }}>+ {fmtEUR(lineNet(it))} netto</span>
+                  </label>
+                ))}
+              </>}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, paddingTop: options.length ? 10 : 0, borderTop: options.length ? '1px solid var(--border)' : 'none' }}>
+                <span style={{ fontSize: 13, color: 'var(--fg-2)' }}>Gesamt{options.length ? ' mit deiner Auswahl' : ''} <span style={{ color: 'var(--fg-3)' }}>({fmtEUR(oNet)} netto)</span></span>
+                <span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{fmtEUR(oGross)}</span>
+              </div>
+              {payText && <div style={{ fontSize: 12.5, color: 'var(--fg-3)' }}>Zahlung: {payText}</div>}
+            </div>
+          )}
+
           <div style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Vollständiger Name</span>
@@ -1234,9 +1267,9 @@ export function PublicSignPage({ token }) {
             </div>
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', fontSize: 13, color: 'var(--fg-2)' }}>
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ width: 17, height: 17, accentColor: 'var(--accent)', marginTop: 1 }}/>
-              <span>Ich bestätige, dass ich dieses Dokument elektronisch unterzeichne und damit einverstanden bin.</span>
+              <span>{offer ? 'Ich nehme das Angebot verbindlich an und unterzeichne es elektronisch.' : 'Ich bestätige, dass ich dieses Dokument elektronisch unterzeichne und damit einverstanden bin.'}</span>
             </label>
-            <Btn variant="primary" size="lg" full disabled={busy} onClick={submit} icon={busy ? Ic.loader(16) : Ic.check(16)}>Rechtsverbindlich unterschreiben</Btn>
+            <Btn variant="primary" size="lg" full disabled={busy} onClick={submit} icon={busy ? Ic.loader(16) : Ic.check(16)}>{offer ? 'Angebot verbindlich annehmen' : 'Rechtsverbindlich unterschreiben'}</Btn>
           </div>
         </Glass>
         <div style={{ textAlign: 'center', fontSize: 11, color: 'var(--fg-4)', marginTop: 14 }}>Sicher signiert über Nyza Cloud</div>

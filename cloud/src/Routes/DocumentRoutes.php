@@ -108,6 +108,8 @@ final class DocumentRoutes
         $notes = self::textOrNull($b['notes'] ?? null);
 
         $items = self::normalizeItems($b['items'] ?? []);
+        if ($type !== 'offer') $items = array_map(static fn(array $it) => ['optional' => 0] + $it, $items);
+        [$payMode, $depositPct] = $type === 'offer' ? self::payTerms($b) : [null, null];
         $totals = self::computeTotals($items);
         $snapshot = self::buildSnapshot($uid, $contactId);
         // Pre-fill "z. Hd." from the contact's own contact_person, but leave
@@ -122,12 +124,12 @@ final class DocumentRoutes
             // Drafts get their number only on "Fertigstellen" (see finalize()).
             $pdo->prepare(
                 'INSERT INTO documents (user_id, company_id, type, number, status, contact_id, attn_name, client_snapshot, doc_date, delivery_date, '
-                . 'intro_text, footer_text, notes, net, tax, gross) '
-                . "VALUES (?, ?, ?, NULL, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                . 'intro_text, footer_text, notes, net, tax, gross, pay_mode, deposit_pct) '
+                . "VALUES (?, ?, ?, NULL, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             )->execute([
                 $uid, $cid, $type, $contactId, $attnName, json_encode($snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $docDate, $deliveryDate, $intro, $footer, $notes,
-                $totals['net'], $totals['tax'], $totals['gross'],
+                $totals['net'], $totals['tax'], $totals['gross'], $payMode, $depositPct,
             ]);
             $docId = (int)$pdo->lastInsertId();
             self::insertItems($docId, $items);
@@ -168,6 +170,7 @@ final class DocumentRoutes
             'footer_text' => self::textOrNull($b['footer_text'] ?? null),
             'net' => $totals['net'], 'tax' => $totals['tax'], 'gross' => $totals['gross'],
         ];
+        [$d['pay_mode'], $d['deposit_pct']] = $type === 'offer' ? self::payTerms($b) : [null, null];
         $html = self::renderHtml($uid, $d, $items, CompanyContext::profile($cid), null, $cid);
         $res->getBody()->write($html);
         return $res->withHeader('Content-Type', 'text/html; charset=utf-8')->withHeader('Cache-Control', 'no-store');
@@ -253,12 +256,18 @@ final class DocumentRoutes
         if (array_key_exists('attn_name', $b)) {
             $sets[] = 'attn_name = ?'; $params[] = self::textOrNull($b['attn_name']);
         }
+        if (array_key_exists('pay_mode', $b) && $d['type'] === 'offer') {
+            [$payMode, $depositPct] = self::payTerms($b);
+            $sets[] = 'pay_mode = ?'; $params[] = $payMode;
+            $sets[] = 'deposit_pct = ?'; $params[] = $depositPct;
+        }
 
         $pdo->beginTransaction();
         try {
             // Replace items if provided and recompute totals from them.
             if (array_key_exists('items', $b)) {
                 $items = self::normalizeItems($b['items']);
+                if ($d['type'] !== 'offer') $items = array_map(static fn(array $it) => ['optional' => 0] + $it, $items);
                 $pdo->prepare('DELETE FROM document_items WHERE document_id = ?')->execute([$id]);
                 self::insertItems($id, $items);
                 $totals = self::computeTotals($items);
@@ -330,10 +339,16 @@ final class DocumentRoutes
         $offer = self::fetchOne($cid, $id);
         if (!$offer) return Json::err($res, 'Not found', 404);
         if ($offer['type'] !== 'offer') return Json::err($res, 'Nur Angebote können umgewandelt werden', 422);
-        $offer = self::finalizeRow($cid, $offer); // the invoice refers to the offer's number
+        $newId = self::convertOffer($uid, $cid, self::finalizeRow($cid, $offer)); // the invoice refers to the offer's number
+        return Json::ok($res, ['document' => self::shapeFull($uid, $cid, self::fetchOne($cid, $newId))], 201);
+    }
 
+    /** Invoice over the whole offer (the optional items the customer didn't take stay out). Returns its id. */
+    private static function convertOffer(int $uid, int $cid, array $offer, ?string $intro = null): int
+    {
+        $id = (int)$offer['id'];
         $pdo = Database::pdo();
-        $items = self::loadItems($id);
+        $items = array_values(array_filter(self::loadItems($id), static fn(array $it) => empty($it['optional'])));
         $totals = self::computeTotals($items);
 
         $pdo->beginTransaction();
@@ -345,7 +360,7 @@ final class DocumentRoutes
                 . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             )->execute([
                 $uid, $cid, 'invoice', $number, $offer['contact_id'], $offer['attn_name'] ?? null, $offer['client_snapshot'],
-                date('Y-m-d'), $offer['delivery_date'], $offer['intro_text'], $offer['footer_text'], $offer['notes'],
+                date('Y-m-d'), $offer['delivery_date'], $intro ?? $offer['intro_text'], $offer['footer_text'], $offer['notes'],
                 $totals['net'], $totals['tax'], $totals['gross'], $id,
             ]);
             $newId = (int)$pdo->lastInsertId();
@@ -359,15 +374,14 @@ final class DocumentRoutes
                 'tax_rate'       => $it['tax_rate'],
             ], $items);
             self::insertItems($newId, $copy);
-            $pdo->prepare('UPDATE documents SET converted_invoice_id = ?, accepted_at = ? WHERE id = ? AND company_id = ?')
+            $pdo->prepare('UPDATE documents SET converted_invoice_id = ?, accepted_at = COALESCE(accepted_at, ?) WHERE id = ? AND company_id = ?')
                 ->execute([$newId, date('Y-m-d H:i:s'), $id, $cid]);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
             throw $e;
         }
-
-        return Json::ok($res, ['document' => self::shapeFull($uid, $cid, self::fetchOne($cid, $newId))], 201);
+        return $newId;
     }
 
     // ───── Anzahlungs-/Schlussrechnung aus Angebot ───────────────────────────
@@ -385,7 +399,6 @@ final class DocumentRoutes
         $offer = self::fetchOne($cid, $id);
         if (!$offer) return Json::err($res, 'Not found', 404);
         if ($offer['type'] !== 'offer') return Json::err($res, 'Nur aus Angeboten möglich', 422);
-        $offer = self::finalizeRow($cid, $offer);
 
         $b = (array)$req->getParsedBody();
         $final = !empty($b['final']);
@@ -393,9 +406,16 @@ final class DocumentRoutes
         if (!$final && ($percent <= 0 || $percent >= 100)) {
             return Json::err($res, 'Prozentsatz muss zwischen 1 und 99 liegen', 422);
         }
+        $newId = self::partialFromOffer($uid, $cid, self::finalizeRow($cid, $offer), $final, $percent);
+        return Json::ok($res, ['document' => self::shapeFull($uid, $cid, self::fetchOne($cid, $newId))], 201);
+    }
 
+    /** Deposit invoice over $percent of the offer, or the final invoice minus earlier ones. Returns its id. */
+    private static function partialFromOffer(int $uid, int $cid, array $offer, bool $final, float $percent): int
+    {
+        $id = (int)$offer['id'];
         $pdo = Database::pdo();
-        $offerItems = self::loadItems($id);
+        $offerItems = array_values(array_filter(self::loadItems($id), static fn(array $it) => empty($it['optional'])));
 
         // Offer net per tax rate, with the same line-level rounding as totals.
         $netByRate = [];
@@ -484,8 +504,7 @@ final class DocumentRoutes
             $pdo->rollBack();
             throw $e;
         }
-
-        return Json::ok($res, ['document' => self::shapeFull($uid, $cid, self::fetchOne($cid, $newId))], 201);
+        return $newId;
     }
 
     // ───── PDF ───────────────────────────────────────────────────────────────
@@ -650,6 +669,57 @@ final class DocumentRoutes
         return $fileId;
     }
 
+    // ───── Offer accepted online (signing page) ───────────────────────────────
+    /** What the signing page shows of an offer: its items (to tick the optional ones) and the payment terms. */
+    public static function offerForSigning(array $doc): array
+    {
+        return [
+            'items' => array_map(static fn(array $it) => [
+                'id' => (int)$it['id'], 'description' => $it['description'], 'quantity' => (float)$it['quantity'], 'unit' => $it['unit'],
+                'unit_price_net' => (float)$it['unit_price_net'], 'tax_rate' => (float)$it['tax_rate'], 'optional' => !empty($it['optional']),
+            ], self::loadItems((int)$doc['id'])),
+            'pay_mode' => $doc['pay_mode'] ?? null,
+            'deposit_pct' => isset($doc['deposit_pct']) ? (float)$doc['deposit_pct'] : null,
+        ];
+    }
+
+    /** The customer took these optional items: they become regular ones and the totals follow. Returns the fresh (final) row. */
+    public static function takeOptions(int $cid, array $doc, array $itemIds): array
+    {
+        $id = (int)$doc['id'];
+        $ids = array_values(array_filter(array_map('intval', $itemIds)));
+        $pdo = Database::pdo();
+        if ($ids) {
+            $place = implode(',', array_fill(0, count($ids), '?'));
+            $pdo->prepare("UPDATE document_items SET optional = 0 WHERE document_id = ? AND id IN ($place)")->execute(array_merge([$id], $ids));
+        }
+        $t = self::computeTotals(self::loadItems($id));
+        $pdo->prepare('UPDATE documents SET net = ?, tax = ?, gross = ? WHERE id = ? AND company_id = ?')
+            ->execute([$t['net'], $t['tax'], $t['gross'], $id, $cid]);
+        return self::finalizeRow($cid, self::fetchOne($cid, $id));
+    }
+
+    /**
+     * The offer was signed: mark it accepted and, per its payment terms, create the prepayment or deposit
+     * invoice and mail it to the customer. Returns ['invoice' => number|null, 'mailed' => bool].
+     */
+    public static function offerAccepted(int $uid, int $cid, int $offerId, string $signerEmail = ''): array
+    {
+        $pdo = Database::pdo();
+        $pdo->prepare('UPDATE documents SET accepted_at = COALESCE(accepted_at, ?) WHERE id = ? AND company_id = ?')
+            ->execute([date('Y-m-d H:i:s'), $offerId, $cid]);
+        $offer = self::fetchOne($cid, $offerId);
+        $mode = $offer['pay_mode'] ?? null;
+        $had = $pdo->prepare("SELECT COUNT(*) FROM documents WHERE company_id = ? AND type = 'invoice' AND converted_from_offer_id = ?");
+        $had->execute([$cid, $offerId]);
+        if (!in_array($mode, ['prepay', 'deposit'], true) || (int)$had->fetchColumn() > 0) return ['invoice' => null, 'mailed' => false];
+        $invId = $mode === 'prepay'
+            ? self::convertOffer($uid, $cid, $offer, 'Vielen Dank für Ihren Auftrag. Vereinbarungsgemäß stellen wir Ihnen die Leistungen aus unserem Angebot '
+                . $offer['number'] . ' als Vorauszahlung in Rechnung:')
+            : self::partialFromOffer($uid, $cid, $offer, false, (float)($offer['deposit_pct'] ?: 50));
+        return ['invoice' => self::fetchOne($cid, $invId)['number'], 'mailed' => self::mailToCustomer($uid, $cid, $invId, $signerEmail)];
+    }
+
     /** Upload a (manually) signed PDF, attach it and mark the document signed. */
     public static function signUpload(Request $req, Response $res, array $args): Response
     {
@@ -767,14 +837,18 @@ final class DocumentRoutes
         return $base . '/api/branding/company/' . $cid . '/logo?v=' . (string)@filemtime($abs);
     }
 
-    /** For automatic Abo invoices: mail to the contact's address. False if there is none or sending failed. */
-    public static function mailToCustomer(int $uid, int $cid, int $docId): bool
+    /** For automatic invoices: mail to the contact's address (else $fallback). False if there is none or sending failed. */
+    public static function mailToCustomer(int $uid, int $cid, int $docId, string $fallback = ''): bool
     {
         $d = self::fetchOne($cid, $docId);
-        if (!$d || !$d['contact_id']) return false;
-        $c = Database::pdo()->prepare('SELECT email FROM contacts WHERE id = ?');
-        $c->execute([(int)$d['contact_id']]);
-        $to = trim((string)$c->fetchColumn());
+        if (!$d) return false;
+        $to = '';
+        if ($d['contact_id']) {
+            $c = Database::pdo()->prepare('SELECT email FROM contacts WHERE id = ?');
+            $c->execute([(int)$d['contact_id']]);
+            $to = trim((string)$c->fetchColumn());
+        }
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL)) $to = trim($fallback);
         if (!filter_var($to, FILTER_VALIDATE_EMAIL)) return false;
         $ok = self::mailDoc($uid, $cid, $d, $to, 'Rechnung ' . $d['number'], '');
         if ($ok) Database::pdo()->prepare("INSERT INTO activity (user_id, kind, payload) VALUES (?, 'doc_emailed', ?)")->execute([$uid, json_encode(['number' => $d['number'], 'to' => $to, 'auto' => true])]);
@@ -879,6 +953,14 @@ final class DocumentRoutes
         return $docId;
     }
 
+    /** [pay_mode, deposit_pct] of an offer from a request body: what the customer pays once they accept. */
+    private static function payTerms(array $b): array
+    {
+        $mode = in_array($b['pay_mode'] ?? null, ['prepay', 'deposit', 'after'], true) ? $b['pay_mode'] : null;
+        $pct = $mode === 'deposit' ? max(1.0, min(99.0, round((float)($b['deposit_pct'] ?? 50), 2))) : null;
+        return [$mode, $pct];
+    }
+
     // ───── Items ─────────────────────────────────────────────────────────────
     /** Coerce a raw items payload into clean rows (no position yet). */
     private static function normalizeItems($raw): array
@@ -895,6 +977,7 @@ final class DocumentRoutes
                 'unit'           => trim((string)($it['unit'] ?? '')) !== '' ? (string)$it['unit'] : 'Stk',
                 'unit_price_net' => round((float)($it['unit_price_net'] ?? 0), 2),
                 'tax_rate'       => round((float)($it['tax_rate'] ?? 20), 2),
+                'optional'       => !empty($it['optional']) ? 1 : 0, // offers only: the customer ticks it when accepting
             ];
         }
         return $out;
@@ -904,13 +987,14 @@ final class DocumentRoutes
     {
         if (!$items) return;
         $stmt = Database::pdo()->prepare(
-            'INSERT INTO document_items (document_id, position, description, note, quantity, unit, unit_price_net, tax_rate) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO document_items (document_id, position, description, note, quantity, unit, unit_price_net, tax_rate, optional) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $pos = 1;
         foreach ($items as $it) {
             $stmt->execute([
                 $docId, $pos, $it['description'], $it['note'] ?? null, $it['quantity'], $it['unit'], $it['unit_price_net'], $it['tax_rate'],
+                empty($it['optional']) ? 0 : 1,
             ]);
             $pos++;
         }
@@ -923,11 +1007,12 @@ final class DocumentRoutes
         return $stmt->fetchAll();
     }
 
-    /** Per-line and document totals. line_net = qty*price; line_tax = line_net*rate/100. */
+    /** Per-line and document totals. line_net = qty*price; line_tax = line_net*rate/100. Optional offer items don't count. */
     private static function computeTotals(array $items): array
     {
         $net = 0.0; $tax = 0.0;
         foreach ($items as $it) {
+            if (!empty($it['optional'])) continue;
             $lineNet = round((float)$it['quantity'] * (float)$it['unit_price_net'], 2);
             $lineTax = round($lineNet * (float)$it['tax_rate'] / 100, 2);
             $net += $lineNet;
@@ -995,6 +1080,8 @@ final class DocumentRoutes
             'archived_file_id'        => isset($r['archived_file_id']) && $r['archived_file_id'] !== null ? (int)$r['archived_file_id'] : null,
             'signed_at'               => $r['signed_at'] ?? null,
             'signed_file_id'          => isset($r['signed_file_id']) && $r['signed_file_id'] !== null ? (int)$r['signed_file_id'] : null,
+            'pay_mode'                => $r['pay_mode'] ?? null,
+            'deposit_pct'             => isset($r['deposit_pct']) ? (float)$r['deposit_pct'] : null,
             'created_at'              => $r['created_at'],
         ];
     }
@@ -1024,6 +1111,7 @@ final class DocumentRoutes
                 'unit'           => $it['unit'],
                 'unit_price_net' => (float)$it['unit_price_net'],
                 'tax_rate'       => (float)$it['tax_rate'],
+                'optional'       => !empty($it['optional']),
                 'line_net'       => $lineNet,
             ];
         }, self::loadItems((int)$r['id']));
@@ -1170,14 +1258,17 @@ final class DocumentRoutes
             $lineNet = round((float)$it['quantity'] * (float)$it['unit_price_net'], 2);
             $rate = (float)$it['tax_rate'];
             $lineTax = round($lineNet * $rate / 100, 2);
+            $opt = !empty($it['optional']);
             $key = number_format($rate, 2, '.', '');
-            if (!isset($byRate[$key])) $byRate[$key] = ['rate' => $rate, 'net' => 0.0, 'tax' => 0.0];
-            $byRate[$key]['net'] += $lineNet;
-            $byRate[$key]['tax'] += $lineTax;
+            if (!$opt) {
+                if (!isset($byRate[$key])) $byRate[$key] = ['rate' => $rate, 'net' => 0.0, 'tax' => 0.0];
+                $byRate[$key]['net'] += $lineNet;
+                $byRate[$key]['tax'] += $lineTax;
+            }
             $note = trim((string)($it['note'] ?? ''));
-            $descHtml = nl2br(self::e($it['description']));
+            $descHtml = ($opt ? '<span class="c-opt">Optional</span> ' : '') . nl2br(self::e($it['description']));
             if ($note !== '') $descHtml .= '<div class="c-note">' . nl2br(self::e($note)) . '</div>';
-            $rowsHtml .= '<tr>'
+            $rowsHtml .= '<tr' . ($opt ? ' class="opt"' : '') . '>'
                 . '<td class="c-pos">' . (int)$it['position'] . '</td>'
                 . '<td class="c-desc">' . $descHtml . '</td>'
                 . '<td class="c-num">' . self::num($it['quantity']) . '</td>'
@@ -1270,8 +1361,18 @@ final class DocumentRoutes
         // Payment box (invoices only): everything needed for the transfer in
         // one light-grey block — amount, due date, bank data and the invoice
         // number as Verwendungszweck. Offers have nothing to pay yet; their
-        // bank data stays in the page footer.
+        // bank data stays in the page footer; they say how payment works once accepted.
         $payBox = '';
+        if ($isOffer) {
+            $pct = rtrim(rtrim(number_format((float)($d['deposit_pct'] ?? 50), 2, ',', ''), '0'), ',');
+            $terms = array_filter([
+                ['prepay' => 'Zahlung: Vorauszahlung des Gesamtbetrags nach Auftragserteilung.',
+                 'deposit' => 'Zahlung: ' . $pct . ' % Anzahlung nach Auftragserteilung, der Rest nach Fertigstellung.',
+                 'after' => 'Zahlung: nach Fertigstellung der Leistung.'][$d['pay_mode'] ?? ''] ?? '',
+                array_filter($items, static fn(array $it) => !empty($it['optional'])) ? 'Optionale Positionen sind nicht in der Summe enthalten.' : '',
+            ]);
+            if ($terms) $payBox = '<div class="payterms">' . implode('<br>', array_map([self::class, 'e'], $terms)) . '</div>';
+        }
         if (!$isOffer && $cv('iban') !== '' && $gross > 0) {
             $due = '';
             try {
@@ -1336,6 +1437,9 @@ final class DocumentRoutes
   table.items tbody td { padding: 6px 6px; border-bottom: 1px solid #eceaf5; vertical-align: top; }
   .c-pos { width: 8%; } .c-desc { width: 44%; } .c-unit { width: 10%; }
   .c-note { font-size: 10.5px; color: #6b6478; margin-top: 2px; }
+  tr.opt td { color: #8a8496; }
+  .c-opt { font-size: 7.5px; text-transform: uppercase; letter-spacing: .4px; color: {$accent}; border: 1px solid {$accent}; padding: 0 3px; }
+  .payterms { margin: 14px 0 4px; font-size: 10.5px; color: #4a4458; }
   .c-num { text-align: right; white-space: nowrap; }
   th.c-num { text-align: right; }
   .totals { width: 100%; margin-top: 12px; }
