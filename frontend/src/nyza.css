@@ -276,6 +276,8 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 .nyza-sidenav-sub:hover { background: var(--surface-hi); color: var(--fg); }
 .nyza-sidenav-sub.is-on { color: var(--fg); font-weight: 600; background: var(--surface-hi); }
 .nyza-sidenav-item:focus-visible, .nyza-sidenav-sub:focus-visible, .nyza-kpi:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nyza-pdf-card { transition: border-color .15s, transform .15s; }
+.nyza-pdf-card:hover { border-color: var(--border-hi) !important; transform: translateY(-2px); }
 .nyza-kpis { display: none; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
 .nyza-kpi {
   display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 14px 16px; font-family: inherit; color: var(--fg);
@@ -366,6 +368,19 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
      sticky save bars stick, which left them floating 120px up in the air. */
   .nyza-mobile-content [data-scroll]::after { content: ''; display: block; height: calc(120px + env(safe-area-inset-bottom)); }
   .nyza-savebar { bottom: calc(92px + env(safe-area-inset-bottom)) !important; }
+  /* Phone header rows: 1) back, path, actions  2) sort / select / view  3) search.
+     On sub-pages the logo gives way to the back button and the path. */
+  .nyza-topbar:has(.nyza-crumbs:not(.nyza-crumbs-single)) .nyza-brand-m,
+  .nyza-topbar:has(.nyza-crumbs:not(.nyza-crumbs-single)) .nyza-tb-spacer { display: none !important; }
+  .nyza-crumbs:not(.nyza-crumbs-single) { flex: 1 1 0; min-width: 110px !important; }
+  .nyza-topbar-right > * { order: 1; }
+  .nyza-sortctl, .nyza-selectbtn, .nyza-viewtoggle { order: 5; }
+  /* Top bar actions as round icon buttons on phones (the text stays for screen readers), so the
+     header keeps to one row instead of pushing "Neue Rechnung", "Hochladen" … into extra rows */
+  .nyza-topbar-right button:has(> svg) { font-size: 0 !important; gap: 0 !important; padding: 0 !important; width: 36px; height: 36px !important; flex-shrink: 0; }
+  .nyza-topbar-right button:has(> svg) > svg { width: 16px; height: 16px; }
+  /* Header without its own surface, so it doesn't look cut off next to Safari's side controls */
+  .nyza-topbar { background: transparent !important; border-bottom-color: transparent !important; backdrop-filter: none !important; }
   /* Modals: vh includes Safari's toolbars, so 92vh dialogs lost their footer
      (Speichern) under the browser bar on phones. dvh is the visible height. */
   .nyza-modal-backdrop { padding: 10px !important; }
@@ -395,12 +410,8 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   .nyza-brand-m { display: flex !important; }
   .nyza-crumbs-single { display: none !important; }
 
-  /* List rows (Geteilt / Upload-Links): wrap instead of scrolling sideways.
-     Hide the leading icon on mobile so the text gets a full line and the action
-     buttons wrap neatly underneath. */
+  /* List rows wrap instead of scrolling sideways. */
   .nyza-listrow { flex-wrap: wrap; gap: 10px !important; }
-  .nyza-listrow > div:first-child { display: none; }
-  .nyza-listrow > .nyza-listrow-main { flex-basis: 100%; min-width: 0; }
 
   /* Public gallery title smaller on phones */
   .nyza-gallery-title { font-size: 32px !important; letter-spacing: -1px !important; }
@@ -462,4 +473,33 @@ html {
 /* Respect "reduce motion" everywhere (dialogs, menus, cards) with one rule instead of per animation. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Short phone screens (e.g. iPhone Duo outer screen): flatter bottom bar, less padding */
+@media (max-width: 760px) and (max-height: 700px) {
+  .nyza-bottomnav { height: 54px !important; bottom: calc(8px + env(safe-area-inset-bottom)) !important; }
+  .nyza-bnav-label { font-size: 9px; }
+  .nyza-bnav-item svg { width: 18px; height: 18px; }
+  .nyza-bnav-fab { width: 44px !important; height: 44px !important; }
+  .nyza-mobile-content [data-scroll]::after { height: calc(80px + env(safe-area-inset-bottom)) !important; }
+  .nyza-savebar, .nyza-upload-widget { bottom: calc(70px + env(safe-area-inset-bottom)) !important; }
+  .nyza-selectionbar { bottom: calc(72px + env(safe-area-inset-bottom)) !important; }
+}
+/* Home-screen app on a short, wide screen (iPhone Duo outer screen, phones in landscape):
+   no Safari controls, so the nav becomes a slim pill on the right and the bottom stays free. */
+@media (display-mode: standalone) and (max-width: 760px) and (min-aspect-ratio: 3/5) {
+  /* Measured on the iPhone Duo outer screen (466×678 pt): Safari's back/bookmark/+ column is centred 48 pt
+     from the right edge, with a gap between bookmark (ends ~282 pt) and + (starts ~542 pt). The pill sits in
+     that gap on the same centre line, so it lines up with where those controls are in Safari. */
+  .nyza-bottomnav {
+    left: auto !important; right: 21px !important; bottom: auto !important;
+    top: 61% !important; transform: translateY(-50%); width: 54px; height: auto !important;
+    flex-direction: column; justify-content: center !important; gap: 4px; padding: 8px 0 !important; border-radius: 27px !important;
+  }
+  .nyza-bnav-item { flex: 0 0 auto !important; width: 46px; height: 46px; justify-content: center; }
+  .nyza-bnav-label { display: none; }
+  .nyza-bnav-fab { width: 42px !important; height: 42px !important; margin: 4px 0; }
+  .nyza-mobile-content { padding-right: 84px; } /* clears the pill and the clock that iOS shows in that column */
+  .nyza-mobile-content [data-scroll]::after { height: calc(24px + env(safe-area-inset-bottom)) !important; }
+  .nyza-savebar, .nyza-upload-widget, .nyza-selectionbar { bottom: calc(12px + env(safe-area-inset-bottom)) !important; right: 88px !important; }
 }

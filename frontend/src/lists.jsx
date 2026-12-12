@@ -3,7 +3,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { API } from './api.js';
-import { Ic, Glass, Btn, IconBtn } from './system.jsx';
+import { Ic, Glass, Btn, IconBtn, AppSideNav } from './system.jsx';
 import { toast } from './toast.jsx';
 import { confirmDialog } from './overlays.jsx';
 
@@ -91,7 +91,7 @@ function ListModal({ list, onSave, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{list?.id ? 'Liste bearbeiten' : 'Neue Liste'}</h2>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>

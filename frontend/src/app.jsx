@@ -7,7 +7,7 @@ import { ContentPlanApp } from './contentplan.jsx';
 import { ListsApp } from './lists.jsx';
 import {
   Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, FileIcon, PhotoPlaceholder,
-  Toggle, CircularProgress, humanSize, timeAgo, ACCENTS, applyAccent,
+  Toggle, CircularProgress, humanSize, timeAgo, ACCENTS, applyAccent, AppSideNav,
 } from './system.jsx';
 import { toast } from './toast.jsx';
 import { confirmDialog, openContextMenu } from './overlays.jsx';
@@ -56,6 +56,13 @@ function useIsMobile() {
     return () => window.removeEventListener('resize', fn);
   }, []);
   return m;
+}
+
+// True while the window is at least `px` wide (master–detail layouts switch on this).
+function useMinWidth(px) {
+  const [ok, setOk] = useState(() => typeof window !== 'undefined' && window.innerWidth >= px);
+  useEffect(() => { const fn = () => setOk(window.innerWidth >= px); window.addEventListener('resize', fn); return () => window.removeEventListener('resize', fn); }, [px]);
+  return ok;
 }
 
 // Authenticated media URL — <img>/<video>/<iframe> can't send an Authorization
@@ -476,7 +483,7 @@ function InfoPanel({ file, dims, metaFor, onClose }) {
       <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
         <span style={{ color: 'var(--accent)', fontWeight: 700, fontFamily: 'var(--font-display)' }}>i</span>
         <span style={{ flex: 1, fontWeight: 600, fontSize: 14, color: 'var(--fg)' }}>Informationen</span>
-        <IconBtn size={28} onClick={onClose}>{Ic.close(15)}</IconBtn>
+        <IconBtn size={28} title="Schließen" onClick={onClose}>{Ic.close(15)}</IconBtn>
       </div>
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 16px 16px' }}>
         {rows.map(Row)}
@@ -598,7 +605,7 @@ function CommentsPanel({ file, cfg, onClose }) {
       <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
         <span style={{ color: 'var(--accent)' }}>{Ic.comment(16)}</span>
         <span style={{ flex: 1, fontWeight: 600, fontSize: 14, color: 'var(--fg)' }}>Kommentare{items ? ' · ' + items.length : ''}</span>
-        <IconBtn size={28} onClick={onClose}>{Ic.close(15)}</IconBtn>
+        <IconBtn size={28} title="Schließen" onClick={onClose}>{Ic.close(15)}</IconBtn>
       </div>
       <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {items === null ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div>
@@ -1117,7 +1124,7 @@ export function ChangePasswordModal({ onClose }) {
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>Passwort ändern</h2>
             <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>Mindestens 10 Zeichen</div>
           </div>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <FieldInput label="Aktuelles Passwort" type="password" value={current} onChange={setCurrent}/>
@@ -1783,7 +1790,7 @@ function MobileNav({ active, onNavigate, onUpload, onMore }) {
     { id: '__more__', label: 'Mehr', icon: Ic.more },
   ];
   return (
-    <div style={{
+    <nav className="nyza-bottomnav" aria-label="Hauptnavigation" style={{
       position: 'fixed', left: 12, right: 12, bottom: 'calc(12px + env(safe-area-inset-bottom))', height: 64, zIndex: 80,
       borderRadius: 32, padding: '0 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-around',
       background: 'var(--surface)', border: '1px solid var(--border-hi)',
@@ -1791,22 +1798,22 @@ function MobileNav({ active, onNavigate, onUpload, onMore }) {
       boxShadow: '0 1px 0 var(--inner-hi) inset, 0 20px 40px -10px rgba(0,0,0,0.4)',
     }}>
       {items.map((it) => it.id === '__upload__' ? (
-        <button key="up" onClick={onUpload} style={{
+        <button key="up" onClick={onUpload} aria-label="Hinzufügen" className="nyza-bnav-fab" style={{
           width: 52, height: 52, borderRadius: 26, border: 'none', cursor: 'pointer',
           background: 'var(--accent-grad)', color: '#fff',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           boxShadow: '0 1px 0 rgba(255,255,255,0.3) inset, 0 8px 24px -4px var(--accent-glow)',
         }}>{Ic.plus(24)}</button>
       ) : (
-        <button key={it.id} onClick={() => it.id === '__more__' ? onMore() : onNavigate({ name: it.id })} style={{
+        <button key={it.id} onClick={() => it.id === '__more__' ? onMore() : onNavigate({ name: it.id })} aria-label={it.label} aria-current={active === it.id ? 'page' : undefined} className="nyza-bnav-item" style={{
           background: 'none', border: 'none', cursor: 'pointer', flex: 1,
           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3,
           color: active === it.id ? 'var(--accent)' : 'var(--fg-3)', fontSize: 9.5, fontWeight: 540,
         }}>
-          {it.icon(20)}{it.label}
+          {it.icon(20)}<span className="nyza-bnav-label">{it.label}</span>
         </button>
       ))}
-    </div>
+    </nav>
   );
 }
 
@@ -1926,7 +1933,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
           );
         })}
       </div>
-      <div style={{ flex: 1 }}/>
+      <div className="nyza-tb-spacer" style={{ flex: 1 }}/>
       {onSearch && (
         <div className="nyza-search" style={{
           display: 'flex', alignItems: 'center', gap: 10, height: 38, padding: '0 14px',
@@ -1941,7 +1948,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
       )}
       {sort && <SortControl sort={sort} onSort={onSort}/>}
       {onSelectMode && (
-        <IconBtn active={!!selectMode} onClick={() => onSelectMode(!selectMode)} size={38}
+        <IconBtn className="nyza-selectbtn" active={!!selectMode} onClick={() => onSelectMode(!selectMode)} size={38}
           title={selectMode ? 'Auswahl beenden' : 'Auswählen'}
           style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.checkSquare(16)}</IconBtn>
       )}
@@ -1951,7 +1958,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
           <IconBtn active={view === 'list'} onClick={() => onView('list')} size={32} title="Liste" aria-pressed={view === 'list'} style={{ borderRadius: 999 }}>{Ic.list(15)}</IconBtn>
         </div>
       )}
-      {right}
+      {right && <div className="nyza-topbar-right" style={{ display: 'contents' }}>{right}</div>}
     </div>
   );
 }
@@ -1971,7 +1978,7 @@ function SortControl({ sort, onSort }) {
   ];
   const cur = opts.find((o) => o.id === sort.by) || opts[0];
   return (
-    <div ref={ref} style={{ position: 'relative' }}>
+    <div className="nyza-sortctl" ref={ref} style={{ position: 'relative' }}>
       <button onClick={() => setOpen((o) => !o)} title="Sortieren" style={{
         height: 38, padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 7,
         borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)',
@@ -2097,7 +2104,7 @@ function TagPickerModal({ title = 'Tags', tags, selectedIds, onToggle, onCreate,
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{title}</h2>
           {onDelete && (tags || []).length > 0 && <button onClick={() => setManage((m) => !m)} style={{ fontSize: 12, color: manage ? 'var(--accent)' : 'var(--fg-3)', background: 'none', border: 'none', cursor: 'pointer' }}>{manage ? 'Fertig' : 'Verwalten'}</button>}
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 18, maxHeight: 180, overflowY: 'auto' }}>
           {(tags || []).length === 0 && <div style={{ fontSize: 13, color: 'var(--fg-3)' }}>Noch keine Tags — leg unten einen an.</div>}
@@ -3126,7 +3133,7 @@ function InternalShareModal({ folder, file, onClose }) {
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Intern teilen</h2>
             <div style={{ fontSize: 12, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{folder?.name || file?.name}</div>
           </div>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -3168,7 +3175,7 @@ function SharedWithMeView({ onOpenFolder, onOpenFile }) {
           : (
             <>
               {folders.length > 0 && <><SectionHeader title="Ordner" count={folders.length}/>
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 820, marginBottom: 28 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, marginBottom: 28 }}>
                   {folders.map((f) => (
                     <div key={'f' + f.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => onOpenFolder(f)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                       <span style={{ color: 'var(--accent)' }}>{Ic.folder(18)}</span>
@@ -3178,7 +3185,7 @@ function SharedWithMeView({ onOpenFolder, onOpenFile }) {
                   ))}
                 </div></>}
               {files.length > 0 && <><SectionHeader title="Dateien" count={files.length}/>
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 820 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
                   {files.map((f) => (
                     <div key={'x' + f.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => onOpenFile(f, files)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                       <FileIcon kind={(f.mime_type || '').startsWith('image/') ? 'image' : (f.mime_type || '').startsWith('video/') ? 'video' : (f.mime_type === 'application/pdf') ? 'pdf' : 'doc'} size={16}/>
@@ -3318,7 +3325,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
               <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>{(folder?.name || file?.name) + ' teilen'}</h2>
               <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>{folder ? `${folder.item_count || 0} Dateien · ${humanSize(folder.total_size || 0)}` : humanSize(file?.size)}</div>
             </div>
-            <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+            <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
           </div>
           {created ? (
             <div style={{ paddingBottom: 24 }}>
@@ -3596,7 +3603,7 @@ export function RenameFolderModal({ folder, onClose, onSaved }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
           <div style={{ width: 40, height: 40, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 16px var(--accent-glow)' }}>{Ic.folder(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>Ordner bearbeiten</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()}
@@ -3646,7 +3653,7 @@ export function RenameFileModal({ file, onClose, onSaved }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
           <div style={{ width: 40, height: 40, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 16px var(--accent-glow)' }}><FileIcon kind={file.kind || 'doc'} size={18} tint={file.hue}/></div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>Datei umbenennen</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <input ref={inputRef} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()}
           style={{ width: '100%', height: 42, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)' }}/>
@@ -3682,7 +3689,7 @@ function FolderLockModal({ folder, mode, onClose, onDone }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.lock(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{remove ? 'Sperre entfernen' : 'Ordner sperren'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginBottom: 14 }}>{remove ? 'Aktuelles Passwort eingeben, um die Sperre zu entfernen.' : `„${folder.name}" verlangt künftig dieses Passwort, bevor der Inhalt sichtbar wird.`}</div>
         <form onSubmit={(e) => { e.preventDefault(); submit(); }} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -3726,7 +3733,7 @@ export function MoveModal({ title = 'Verschieben nach', allFolders, excludeId, a
         <div style={{ padding: '18px 20px 12px', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.folder(16)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{title}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '0 20px 10px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', height: 38, borderRadius: 'var(--r-sm)', border: '1px solid var(--border)', background: 'var(--surface-hi)', color: 'var(--fg-3)' }}>
@@ -3906,7 +3913,7 @@ function VersionHistoryModal({ file, onClose, onChanged }) {
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Versionsverlauf</h2>
             <div style={{ fontSize: 12, color: 'var(--fg-3)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.name}</div>
           </div>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ overflowY: 'auto', padding: 10 }}>
           {list === null ? (
@@ -4758,7 +4765,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       )}
 
       {isMobile && (
-        <MobileNav active={activeNav} onNavigate={(n) => { setNav(n); setSearch(''); }}
+        <MobileNav active={['favorites', 'shared-with-me', 'activity', 'trash', 'app-settings', 'settings'].includes(nav.name) ? '__more__' : activeNav} onNavigate={(n) => { setNav(n); setSearch(''); }}
           onUpload={() => setShowFab(true)} onMore={() => setShowMore(true)}/>
       )}
       {showMore && (
@@ -5561,6 +5568,8 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
   const del = async (id) => { if (!await confirmDialog({ title: 'Share-Link löschen?', message: 'Der Link wird sofort ungültig — niemand kann ihn mehr öffnen.', confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteShare(id); toast('Gelöscht', 'success'); load(); afterChange && afterChange(); } catch (e) { toast(e.message, 'error'); } };
   const copy = (token) => { navigator.clipboard?.writeText(location.origin + (basePath || '') + '/s/' + token); toast('Link kopiert', 'success'); };
   const edit = (s) => setEditTarget(s.folder_id ? { folder: { id: s.folder_id, name: s.folder_name || 'Ordner', kind: s.gallery ? 'gallery' : 'normal' } } : { file: { id: s.file_id, name: s.file_name || 'Datei' } });
+  const isMobile = useIsMobile(); // phones: one compact line per link, the rest in a "…" menu
+  const openLink = (token) => window.open((basePath || '') + '/s/' + token, '_blank', 'noopener');
 
   const body = (
       <>
@@ -5573,28 +5582,35 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
             {shares.map((s) => (
               <div key={s.id} style={{ borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', overflow: 'hidden' }}>
-              <div className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px', flexWrap: 'wrap' }}>
-                <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'color-mix(in oklab, var(--accent) 16%, transparent)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{s.folder_id ? Ic.folder(18) : Ic.fileGen(18)}</div>
-                <div className="nyza-listrow-main" style={{ flex: '1 1 220px', minWidth: 0 }}>
+              <div className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 14, padding: isMobile ? '10px 8px 10px 12px' : '14px 16px', flexWrap: isMobile ? 'nowrap' : 'wrap' }}>
+                <div style={{ width: isMobile ? 32 : 38, height: isMobile ? 32 : 38, borderRadius: 'var(--r-sm)', background: 'color-mix(in oklab, var(--accent) 16%, transparent)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{s.folder_id ? Ic.folder(18) : Ic.fileGen(18)}</div>
+                <div className="nyza-listrow-main" style={{ flex: isMobile ? 1 : '1 1 220px', minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 540, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {s.folder_name || s.file_name || (s.folder_id ? 'Ordner' : 'Datei')}
                   </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span>{s.folder_id ? 'Ordner' : 'Datei'}</span>
-                    {!!s.gallery && <span>· {Ic.fileImg(10)} Galerie</span>}
-                    <span>· {s.view_count || 0} Aufrufe</span>
-                    {s.password_hash && <span>· {Ic.lock(10)} Passwort</span>}
-                    {!s.allow_download && <span>· kein Download</span>}
-                    {s.expires_at && <span>· läuft ab {new Date(s.expires_at).toLocaleDateString('de-DE')}</span>}
-                    <span>· erstellt {timeAgo(s.created_at)}</span>
+                  <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {[s.folder_id ? (s.gallery ? 'Galerie' : 'Ordner') : 'Datei', (s.view_count || 0) + ' Aufrufe', s.password_hash && 'Passwort', !s.allow_download && 'kein Download',
+                      s.expires_at && 'läuft ab ' + new Date(s.expires_at).toLocaleDateString('de-DE'), 'erstellt ' + timeAgo(s.created_at)].filter(Boolean).join(' · ')}
                   </div>
                 </div>
+                {isMobile ? (<>
+                  <IconBtn size={36} title="Link kopieren" onClick={() => copy(s.token)}>{Ic.copy(16)}</IconBtn>
+                  <IconBtn size={36} title={'Mehr zu ' + (s.folder_name || s.file_name || 'Link')} onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                    ...(Number(s.selection) ? [{ label: 'Auswahlen' + (Number(s.selection_count) ? ' (' + s.selection_count + ')' : ''), icon: Ic.heart(15), onClick: () => { setPicksId(picksId === s.id ? null : s.id); setHistId(null); } }] : []),
+                    { label: 'Verlauf', icon: Ic.clock(15), onClick: () => { toggleHist(s.id); setPicksId(null); } },
+                    { label: 'Bearbeiten', icon: Ic.cog(15), onClick: () => edit(s) },
+                    { label: 'Öffnen', icon: Ic.eye(15), onClick: () => openLink(s.token) },
+                    { separator: true },
+                    { label: 'Löschen', icon: Ic.trash(15), danger: true, onClick: () => del(s.id) },
+                  ]); }}>{Ic.more(17)}</IconBtn>
+                </>) : (<>
                 {!!Number(s.selection) && <Btn variant={picksId === s.id ? 'primary' : 'glass'} size="sm" icon={Ic.heart(13)} onClick={() => { setPicksId(picksId === s.id ? null : s.id); setHistId(null); }}>Auswahlen{Number(s.selection_count) ? ' (' + s.selection_count + ')' : ''}</Btn>}
                 <Btn variant="glass" size="sm" icon={Ic.clock(13)} onClick={() => { toggleHist(s.id); setPicksId(null); }}>Verlauf</Btn>
                 <Btn variant="glass" size="sm" icon={Ic.cog(13)} onClick={() => edit(s)}>Bearbeiten</Btn>
                 <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => copy(s.token)}>Kopieren</Btn>
-                <a href={(basePath || '') + '/s/' + s.token} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}><Btn variant="glass" size="sm" icon={Ic.eye(13)}>Öffnen</Btn></a>
+                <Btn variant="glass" size="sm" icon={Ic.eye(13)} onClick={() => openLink(s.token)}>Öffnen</Btn>
                 <IconBtn size={32} title="Löschen" onClick={() => del(s.id)}>{Ic.trash(14)}</IconBtn>
+                </>)}
               </div>
               {picksId === s.id && <SharePicksPanel shareId={s.id} onChange={load}/>}
               {histId === s.id && (
@@ -5641,6 +5657,8 @@ function LinksView({ refreshTick, basePath, onCreate, afterChange, embedded }) {
 
   const del = async (id) => { if (!await confirmDialog({ title: 'Upload-Link löschen?', message: 'Externe können über diesen Link dann keine Dateien mehr hochladen.', confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteUploadLink(id); toast('Gelöscht', 'success'); load(); afterChange && afterChange(); } catch (e) { toast(e.message, 'error'); } };
   const copy = (token) => { navigator.clipboard?.writeText(location.origin + (basePath || '') + '/u/' + token); toast('Link kopiert', 'success'); };
+  const isMobile = useIsMobile();
+  const openLink = (token) => window.open((basePath || '') + '/u/' + token, '_blank', 'noopener');
 
   const body = (
       <>
@@ -5653,21 +5671,27 @@ function LinksView({ refreshTick, basePath, onCreate, afterChange, embedded }) {
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10 }}>
             {links.map((l) => (
-              <div key={l.id} className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
-                <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 4px 12px -4px var(--accent-glow)' }}>{Ic.inbox(18)}</div>
+              <div key={l.id} className="nyza-listrow" style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 10 : 14, padding: isMobile ? '10px 8px 10px 12px' : '14px 16px', flexWrap: 'nowrap', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
+                <div style={{ width: isMobile ? 32 : 38, height: isMobile ? 32 : 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, boxShadow: '0 4px 12px -4px var(--accent-glow)' }}>{Ic.inbox(18)}</div>
                 <div className="nyza-listrow-main" style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 540, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.title}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    <span>→ {l.folder_name || 'Ordner'}</span>
-                    <span>· {l.upload_count || 0}{l.max_files ? '/' + l.max_files : ''} Uploads</span>
-                    {l.has_password && <span>· {Ic.lock(10)} Passwort</span>}
-                    {l.max_file_size && <span>· max {humanSize(l.max_file_size)}</span>}
-                    {l.expires_at && <span>· läuft ab {new Date(l.expires_at).toLocaleDateString('de-DE')}</span>}
+                  <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {['→ ' + (l.folder_name || 'Ordner'), (l.upload_count || 0) + (l.max_files ? '/' + l.max_files : '') + ' Uploads', l.has_password && 'Passwort',
+                      l.max_file_size && 'max ' + humanSize(l.max_file_size), l.expires_at && 'läuft ab ' + new Date(l.expires_at).toLocaleDateString('de-DE')].filter(Boolean).join(' · ')}
                   </div>
                 </div>
+                {isMobile ? (<>
+                  <IconBtn size={36} title="Link kopieren" onClick={() => copy(l.token)}>{Ic.copy(16)}</IconBtn>
+                  <IconBtn size={36} title={'Mehr zu ' + l.title} onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                    { label: 'Öffnen', icon: Ic.eye(15), onClick: () => openLink(l.token) },
+                    { separator: true },
+                    { label: 'Löschen', icon: Ic.trash(15), danger: true, onClick: () => del(l.id) },
+                  ]); }}>{Ic.more(17)}</IconBtn>
+                </>) : (<>
                 <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => copy(l.token)}>Kopieren</Btn>
-                <a href={(basePath || '') + '/u/' + l.token} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}><Btn variant="glass" size="sm" icon={Ic.eye(13)}>Öffnen</Btn></a>
+                <Btn variant="glass" size="sm" icon={Ic.eye(13)} onClick={() => openLink(l.token)}>Öffnen</Btn>
                 <IconBtn size={32} title="Löschen" onClick={() => del(l.id)}>{Ic.trash(14)}</IconBtn>
+                </>)}
               </div>
             ))}
           </div>
@@ -6187,42 +6211,50 @@ function PdfOrganizeTool() {
 }
 
 function PdfApp({ onBack }) {
-  const [tool, setTool] = useState(null);
+  // Wide screens: tools on the left, the open tool on the right (first tool open right away).
+  // Narrow screens: the card grid, then the tool, back via the breadcrumb.
+  const [tool, setTool] = useState(() => (window.innerWidth >= 1000 ? PDF_TOOLS[0].id : null));
   const def = PDF_TOOLS.find((t) => t.id === tool);
   const crumbs = def
     ? [{ label: 'Apps', onClick: onBack }, { label: 'PDF', onClick: () => setTool(null) }, def.label]
     : [{ label: 'Apps', onClick: onBack }, 'PDF'];
   return (
-    <>
-      <TopBar crumbs={crumbs}/>
-      <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '28px 32px 80px', maxWidth: 760, margin: '0 auto', width: '100%' }}>
-        {!def ? (
-          <>
-            <SectionHeader title="PDF-Werkzeuge"/>
-            <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: -6, marginBottom: 22 }}>Alles läuft direkt auf dem Server – kein Installieren nötig.</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 14 }}>
-              {PDF_TOOLS.map((t) => (
-                <button key={t.id} onClick={() => setTool(t.id)}
-                  style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: 16, border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}
-                  onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--border-hi)'; e.currentTarget.style.transform = 'translateY(-2px)'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.transform = 'translateY(0)'; }}>
-                  <div style={{ width: 46, height: 46, borderRadius: 13, background: t.grad, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 0 rgba(255,255,255,0.3) inset, 0 8px 18px -8px rgba(0,0,0,0.4)' }}>{t.icon(22)}</div>
-                  <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--fg)' }}>{t.label}</div>
-                    <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 2 }}>{t.desc}</div>
-                  </div>
-                </button>
-              ))}
+    <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
+      <AppSideNav title="PDF-Werkzeuge" icon={Ic.filePdf(16)} active={tool} onSelect={setTool}
+        items={PDF_TOOLS.map((t) => ({ id: t.id, label: t.label, icon: t.icon(16) }))}>
+        <div style={{ fontSize: 11.5, color: 'var(--fg-4)', lineHeight: 1.5, padding: '0 10px' }}>Alles läuft direkt auf dem Server, nichts zu installieren.</div>
+      </AppSideNav>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <TopBar crumbs={crumbs}/>
+        <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '28px 32px 80px' }}>
+          {!def ? (
+            <>
+              <SectionHeader title="PDF-Werkzeuge"/>
+              <div style={{ fontSize: 12.5, color: 'var(--fg-3)', marginTop: -6, marginBottom: 22 }}>Alles läuft direkt auf dem Server, nichts zu installieren.</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 14 }}>
+                {PDF_TOOLS.map((t) => (
+                  <button key={t.id} onClick={() => setTool(t.id)} className="nyza-pdf-card"
+                    style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 16, borderRadius: 16, border: '1px solid var(--border)', background: 'var(--surface)', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' }}>
+                    <div style={{ width: 46, height: 46, borderRadius: 13, background: t.grad, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 1px 0 rgba(255,255,255,0.3) inset, 0 8px 18px -8px rgba(0,0,0,0.5)' }}>{t.icon(22)}</div>
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--fg)' }}>{t.label}</div>
+                      <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 2 }}>{t.desc}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div style={{ maxWidth: 820 }}>
+              {/* key: switching tools must start fresh (files, field values) */}
+              {def.kind === 'resize' ? <PdfResizeTool key={def.id}/>
+                : def.kind === 'organize' ? <PdfOrganizeTool key={def.id}/>
+                : <PdfGenericTool key={def.id} def={def}/>}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--fg-4)', marginTop: 24, lineHeight: 1.6 }}>
-              Bald: Passwortschutz &amp; Komprimieren (benötigt zusätzliches Server-Tool).
-            </div>
-          </>
-        ) : def.kind === 'resize' ? <PdfResizeTool/>
-          : def.kind === 'organize' ? <PdfOrganizeTool/>
-          : <PdfGenericTool def={def}/>}
+          )}
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -6234,45 +6266,45 @@ function SnippetsApp({ onBack }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('');
   const [editing, setEditing] = useState(null);
-  const load = useCallback(() => {
-    const params = {}; if (q.trim()) params.q = q.trim(); if (cat) params.category = cat;
-    API.snippets(params).then((d) => setItems(d.snippets || [])).catch(loadFail(setItems));
-  }, [q, cat]);
-  useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
-
+  // shortcut: all snippets load at once and filter in the browser (counts stay right while searching); fine for a few hundred.
+  const load = useCallback(() => { API.snippets({}).then((d) => setItems(d.snippets || [])).catch(loadFail(setItems)); }, []);
+  useEffect(() => { load(); }, [load]);
   const categories = useMemo(() => {
-    const s = new Set((items || []).map((i) => i.category).filter(Boolean));
-    return Array.from(s).sort((a, b) => a.localeCompare(b, 'de'));
+    const m = {};
+    (items || []).forEach((i) => { if (i.category) m[i.category] = (m[i.category] || 0) + 1; });
+    return Object.keys(m).sort((a, b) => a.localeCompare(b, 'de')).map((c) => ({ name: c, count: m[c] }));
   }, [items]);
+  const needle = q.trim().toLowerCase();
+  const shown = (items || []).filter((i) => (!cat || i.category === cat) && (!needle || [i.title, i.body, i.category].some((v) => v && String(v).toLowerCase().includes(needle))));
 
   const del = async (s) => {
     if (!await confirmDialog({ title: 'Textbaustein löschen?', message: `„${s.title}" wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return;
     try { await API.deleteSnippet(s.id); load(); } catch (e) { toast(e.message, 'error'); }
   };
 
+  const catItems = [{ id: '', label: 'Alle', icon: Ic.fileGen(16), count: (items || []).length }, ...categories.map((c) => ({ id: c.name, label: c.name, icon: Ic.bolt(16), count: c.count }))];
   return (
-    <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Textbausteine']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Baustein</Btn>}/>
+    <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
+      <AppSideNav title="Textbausteine" icon={Ic.fileGen(16)} items={catItems} active={cat} onSelect={setCat}/>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Textbausteine']} search={q} onSearch={setQ} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Baustein</Btn>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 38, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', minWidth: 220 }}>
-            <span style={{ color: 'var(--fg-3)' }}>{Ic.search(14)}</span>
-            <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Suchen" placeholder="Suchen…" style={{ flex: 1, border: 0, outline: 0, background: 'transparent', color: 'var(--fg)', fontSize: 13.5, fontFamily: 'inherit' }}/>
-          </div>
+        <div className="nyza-app-tabs" style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
           {categories.length > 0 && (
-            <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ height: 38, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg)', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer' }}>
+            <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Kategorie" style={{ height: 38, padding: '0 12px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', color: 'var(--fg)', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer' }}>
               <option value="">Alle Kategorien</option>
-              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+              {categories.map((c) => <option key={c.name} value={c.name}>{c.name} ({c.count})</option>)}
             </select>
           )}
         </div>
 
         {items === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
+          : items.length > 0 && shown.length === 0 ? <EmptyHint icon={Ic.search(40)} title="Keine Treffer" desc="Kein Textbaustein passt zu dieser Suche oder Kategorie."/>
           : items.length === 0 ? <EmptyHint icon={Ic.fileGen(40)} title="Keine Textbausteine" desc="Lege wiederkehrende Formulierungen an — Begrüßung, Zahlungsbedingungen, Verabschiedung — und füge sie beim Mail-Schreiben mit einem Klick ein."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Baustein</Btn>}/>
           : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 760 }}>
-              {items.map((s) => (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 440px), 1fr))', gap: 8 }}>
+              {shown.map((s) => (
                 <div key={s.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setEditing(s)} style={{ display: 'flex', alignItems: 'flex-start', gap: 14, padding: '13px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{Ic.fileGen(15)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
@@ -6289,8 +6321,9 @@ function SnippetsApp({ onBack }) {
             </div>
           )}
       </div>
+      </div>
       {editing && <SnippetEditModal snippet={editing} onSaved={() => { setEditing(null); load(); }} onClose={() => setEditing(null)}/>}
-    </>
+    </div>
   );
 }
 
@@ -6313,7 +6346,7 @@ function SnippetEditModal({ snippet, onSaved, onClose }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.fileGen(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{snippet.id ? 'Baustein bearbeiten' : 'Neuer Baustein'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -6550,7 +6583,7 @@ function TasksApp({ onBack }) {
             <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 16, marginTop: -8 }}>Erledigte Aufgaben werden nach 7 Tagen automatisch gelöscht.</div>
             {archived === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
               : archived.length === 0 ? <EmptyHint icon={Ic.archive(40)} title="Archiv ist leer" desc="Abgehakte Aufgaben landen hier."/>
-              : <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 820 }}>{archived.map((t) => <Row key={t.id} t={t} archivedRow/>)}</div>}
+              : <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>{archived.map((t) => <Row key={t.id} t={t} archivedRow/>)}</div>}
           </>
         ) : tasks === null ? (
           <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
@@ -6558,7 +6591,7 @@ function TasksApp({ onBack }) {
           <EmptyHint icon={Ic.checkSquare(40)} title="Keine Aufgaben" desc="Lege deine erste Aufgabe an und behalte den Überblick."
             actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({ priority: 1 })}>Neue Aufgabe</Btn>}/>
         ) : (
-          <div style={{ maxWidth: 820 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 380px), 1fr))', columnGap: 28, alignItems: 'start' }}>
             {sections.map((s) => (
               <div key={s.id} style={{ marginBottom: 28 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
@@ -6600,7 +6633,7 @@ function TaskEditModal({ task, users = [], onSave, onClose }) {
         <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.checkSquare(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{task.id ? 'Aufgabe bearbeiten' : 'Neue Aufgabe'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -6663,10 +6696,13 @@ function ContactsApp({ onBack }) {
   const [editing, setEditing] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
 
+  // All contacts load at once; "Kunden" filters in the browser so both counts stay visible.
+  const [all, setAll] = useState(null);
   const load = useCallback(() => {
-    API.contacts({ customers: filter === 'customers', q: search.trim() || undefined })
-      .then((d) => setContacts(d.contacts || [])).catch(loadFail(setContacts));
-  }, [filter, search]);
+    API.contacts({ q: search.trim() || undefined })
+      .then((d) => setAll(d.contacts || [])).catch(loadFail(setAll));
+  }, [search]);
+  useEffect(() => { setContacts(all === null ? null : filter === 'customers' ? all.filter((c) => c.is_customer) : all); }, [all, filter]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
 
   const save = async (data) => {
@@ -6688,16 +6724,23 @@ function ContactsApp({ onBack }) {
   const initials = (n) => (n || '?').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   const sub = (c) => [c.contact_person, c.email, c.phone].filter(Boolean)[0] || (c.city ? c.city : '');
 
+  const customers = (all || []).filter((c) => c.is_customer).length;
   return (
     <>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
+      <AppSideNav title="Kontakte" icon={Ic.users(16)} active={filter} onSelect={setFilter}
+        items={[{ id: 'all', label: 'Alle', icon: Ic.users(16), count: all ? all.length : undefined }, { id: 'customers', label: 'Kunden', icon: Ic.star(16), count: all ? customers : undefined }]}>
+        <button type="button" className="nyza-sidenav-item" onClick={() => setImportOpen(true)}><span className="nyza-sidenav-ic">{Ic.archive(16)}</span><span style={{ flex: 1 }}>Altdaten-Import</span></button>
+      </AppSideNav>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kontakte']}
         search={search} onSearch={setSearch}
         right={<div style={{ display: 'flex', gap: 8 }}>
-          <Btn variant="glass" size="sm" icon={Ic.archive(14)} onClick={() => setImportOpen(true)}>Altdaten-Import</Btn>
+          <Btn variant="glass" size="sm" icon={Ic.archive(14)} className="nyza-app-tabs" aria-label="Altdaten-Import" title="Altdaten-Import" onClick={() => setImportOpen(true)}><span className="nyza-tb-label">Altdaten-Import</span></Btn>
           <Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ kind: 'person' })}>Neuer Kontakt</Btn>
         </div>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
-        <div style={{ display: 'inline-flex', gap: 4, padding: 4, marginBottom: 22, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+        <div className="nyza-app-tabs" style={{ display: 'inline-flex', gap: 4, padding: 4, marginBottom: 22, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
           {[{ id: 'all', label: 'Alle' }, { id: 'customers', label: 'Kunden' }].map((t) => {
             const on = filter === t.id;
             return (
@@ -6717,7 +6760,7 @@ function ContactsApp({ onBack }) {
             desc={search ? 'Keine Kontakte zu deiner Suche.' : 'Lege Kontakte an und markiere sie bei Bedarf als Kunde.'}
             actions={!search && <Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({ kind: 'person' })}>Neuer Kontakt</Btn>}/>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 860 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 420px), 1fr))', gap: 8 }}>
             {contacts.map((c) => (
               <div key={c.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => setEditing(c)}
                 style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
@@ -6731,7 +6774,7 @@ function ContactsApp({ onBack }) {
                   </div>
                   {sub(c) && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub(c)}</div>}
                 </div>
-                <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Mehr" className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label={'Mehr zu ' + c.name} className="task-kebab" title="Mehr" onClick={(e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
                   { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: () => setEditing(c) },
                   { label: c.is_customer ? 'Kundenstatus entfernen' : 'Als Kunde markieren', icon: Ic.star(15), onClick: () => toggleCustomer(c) },
                   { separator: true },
@@ -6742,6 +6785,8 @@ function ContactsApp({ onBack }) {
             ))}
           </div>
         )}
+      </div>
+      </div>
       </div>
       {editing && <ContactEditModal contact={editing} onSave={save} onClose={() => setEditing(null)}/>}
       {importOpen && <ContactImportModal onClose={() => setImportOpen(false)} onDone={load}/>}
@@ -6802,7 +6847,7 @@ function ContactImportModal({ onClose, onDone }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.archive(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Altdaten-Import · Kontakte</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
 
         <div style={{ padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
@@ -6884,7 +6929,7 @@ function ContactEditModal({ contact, onSave, onClose }) {
         <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.users(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{contact.id ? 'Kontakt bearbeiten' : 'Neuer Kontakt'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -7224,7 +7269,7 @@ function ContentAccountModal({ onCreate, onClose }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.camera(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>Neuer Content-Account</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} aria-label="z. B. Arcade Room" placeholder="z. B. Arcade Room" onKeyDown={(e) => e.key === 'Enter' && submit()}
           style={{ height: 44, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit', width: '100%', boxSizing: 'border-box', marginBottom: 12 }}/>
@@ -7258,7 +7303,7 @@ function ContentCategoriesModal({ accountId, categories, onClose, onChanged }) {
       <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Kategorien</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '16px 24px', display: 'flex', gap: 8 }}>
           <input value={name} onChange={(e) => setName(e.target.value)} aria-label="Neue Kategorie" placeholder="Neue Kategorie" onKeyDown={(e) => e.key === 'Enter' && add()}
@@ -7292,7 +7337,7 @@ function ContentHashtagsModal({ accountId, hashtags, onClose, onChanged }) {
       <Glass style={{ width: '100%', maxWidth: 460, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Hashtag-Bibliothek</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '16px 24px', display: 'flex', gap: 8 }}>
           <input value={tag} onChange={(e) => setTag(e.target.value)} aria-label="z. B. arcaderoom" placeholder="z. B. arcaderoom" onKeyDown={(e) => e.key === 'Enter' && add()}
@@ -7333,7 +7378,7 @@ function ContentMembersModal({ accountId, accountName, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 460, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>„{accountName}" teilen</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '16px 24px 8px' }}>
           <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 10 }}>Andere Nyza-Cloud-Nutzer per E-Mail einladen — sie sehen dann diesen Account mit allen Ideen, Kategorien und Dateien.</div>
@@ -7431,7 +7476,7 @@ function ContentIdeaModal({ idea, accountId, categories, hashtags, onClose, onCh
             style={{ flex: 1, height: 38, padding: '0 4px', border: 'none', outline: 'none', background: 'none', fontSize: 18, fontWeight: 600, fontFamily: 'var(--font-display)', color: 'var(--fg)' }}/>
           {full?.id && <IconBtn size={32} title="Duplizieren" onClick={() => { onDuplicate(full); onClose(); }}>{Ic.copy(15)}</IconBtn>}
           {full?.id && <IconBtn size={32} title="Löschen" onClick={() => { onDelete(full); onClose(); }}>{Ic.trash(15)}</IconBtn>}
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
 
         <div style={{ padding: '18px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -7833,7 +7878,7 @@ function ZeitenApp({ onBack }) {
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
         {readOnly && <div style={{ maxWidth: 860, marginBottom: 14, padding: '10px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', fontSize: 13, color: 'var(--fg-2)' }}>Ansicht der Zeiten von <strong>{(users.find((u) => String(u.id) === viewUser) || {}).name || 'Mitglied'}</strong> — nur lesen.</div>}
         {/* Live tracker */}
-        {!readOnly && <Glass style={{ borderRadius: 'var(--r-lg)', padding: 18, marginBottom: 8, maxWidth: 860 }}>
+        {!readOnly && <Glass style={{ borderRadius: 'var(--r-lg)', padding: 18, marginBottom: 8 }}>
           {running ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               <div style={{ fontFamily: 'var(--font-display)', fontSize: 34, fontWeight: 600, letterSpacing: -1, fontVariantNumeric: 'tabular-nums', color: 'var(--accent)', minWidth: 150 }}>{fmtClock(liveElapsed)}</div>
@@ -7857,10 +7902,10 @@ function ZeitenApp({ onBack }) {
             </div>
           )}
         </Glass>}
-        <div style={{ fontSize: 12, color: 'var(--fg-3)', margin: '0 0 14px', maxWidth: 860 }}>{readOnly ? 'Heute' : 'Heute erfasst'}: <strong style={{ color: 'var(--fg-2)' }}>{fmtDur(todayTotal)}</strong></div>
+        <div style={{ fontSize: 12, color: 'var(--fg-3)', margin: '0 0 14px' }}>{readOnly ? 'Heute' : 'Heute erfasst'}: <strong style={{ color: 'var(--fg-2)' }}>{fmtDur(todayTotal)}</strong></div>
 
         {/* Week switcher */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, maxWidth: 860, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <IconBtn size={34} title="Vorige Woche" onClick={() => setWeekStart((w) => addDays(w, -7))} style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.chevronL(16)}</IconBtn>
             <IconBtn size={34} title="Nächste Woche" onClick={() => setWeekStart((w) => addDays(w, 7))} style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.chevronR(16)}</IconBtn>
@@ -7878,7 +7923,7 @@ function ZeitenApp({ onBack }) {
         ) : done.length === 0 ? (
           <EmptyHint icon={Ic.clock(40)} title="Keine Zeiten in dieser Woche" desc="Starte den Timer, wechsle die Woche oder trage eine Zeit manuell ein."/>
         ) : (
-          <div style={{ maxWidth: 860 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 380px), 1fr))', columnGap: 28, alignItems: 'start' }}>
             {groups.map((g) => (
               <div key={g.key} style={{ marginBottom: 26 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
@@ -7956,7 +8001,7 @@ function TimeInvoiceModal({ contacts, onClose, onDone }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.fileGen(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>Rechnung aus Zeiten</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -8045,7 +8090,7 @@ function TimeEntryModal({ entry, contacts, onSave, onClose }) {
         <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.clock(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{entry.id ? 'Zeit bearbeiten' : 'Zeit eintragen'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -8233,7 +8278,7 @@ function RoadmapStepModal({ step, onSave, onClose }) {
         <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.bolt(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{step.id ? 'Schritt bearbeiten' : 'Neuer Schritt'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} autoFocus onChange={(e) => setTitle(e.target.value)} aria-label="Phase / Meilenstein" placeholder="Phase / Meilenstein" style={fld}/></div>
@@ -8421,7 +8466,7 @@ function CompanyMembersModal({ company, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Mitglieder · {company.name}</h2>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', gap: 8 }}>
@@ -8608,7 +8653,7 @@ function UserModal({ u, self, workspaces = [], onSave, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{u.id ? 'Benutzer bearbeiten' : 'Neuer Benutzer'}</h2>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} onChange={(e) => setName(e.target.value)} aria-label="Voller Name" placeholder="Voller Name" style={fld}/></label>
@@ -8881,9 +8926,9 @@ function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onCha
       { key: 'companies', label: 'Firmen', icon: Ic.building },
       ...(user?.is_primary ? [
         { key: 'workspaces', label: 'Kontogruppen', icon: Ic.grid },
-        { key: 'branding', label: 'Marke & Vorschau', icon: Ic.sparkle },
         { key: 'mail', label: 'Mail-Versand', icon: Ic.mail },
         { key: 'migrate', label: 'Umzug', icon: Ic.drive },
+        { key: 'branding', label: 'Marke & Vorschau', icon: Ic.sparkle },
       ] : []),
       { key: 'cron', label: 'Cron-Jobs', icon: Ic.clock },
       ...(user?.is_primary ? [{ key: 'updates', label: 'Updates', icon: Ic.rotate }] : []),
@@ -9056,44 +9101,6 @@ export const DOC_STATUS = {
 };
 function fmtEUR(n) { return (Number(n) || 0).toLocaleString('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
 function fmtDateShort(s) { return s ? new Date(s + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'; }
-
-// Section menu inside an app, styled like the folder panel. Shown from 1000px; narrower
-// screens keep the tab pills (className "nyza-app-tabs"), so nothing is lost on phones.
-function AppSideNav({ title, icon, items, active, onSelect, children }) {
-  return (
-    <nav className="nyza-app-sidenav" aria-label={title}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '2px 8px 16px' }}>
-        <span style={{ width: 30, height: 30, borderRadius: 9, background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{icon}</span>
-        <span style={{ fontSize: 15, fontWeight: 650, letterSpacing: -0.2 }}>{title}</span>
-      </div>
-      {items.map((it) => {
-        const on = active === it.id;
-        return (
-          <div key={it.id}>
-            <button type="button" onClick={() => onSelect(it.id)} aria-current={on ? 'page' : undefined} className={'nyza-sidenav-item' + (on ? ' is-on' : '')}>
-              <span className="nyza-sidenav-ic">{it.icon}</span>
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
-              {it.count != null && <span className="nyza-sidenav-count">{it.count}</span>}
-            </button>
-            {on && it.sub && (
-              <div style={{ margin: '2px 0 8px 19px', paddingLeft: 9, borderLeft: '1px solid var(--border-hi)', display: 'flex', flexDirection: 'column', gap: 1 }}>
-                {it.sub.map((x) => (
-                  <button key={x.id} type="button" onClick={x.onClick} aria-current={x.on ? 'true' : undefined} className={'nyza-sidenav-sub' + (x.on ? ' is-on' : '')}>
-                    {x.color && <span style={{ width: 7, height: 7, borderRadius: '50%', background: x.color, flexShrink: 0 }}/>}
-                    <span style={{ flex: 1 }}>{x.label}</span>
-                    {x.count != null && <span className="nyza-sidenav-count">{x.count}</span>}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
-      <div style={{ flex: 1, minHeight: 16 }}/>
-      {children}
-    </nav>
-  );
-}
 
 function BuchhaltungApp({ onBack, onOpenSettings }) {
   const isMobile = useIsMobile();
@@ -9544,7 +9551,7 @@ function DocEmailModal({ doc, companyName, onClose }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.inbox(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{(isOffer ? 'Angebot' : 'Rechnung')} {doc.number} senden</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
           {boxes.length === 0 && !cloudMail
@@ -9682,7 +9689,7 @@ function LegacyImportModal({ onClose, onDone }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.archive(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Altdaten-Import</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
 
         <div style={{ display: 'flex', gap: 6, padding: '12px 24px 0' }}>
@@ -9870,7 +9877,7 @@ function ImportModal({ onClose, onDone }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.fileGen(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>Alte Buchhaltung importieren</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
 
         {step === 'file' ? (
@@ -10308,7 +10315,7 @@ function RateDrilldownModal({ title, sumLabel, sumValue, rows, isExpense, onClos
       <Glass style={{ width: '100%', maxWidth: 560, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '86vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{title}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '14px 24px', borderBottom: '1px solid var(--border)', fontSize: 13, color: 'var(--fg-2)', lineHeight: 1.5 }}>
           Folgende {isExpense ? 'Belege' : 'Rechnungen'} beinhalten Positionen mit dieser Besteuerung.
@@ -10548,7 +10555,7 @@ function LedgerAccountModal({ onClose, onSaved }) {
       <Glass style={{ width: '100%', maxWidth: 400, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Neues Konto</h2>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -10594,7 +10601,7 @@ function LedgerEntryModal({ accounts, onClose, onSaved }) {
       <Glass style={{ width: '100%', maxWidth: 560, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Manuelle Buchung</h2>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -10651,7 +10658,7 @@ function DmsFilePicker({ onPick, onClose }) {
           <span style={{ color: 'var(--fg-3)', display: 'flex' }}>{Ic.search(16)}</span>
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} aria-label="DMS-Datei suchen" placeholder="DMS-Datei suchen…"
             style={{ flex: 1, height: 30, border: 'none', outline: 'none', background: 'transparent', fontSize: 14, color: 'var(--fg)' }}/>
-          <IconBtn size={28} onClick={onClose}>{Ic.close(15)}</IconBtn>
+          <IconBtn size={28} title="Schließen" onClick={onClose}>{Ic.close(15)}</IconBtn>
         </div>
         <div style={{ overflowY: 'auto', padding: 8 }}>
           {q.trim().length < 2 && <div style={{ fontSize: 11, color: 'var(--fg-3)', padding: '6px 10px' }}>Zuletzt verwendet</div>}
@@ -10757,7 +10764,7 @@ function ExpenseModal({ exp, contacts, onSave, onClose, onChanged }) {
         <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.archive(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{exp.id ? 'Ausgabe bearbeiten' : 'Neue Ausgabe'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
           {ocrOk && (
@@ -10863,7 +10870,7 @@ function SubscriptionModal({ sub, contacts, onSave, onClose }) {
         <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.copy(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{sub.id ? 'Abo bearbeiten' : 'Neues Abo'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Bezeichnung</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="z. B. Website-Wartung" placeholder="z. B. Website-Wartung" style={fld}/></label>
@@ -11192,7 +11199,7 @@ function ProductModal({ product, onSave, onClose }) {
         <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.archive(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{product.id ? 'Produkt bearbeiten' : 'Neues Produkt'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="Leistung / Produkt" placeholder="Leistung / Produkt" style={fld}/></label>
@@ -11224,7 +11231,7 @@ const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinute
 const dayInEvent = (e, day) => { const ds = new Date(day); ds.setHours(0, 0, 0, 0); const de = new Date(day); de.setHours(23, 59, 59, 0); return evStart(e) <= de && evEnd(e) >= ds; };
 
 function KalenderApp({ onBack }) {
-  const [view, setView] = useState('week');
+  const [view, setView] = useState(() => (window.innerWidth <= 760 ? 'day' : 'week')); // a week is ~41px per day on a phone
   const [anchor, setAnchor] = useState(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; });
   const [events, setEvents] = useState([]);
   const [tasks, setTasks] = useState([]);
@@ -11266,24 +11273,20 @@ function KalenderApp({ onBack }) {
   const viewTabs = [{ id: 'day', label: 'Tag' }, { id: 'week', label: 'Woche' }, { id: 'month', label: 'Monat' }];
   return (
     <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kalender']}
+      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Kalender']} search={q} onSearch={setQ}
         right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => newAt(view === 'month' ? new Date() : anchor, 9)}>Termin</Btn>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '18px 24px 40px', display: 'flex', flexDirection: 'column' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
           <Btn variant="glass" size="sm" onClick={today}>Heute</Btn>
           <div style={{ display: 'flex', gap: 2 }}>
-            <IconBtn size={32} onClick={() => move(-1)} style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.chevronL(16)}</IconBtn>
-            <IconBtn size={32} onClick={() => move(1)} style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.chevronR(16)}</IconBtn>
+            <IconBtn size={32} title="Zurück" onClick={() => move(-1)} style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.chevronL(16)}</IconBtn>
+            <IconBtn size={32} title="Weiter" onClick={() => move(1)} style={{ border: '1px solid var(--border)', borderRadius: 999 }}>{Ic.chevronR(16)}</IconBtn>
           </div>
           <div style={{ fontSize: 16, fontWeight: 600, fontFamily: 'var(--font-display)' }}>{rangeLabel}</div>
           <div style={{ flex: 1 }}/>
           <div style={{ display: 'inline-flex', gap: 4, padding: 4, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
             {viewTabs.map((t) => { const on = view === t.id; return <button key={t.id} onClick={() => setView(t.id)} style={{ height: 30, padding: '0 14px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5, fontWeight: 540, background: on ? 'var(--accent-grad)' : 'transparent', color: on ? '#fff' : 'var(--fg-2)' }}>{t.label}</button>; })}
           </div>
-        </div>
-        <div style={{ marginBottom: 14, position: 'relative', maxWidth: 360 }}>
-          <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--fg-3)' }}>{Ic.search(15)}</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Termine, Tasks, Urlaube durchsuchen" placeholder="Termine, Tasks, Urlaube durchsuchen…" style={{ width: '100%', height: 38, padding: '0 12px 0 36px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13.5, color: 'var(--fg)', fontFamily: 'inherit' }}/>
         </div>
 
         {view === 'month'
@@ -11334,7 +11337,7 @@ function CalTimeGrid({ days, evs, tasksOn, onOpen, onSlot }) {
   const timedFor = (day) => evs.filter((e) => !e.all_day && e.type !== 'absence' && sameYmd(evStart(e), day));
   const colTmpl = `52px repeat(${days.length}, 1fr)`;
   return (
-    <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--r-md)', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+    <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--r-md)', overflow: 'hidden', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 360 }}>
       {/* Header */}
       <div style={{ display: 'grid', gridTemplateColumns: colTmpl, background: 'var(--surface-hi)', borderBottom: '1px solid var(--border)' }}>
         <div/>
@@ -11356,7 +11359,7 @@ function CalTimeGrid({ days, evs, tasksOn, onOpen, onSlot }) {
         ))}
       </div>
       {/* Hours grid */}
-      <div style={{ overflowY: 'auto', maxHeight: '58vh' }}>
+      <div style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}> {/* fills the page height instead of a fixed 58vh box */}
         <div style={{ display: 'grid', gridTemplateColumns: colTmpl, position: 'relative' }}>
           <div>
             {hours.map((h) => <div key={h} style={{ height: HOUR_H, fontSize: 9.5, color: 'var(--fg-4)', textAlign: 'right', paddingRight: 6, transform: 'translateY(-6px)' }}>{h > 0 ? String(h).padStart(2, '0') + ':00' : ''}</div>)}
@@ -11464,7 +11467,7 @@ function EventModal({ ev, contacts, onSave, onDelete, onClose }) {
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.clock(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{ev.id ? 'Termin bearbeiten' : 'Neuer Termin'}</h2>
           {ev.id && <IconBtn size={32} title="Löschen" onClick={() => onDelete(ev)}>{Ic.trash(16)}</IconBtn>}
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 13, overflowY: 'auto' }}>
           {ev.id && ev.created_by_name && <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>Erstellt von {ev.created_by_name}</div>}
@@ -11556,7 +11559,7 @@ function SignatureCreateModal({ documentId = null, documentLabel = '', onCreated
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.check(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Zur Unterschrift senden</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         {created ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -11609,17 +11612,33 @@ function SignaturesApp({ onBack }) {
   const [creating, setCreating] = useState(false);
   const load = () => API.signatures().then((d) => setItems(d.requests || [])).catch(loadFail(setItems));
   useEffect(() => { load(); }, []);
+  const [st, setSt] = useState('all');
+  const cnt = (k) => (items || []).filter((x) => k === 'all' || x.status === k).length;
+  const shownSig = (items || []).filter((x) => st === 'all' || x.status === st);
+  const sigNav = [['all', 'Alle', Ic.check(16)], ['pending', 'Offen', Ic.clock(16)], ['signed', 'Unterschrieben', Ic.check(16)], ['declined', 'Abgelehnt', Ic.close(16)]]
+    .map(([id, label, icon]) => ({ id, label, icon, count: items ? cnt(id) : undefined }));
   const del = async (s) => { if (!await confirmDialog({ title: 'Löschen?', message: `„${s.title}" wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteSignature(s.id); load(); } catch (e) { toast(e.message, 'error'); } };
   return (
     <>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
+      <AppSideNav title="Signaturen" icon={Ic.check(16)} items={sigNav} active={st} onSelect={setSt}/>
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Signaturen']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setCreating(true)}>Neue Signatur</Btn>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
+        {items && items.length > 0 && (
+          <div className="nyza-app-tabs no-scrollbar" style={{ overflowX: 'auto', marginBottom: 16 }}>
+            <div style={{ display: 'inline-flex', gap: 4, padding: 4, width: 'max-content', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
+              {sigNav.map((t) => <button key={t.id} type="button" onClick={() => setSt(t.id)} aria-pressed={st === t.id} style={{ height: 32, padding: '0 14px', borderRadius: 999, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 540, whiteSpace: 'nowrap', background: st === t.id ? 'var(--accent-grad)' : 'transparent', color: st === t.id ? '#fff' : 'var(--fg-2)' }}>{t.label} <span style={{ opacity: 0.7 }}>{t.count}</span></button>)}
+            </div>
+          </div>
+        )}
         {items === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
           : items.length === 0 ? <EmptyHint icon={Ic.check(40)} title="Keine Signaturanfragen" desc="Sende ein Dokument per Link zur Unterschrift — der Unterzeichner zeichnet mit dem Finger, das signierte Zertifikat landet im DMS."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setCreating(true)}>Neue Signatur</Btn>}/>
           : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 820 }}>
-              {items.map((s) => {
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
+              {shownSig.length === 0 && <div style={{ padding: 24, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13.5 }}>Keine Anfragen mit diesem Status.</div>}
+              {shownSig.map((s) => {
                 const st = SIG_STATUS[s.status] || SIG_STATUS.pending;
                 return (
                   <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
@@ -11638,6 +11657,8 @@ function SignaturesApp({ onBack }) {
               })}
             </div>
           )}
+      </div>
+      </div>
       </div>
       {creating && <SignatureCreateModal onCreated={load} onClose={() => setCreating(false)}/>}
     </>
@@ -11668,7 +11689,7 @@ function FormsApp({ onBack }) {
           : items.length === 0 ? <EmptyHint icon={Ic.list(40)} title="Keine Formulare" desc="Erstelle ein öffentliches Formular (Kontakt, Onboarding …) und teile den Link. Antworten inkl. Anhänge landen hier."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({ title: '', description: '', fields: [], active: 1 })}>Neues Formular</Btn>}/>
           : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 820 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {items.map((f) => (
                 <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)' }}>
                   <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => setSubsFor(f)}>
@@ -11715,7 +11736,7 @@ function FormBuilderModal({ form, onSaved, onClose }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.list(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{form.id ? 'Formular bearbeiten' : 'Neues Formular'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 14, overflowY: 'auto' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="z. B. Neukunden-Onboarding" placeholder="z. B. Neukunden-Onboarding" style={{ ...fld, height: 42 }}/></label>
@@ -11766,7 +11787,7 @@ function FormSubmissionsModal({ form, onClose }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Einreichungen · {form.title}</h2>
           <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(formLink(form.token)); toast('Link kopiert', 'success'); }}>Link</Btn>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: 18, overflowY: 'auto' }}>
           {subs === null ? <div style={{ color: 'var(--fg-3)', padding: 16 }}>{Ic.loader(20)}</div>
@@ -11825,43 +11846,74 @@ function VaultApp({ onBack }) {
   useEffect(() => { load(); }, []);
   const del = async (e) => { if (!await confirmDialog({ title: 'Zugang löschen?', message: `„${e.title}" wird gelöscht.`, confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteVault(e.id); load(); } catch (err) { toast(err.message, 'error'); } };
   const open = async (e) => { try { const d = await API.vaultEntry(e.id); setViewing(d.entry); } catch (err) { toast(err.message, 'error'); } };
+  const remove = async (e) => { await del(e); if (viewing && viewing.id === e.id) setViewing(null); };
+  const wide = useMinWidth(1000); // list left, open entry right
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const shown = (items || []).filter((e) => !needle || [e.title, e.username, e.email, e.url].some((v) => v && String(v).toLowerCase().includes(needle)));
   return (
     <>
-      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Zugänge']} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Zugang</Btn>}/>
+      <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Zugänge']} {...(items && items.length ? { search: q, onSearch: setQ } : {})} right={<Btn variant="primary" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Zugang</Btn>}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
         {items === null ? <div style={{ color: 'var(--fg-3)', padding: 20 }}>{Ic.loader(22)}</div>
           : items.length === 0 ? <EmptyHint icon={Ic.lock(40)} title="Keine Zugänge" desc="Speichere Logins, Passwörter und Links — verschlüsselt in der Datenbank."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({})}>Neuer Zugang</Btn>}/>
           : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 720 }}>
-              {items.map((e) => (
-                <div key={e.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => open(e)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: wide ? 'minmax(280px, 380px) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
+              {shown.length === 0 && <div style={{ padding: 20, textAlign: 'center', color: 'var(--fg-3)', fontSize: 13.5 }}>Keine Treffer.</div>}
+              {shown.map((e) => (
+                <div key={e.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => open(e)} aria-current={wide && viewing && viewing.id === e.id ? 'true' : undefined} style={{ outline: wide && viewing && viewing.id === e.id ? '2px solid color-mix(in oklab, var(--accent) 70%, transparent)' : 'none', outlineOffset: -1, display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{Ic.lock(15)}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 14, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.title}</div>
                     {(e.username || e.email) && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2 }}>{e.username || e.email}</div>}
                   </div>
-                  <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Bearbeiten" className="task-kebab" title="Bearbeiten" onClick={(ev) => { ev.stopPropagation(); open(e); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex' }}>{Ic.more(16)}</span>
+                  <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label={'Mehr zu ' + e.title} className="task-kebab" title="Mehr" onClick={(ev) => { ev.stopPropagation(); const b = ev.currentTarget.getBoundingClientRect(); openContextMenu(b.right, b.bottom, [
+                    { label: 'Ansehen', icon: Ic.eye(15), onClick: () => open(e) },
+                    { label: 'Bearbeiten', icon: Ic.fileGen(15), onClick: async () => { try { const d = await API.vaultEntry(e.id); setEditing(d.entry); } catch (err) { toast(err.message, 'error'); } } },
+                    { separator: true },
+                    { label: 'Löschen', icon: Ic.trash(15), danger: true, onClick: () => remove(e) },
+                  ]); }} style={{ color: 'var(--fg-3)', cursor: 'pointer', display: 'inline-flex' }}>{Ic.more(16)}</span>
                 </div>
               ))}
             </div>
+            {wide && (
+              <div style={{ position: 'sticky', top: 0 }}>
+                {viewing
+                  ? <Glass style={{ borderRadius: 'var(--r-lg)', padding: 22 }}><VaultDetail key={viewing.id} entry={viewing} onEdit={() => setEditing(viewing)} onDelete={() => remove(viewing)}/></Glass>
+                  : <EmptyHint icon={Ic.lock(36)} title="Zugang auswählen" desc="Links einen Eintrag anklicken, um Benutzer, Passwort und Notizen zu sehen."/>}
+              </div>
+            )}
+            </div>
           )}
       </div>
-      {viewing && <VaultViewModal entry={viewing} onEdit={() => { setEditing(viewing); setViewing(null); }} onClose={() => setViewing(null)}/>}
-      {editing && <VaultEntryModal entry={editing} onSaved={() => { setEditing(null); load(); }} onClose={() => setEditing(null)}/>}
+      {viewing && !wide && <VaultViewModal entry={viewing} onEdit={() => { setEditing(viewing); setViewing(null); }} onDelete={() => remove(viewing)} onClose={() => setViewing(null)}/>}
+      {editing && <VaultEntryModal entry={editing} onSaved={() => { const was = viewing; setEditing(null); load(); if (was && was.id === editing.id) open(was); }} onClose={() => setEditing(null)}/>}
     </>
   );
 }
 
-function VaultViewModal({ entry, onEdit, onClose }) {
+function VaultViewModal({ entry, onEdit, onDelete, onClose }) {
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
       <Glass style={{ width: '100%', maxWidth: 460, borderRadius: 'var(--r-xl)', padding: 24, maxHeight: '90vh', overflowY: 'auto' }} onClick={(e) => e.stopPropagation()}>
+        <VaultDetail entry={entry} onEdit={onEdit} onDelete={onDelete} onClose={onClose}/>
+      </Glass>
+    </div>
+  );
+}
+
+// The open entry: in a modal on phones, inline on the right on wide screens.
+function VaultDetail({ entry, onEdit, onDelete, onClose }) {
+  return (
+    <>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-          <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.lock(18)}</div>
-          <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{entry.title}</h2>
+          <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{Ic.lock(18)}</div>
+          <h2 style={{ flex: 1, minWidth: 0, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, overflowWrap: 'anywhere' }}>{entry.title}</h2>
           <IconBtn size={32} title="Bearbeiten" onClick={onEdit}>{Ic.fileGen(16)}</IconBtn>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          {onDelete && <IconBtn size={32} title="Löschen" onClick={onDelete}>{Ic.trash(16)}</IconBtn>}
+          {onClose && <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>}
         </div>
         <div style={{ marginTop: 8 }}>
           <VaultField label="Benutzer" value={entry.username}/>
@@ -11882,8 +11934,7 @@ function VaultViewModal({ entry, onEdit, onClose }) {
             </div>
           )}
         </div>
-      </Glass>
-    </div>
+    </>
   );
 }
 
@@ -11912,7 +11963,7 @@ function VaultEntryModal({ entry, onSaved, onClose }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.lock(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{entry.id ? 'Zugang bearbeiten' : 'Neuer Zugang'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}><span style={{ fontSize: 12, fontWeight: 540, color: 'var(--fg-2)' }}>Titel</span><input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="z. B. Hosting-Account" placeholder="z. B. Hosting-Account" style={fld}/></label>
@@ -11968,20 +12019,32 @@ function MailApp({ onBack }) {
   useEffect(() => { setReading(null); loadMsgs(); }, [active]);
 
   const openMsg = async (m) => { try { const d = await API.mailRead(box.id, m.uid); setReading(d.message); setMsgs((s) => (s || []).map((x) => x.uid === m.uid ? { ...x, seen: true } : x)); } catch (e) { toast(e.message, 'error'); } };
+  const isPhone = useIsMobile(); // phones: list OR open message, never both squeezed side by side
+  const wideMail = useMinWidth(1000);
+  const unseen = (msgs || []).filter((m) => !m.seen).length;
+  const mailNav = (boxes || []).map((b) => ({ id: b.id, label: b.name + (b.is_belege ? ' · Belege' : ''), icon: Ic.inbox(16), count: b.id === active && msgs && unseen ? unseen : undefined }));
   const fetchBelege = async () => { setFetching(true); try { const d = await API.mailFetchBelege(box.id); toast(d.imported + (d.imported === 1 ? ' Beleg importiert' : ' Belege importiert'), 'success'); } catch (e) { toast(e.message, 'error'); } finally { setFetching(false); } };
 
   return (
     <>
+      <div style={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex' }}>
+      {boxes && boxes.length > 0 && (
+        <AppSideNav title="Mail" icon={Ic.inbox(16)} items={mailNav} active={active} onSelect={(id) => setActive(id)}>
+          {box && <button type="button" className="nyza-sidenav-item" onClick={() => setEditing(box)}><span className="nyza-sidenav-ic">{Ic.cog(16)}</span><span style={{ flex: 1 }}>Postfach bearbeiten</span></button>}
+          <button type="button" className="nyza-sidenav-item" onClick={() => setEditing({})}><span className="nyza-sidenav-ic">{Ic.plus(16)}</span><span style={{ flex: 1 }}>Postfach hinzufügen</span></button>
+        </AppSideNav>
+      )}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       <TopBar crumbs={[{ label: 'Apps', onClick: onBack }, 'Mail']} right={
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {boxes && boxes.length > 0 && (
-            <select value={active || ''} onChange={(e) => setActive(Number(e.target.value))} style={{ height: 32, padding: '0 10px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 12.5, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer', maxWidth: 200 }}>
+            <select className="nyza-app-tabs" aria-label="Postfach" value={active || ''} onChange={(e) => setActive(Number(e.target.value))} style={{ height: 32, padding: '0 10px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 12.5, color: 'var(--fg)', fontFamily: 'inherit', cursor: 'pointer', maxWidth: 200 }}>
               {boxes.map((b) => <option key={b.id} value={b.id}>{b.name}{b.is_belege ? ' · Belege' : ''}</option>)}
             </select>
           )}
-          {box && <Btn variant="glass" size="sm" icon={Ic.cog(13)} onClick={() => setEditing(box)}>Bearbeiten</Btn>}
+          {box && <Btn variant="glass" size="sm" icon={Ic.cog(13)} className="nyza-app-tabs" aria-label="Postfach bearbeiten" title="Postfach bearbeiten" onClick={() => setEditing(box)}><span className="nyza-tb-label">Bearbeiten</span></Btn>}
           {box && <Btn variant="primary" size="sm" icon={Ic.upload(13)} onClick={() => setComposing(true)}>Verfassen</Btn>}
-          <Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => setEditing({})}>Postfach</Btn>
+          <Btn variant="glass" size="sm" icon={Ic.plus(13)} className={boxes && boxes.length ? 'nyza-app-tabs' : ''} aria-label="Postfach hinzufügen" title="Postfach hinzufügen" onClick={() => setEditing({})}><span className="nyza-tb-label">Postfach</span></Btn>
         </div>
       }/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '24px 32px 80px' }}>
@@ -11994,8 +12057,8 @@ function MailApp({ onBack }) {
           : boxes.length === 0 ? <EmptyHint icon={Ic.inbox(40)} title="Kein Postfach" desc="Verbinde ein E-Mail-Konto (IMAP/SMTP). Du kannst mehrere Postfächer anlegen und ein Belege-Postfach festlegen, dessen Anhänge automatisch als offene Belege gebucht werden."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({})}>Postfach hinzufügen</Btn>}/>
           : (
-            <div style={{ display: 'grid', gridTemplateColumns: reading ? '320px 1fr' : '1fr', gap: 16, maxWidth: 1100 }}>
-              <div>
+            <div style={{ display: 'grid', gridTemplateColumns: isPhone ? 'minmax(0, 1fr)' : 'minmax(260px, 380px) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+              <div style={{ display: isPhone && reading ? 'none' : 'block', minWidth: 0 }}>
                 {box?.is_belege && box.belege_folder_id && (
                   <div style={{ marginBottom: 12 }}><Btn variant="glass" size="sm" disabled={fetching} icon={fetching ? Ic.loader(13) : Ic.download(13)} onClick={fetchBelege}>Belege jetzt abrufen</Btn></div>
                 )}
@@ -12005,7 +12068,7 @@ function MailApp({ onBack }) {
                   : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {msgs.map((m) => (
-                        <div key={m.uid} onClick={() => openMsg(m)} style={{ padding: '10px 12px', borderRadius: 'var(--r-sm)', background: reading?.uid === m.uid ? 'var(--surface-hi)' : 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
+                        <div key={m.uid} role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => openMsg(m)} aria-current={reading?.uid === m.uid ? 'true' : undefined} style={{ padding: '10px 12px', borderRadius: 'var(--r-sm)', background: reading?.uid === m.uid ? 'var(--surface-hi)' : 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                             {!m.seen && <span style={{ width: 7, height: 7, borderRadius: 4, background: 'var(--accent)', flexShrink: 0 }}/>}
                             <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: m.seen ? 400 : 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.subject}</span>
@@ -12020,15 +12083,18 @@ function MailApp({ onBack }) {
                     </div>
                   )}
               </div>
+              {!reading && !isPhone && box?.imap_host && (
+                <EmptyHint icon={Ic.inbox(36)} title="Nachricht auswählen" desc={wideMail ? 'Links eine Mail anklicken, sie öffnet sich hier.' : 'Eine Mail anklicken, sie öffnet sich hier.'}/>
+              )}
               {reading && (
-                <Glass style={{ borderRadius: 'var(--r-lg)', padding: 20, alignSelf: 'flex-start' }}>
+                <Glass style={{ borderRadius: 'var(--r-lg)', padding: isPhone ? 16 : 20, alignSelf: 'flex-start', minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{reading.subject || '(kein Betreff)'}</h2>
                       <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 4 }}>{reading.from} · {reading.date}</div>
                     </div>
                     <IconBtn size={30} title="Antworten" onClick={() => setComposing({ to: reading.from.replace(/.*<(.+)>.*/, '$1'), subject: 'Re: ' + reading.subject })}>{Ic.share(15)}</IconBtn>
-                    <IconBtn size={30} onClick={() => setReading(null)}>{Ic.close(15)}</IconBtn>
+                    <IconBtn size={30} title={isPhone ? 'Zurück zur Liste' : 'Schließen'} onClick={() => setReading(null)}>{Ic.close(15)}</IconBtn>
                   </div>
                   {reading.attachments?.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
@@ -12042,6 +12108,8 @@ function MailApp({ onBack }) {
               )}
             </div>
           )}
+      </div>
+      </div>
       </div>
       {editing && <MailboxModal mailbox={editing} onSaved={() => { setEditing(null); loadBoxes(); }} onDeleted={() => { setEditing(null); setActive(null); loadBoxes(); }} onClose={() => setEditing(null)}/>}
       {composing && box && <ComposeModal mailbox={box} initial={typeof composing === 'object' ? composing : null} onClose={() => setComposing(false)}/>}
@@ -12080,7 +12148,7 @@ function MailboxModal({ mailbox, onSaved, onDeleted, onClose }) {
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.inbox(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{isNew ? 'Postfach hinzufügen' : 'Postfach bearbeiten'}</h2>
           {!isNew && <IconBtn size={32} title="Löschen" onClick={del}>{Ic.trash(16)}</IconBtn>}
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           <div style={{ display: 'flex', gap: 10 }}>
@@ -12145,7 +12213,7 @@ function ComposeModal({ mailbox, initial, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 560, borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: '92vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>Neue E-Mail · {mailbox.email}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 10, overflowY: 'auto' }}>
           <input value={to} onChange={(e) => setTo(e.target.value)} aria-label="An (Komma-getrennt)" placeholder="An (Komma-getrennt)" style={fld}/>
@@ -12183,7 +12251,7 @@ function KundenportalApp({ onBack }) {
           : items.length === 0 ? <EmptyHint icon={Ic.users(40)} title="Kein Kundenportal" desc="Lege pro Kunde ein passwortgeschütztes Portal an: seine Rechnungen/Angebote erscheinen automatisch, Ordner hängst du manuell an."
               actions={<Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setEditing({ _new: true })}>Neues Portal</Btn>}/>
           : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 760 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {items.map((p) => (
                 <div key={p.id} className="nyza-listrow" role="button" tabIndex={0} onKeyDown={pressKey} onClick={() => open(p)} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}>
                   <div style={{ width: 34, height: 34, borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{Ic.users(15)}</div>
@@ -12277,7 +12345,7 @@ function PortalEditModal({ portal, onSaved, onClose }) {
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.users(18)}</div>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0 }}>{isNew ? 'Neues Kundenportal' : 'Portal bearbeiten'}</h2>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 24px', display: 'flex', flexDirection: 'column', gap: 12, overflowY: 'auto' }}>
           {link && (
@@ -12381,7 +12449,7 @@ function ActivityView({ refreshTick }) {
         ) : items.length === 0 ? (
           <EmptyHint icon={Ic.clock(40)} title="Noch keine Aktivität" desc="Uploads, geteilte Links und Upload-Links erscheinen hier."/>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8, maxWidth: 760 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
             {items.map((a) => {
               const m = meta(a.kind);
               const p = a.payload || {};

@@ -352,3 +352,41 @@ export function timeAgo(iso) {
   if (sec < 86400 * 7) return 'vor ' + Math.floor(sec / 86400) + ' Tagen';
   return d.toLocaleDateString('de-DE');
 }
+
+// Section menu inside an app, styled like the folder panel. Shown from 1000px; narrower
+// screens keep the tab pills (className "nyza-app-tabs"), so nothing is lost on phones.
+export function AppSideNav({ title, icon, items, active, onSelect, children }) {
+  return (
+    <nav className="nyza-app-sidenav" aria-label={title}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '2px 8px 16px' }}>
+        <span style={{ width: 30, height: 30, borderRadius: 9, background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{icon}</span>
+        <span style={{ fontSize: 15, fontWeight: 650, letterSpacing: -0.2 }}>{title}</span>
+      </div>
+      {items.map((it) => {
+        const on = active === it.id;
+        return (
+          <div key={it.id}>
+            <button type="button" onClick={() => onSelect(it.id)} aria-current={on ? 'page' : undefined} className={'nyza-sidenav-item' + (on ? ' is-on' : '')}>
+              <span className="nyza-sidenav-ic">{it.icon}</span>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
+              {it.count != null && <span className="nyza-sidenav-count">{it.count}</span>}
+            </button>
+            {on && it.sub && (
+              <div style={{ margin: '2px 0 8px 19px', paddingLeft: 9, borderLeft: '1px solid var(--border-hi)', display: 'flex', flexDirection: 'column', gap: 1 }}>
+                {it.sub.map((x) => (
+                  <button key={x.id} type="button" onClick={x.onClick} aria-current={x.on ? 'true' : undefined} className={'nyza-sidenav-sub' + (x.on ? ' is-on' : '')}>
+                    {x.color && <span style={{ width: 7, height: 7, borderRadius: '50%', background: x.color, flexShrink: 0 }}/>}
+                    <span style={{ flex: 1 }}>{x.label}</span>
+                    {x.count != null && <span className="nyza-sidenav-count">{x.count}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div style={{ flex: 1, minHeight: 16 }}/>
+      {children}
+    </nav>
+  );
+}

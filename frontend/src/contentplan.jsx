@@ -11,7 +11,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { API } from './api.js';
-import { Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, humanSize } from './system.jsx';
+import { Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, humanSize, AppSideNav } from './system.jsx';
 import { toast } from './toast.jsx';
 import { confirmDialog } from './overlays.jsx';
 
@@ -430,7 +430,7 @@ function ItemEditor({ item, date, clientId, clientName, siblings, onClose, onSav
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0, minWidth: 160 }}>{isNew ? 'Neuer Eintrag' : it.title || 'Eintrag'}</h2>
           {!isNew && <Pill color={rv.color} title={it.review_comment || ''}>{rv.label}</Pill>}
           {!isNew && it.review_status !== 'pending' && <Btn variant="glass" size="sm" icon={Ic.rotate(13)} onClick={resetReview}>Freigabe zurücksetzen</Btn>}
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
 
         <div className="nyza-cp-editor" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 300px', gap: 0, overflowY: 'auto', flex: 1 }}>
@@ -530,7 +530,7 @@ function ShareModal({ client, year, month, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 520, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{MONTHS[month - 1]} {year} teilen · {client.name}</h2>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
           {!share ? <div style={{ color: 'var(--fg-3)' }}>{Ic.loader(18)}</div> : (<>
@@ -576,7 +576,7 @@ function ClientModal({ client, onSave, onClose }) {
       <Glass style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
         <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <h2 style={{ flex: 1, fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 600, margin: 0 }}>{client?.id ? 'Kunde bearbeiten' : 'Neuer Kunde'}</h2>
-          <IconBtn size={30} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={30} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5 }}><span style={lbl}>Name</span><input value={name} autoFocus onChange={(e) => setName(e.target.value)} aria-label="z. B. Spacehub" placeholder="z. B. Spacehub" onKeyDown={(e) => e.key === 'Enter' && submit()} style={fld}/></label>
@@ -658,15 +658,15 @@ export function ContentPlanApp({ onBack }) {
           : clients.map((c) => {
             const on = String(c.id) === String(clientId);
             return (
-              <div key={c.id} onClick={() => { setClientId(String(c.id)); setShowClients(false); }} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 'var(--r-sm)', cursor: 'pointer', background: on ? 'color-mix(in oklab, var(--accent) 14%, transparent)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg)' }}>
+              <div key={c.id} role="button" tabIndex={0} aria-current={on ? 'true' : undefined} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setClientId(String(c.id)); setShowClients(false); } }} onClick={() => { setClientId(String(c.id)); setShowClients(false); }} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', borderRadius: 'var(--r-sm)', cursor: 'pointer', background: on ? 'color-mix(in oklab, var(--accent) 14%, transparent)' : 'transparent', color: on ? 'var(--accent)' : 'var(--fg)' }}>
                 <div style={{ width: 26, height: 26, borderRadius: 8, background: 'var(--accent-grad)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700, flexShrink: 0 }}>{c.name.slice(0, 1).toUpperCase()}</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 540, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</div>
                   <div style={{ fontSize: 10.5, color: 'var(--fg-4)' }}>{c.item_count} {c.item_count === 1 ? 'Eintrag' : 'Einträge'}</div>
                 </div>
                 {on && (<>
-                  <span onClick={(e) => { e.stopPropagation(); setClientModal(c); }} title="Bearbeiten" style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{Ic.fileGen(14)}</span>
-                  <span onClick={(e) => { e.stopPropagation(); deleteClient(c); }} title="Löschen" style={{ color: 'var(--fg-4)', display: 'inline-flex' }}>{Ic.trash(14)}</span>
+                  <IconBtn size={26} title={'Bearbeiten: ' + c.name} onClick={(e) => { e.stopPropagation(); setClientModal(c); }}>{Ic.fileGen(14)}</IconBtn>
+                  <IconBtn size={26} title={'Löschen: ' + c.name} onClick={(e) => { e.stopPropagation(); deleteClient(c); }}>{Ic.trash(14)}</IconBtn>
                 </>)}
               </div>
             );
@@ -696,7 +696,11 @@ export function ContentPlanApp({ onBack }) {
           <div data-scroll style={{ flex: 1, overflow: 'auto', padding: mobile ? '14px 12px 80px' : '18px 24px 80px', minWidth: 0 }}>
             {!client ? (
               <div style={{ color: 'var(--fg-3)', padding: 30, textAlign: 'center' }}>
-                {clients === null ? Ic.loader(22) : <>{Ic.calendar(30)}<div style={{ marginTop: 10, fontSize: 14 }}>Leg links einen Kunden an, um seinen Contentplan zu starten.</div></>}
+                {clients === null ? Ic.loader(22) : <>{Ic.calendar(30)}<div style={{ marginTop: 10, fontSize: 14 }}>{clients.length ? 'Wähle einen Kunden, um seinen Contentplan zu sehen.' : 'Leg einen Kunden an, um seinen Contentplan zu starten.'}</div>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 16, flexWrap: 'wrap' }}>
+                    <Btn variant="primary" size="md" icon={Ic.plus(14)} onClick={() => setClientModal({})}>Kunde anlegen</Btn>
+                    {mobile && clients.length > 0 && <Btn variant="glass" size="md" onClick={() => setShowClients(true)}>Kunden zeigen</Btn>}
+                  </div></>}
               </div>
             ) : (<>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
@@ -712,10 +716,12 @@ export function ContentPlanApp({ onBack }) {
                   {stats.rejected > 0 && <Pill color={CP_REVIEW.rejected.color}>{stats.rejected} abgelehnt</Pill>}
                   {stats.pending > 0 && <Pill color={CP_REVIEW.pending.color}>{stats.pending} offen</Pill>}
                 </div>
+                {!mobile && ( /* phones always get the list; the toggle did nothing there */
                 <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
-                  <IconBtn active={view === 'calendar'} onClick={() => setView('calendar')} size={28} title="Kalender">{Ic.grid(14)}</IconBtn>
-                  <IconBtn active={view === 'list'} onClick={() => setView('list')} size={28} title="Liste">{Ic.list(14)}</IconBtn>
+                  <IconBtn active={view === 'calendar'} onClick={() => setView('calendar')} size={28} title="Kalender" aria-pressed={view === 'calendar'} style={{ borderRadius: 999 }}>{Ic.grid(14)}</IconBtn>
+                  <IconBtn active={view === 'list'} onClick={() => setView('list')} size={28} title="Liste" aria-pressed={view === 'list'} style={{ borderRadius: 999 }}>{Ic.list(14)}</IconBtn>
                 </div>
+                )}
                 <Btn variant="glass" size="sm" icon={Ic.plus(14)} onClick={() => setEditing({ date: (year === now.getFullYear() && month === now.getMonth() + 1) ? todayStr() : ymd(year, month, 1) })}>Eintrag</Btn>
               </div>
 
@@ -783,7 +789,7 @@ function PublicItemModal({ token, pw, item, clientName, onClose, onUpdated }) {
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: '2px 0 0' }}>{it.title}</h2>
           </div>
           <Pill color={rv.color}>{rv.label}</Pill>
-          <IconBtn size={32} onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
         <div className="nyza-cp-editor" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 300px', overflowY: 'auto', flex: 1 }}>
           <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0, borderRight: '1px solid var(--border)' }}>
