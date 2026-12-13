@@ -10,6 +10,7 @@ import {
 import { Dropzone, UploadRow, MediaViewer, UploadReview, folderTone, DOC_STATUS, PdfViewer, fmtEUR, pressKey } from './app.jsx';
 import { uploadClient, uploadPortal, withUploadLock } from './uploads.js';
 import { ensurePoster, setPosterOwner } from './videoposter.js';
+import { specialKind } from './specialpreview.js';
 import { toast } from './toast.jsx';
 import { openContextMenu } from './overlays.jsx';
 
@@ -271,6 +272,27 @@ function MasonryMedia({ token, f, password }) {
   );
 }
 
+// RAW/PSD/HEIC/AI only show through their stored preview; without one they're a plain document (icon, download).
+const noPreview = (f) => !!specialKind(f.name) && !Number(f.has_poster);
+const forViewer = (f) => (f.kind === 'image' && noPreview(f) ? { ...f, kind: 'doc' } : f); // the viewer then offers the download
+
+// Right-click on a shared file: Ansehen + (when allowed) Herunterladen. Share links and portals alike.
+function openFileMenu(e, onView, onDownload) {
+  e.preventDefault(); e.stopPropagation();
+  openContextMenu(e.clientX, e.clientY, [{ label: tr('Ansehen'), icon: Ic.eye(15), onClick: onView }, ...(onDownload ? [{ label: tr('Herunterladen'), icon: Ic.download(15), onClick: onDownload }] : [])]);
+}
+
+// Download button bottom right of a .share-tile: shows on hover, always on touch screens (nyza.css).
+function HoverDownload({ onClick }) {
+  return (
+    <button type="button" className="share-hover" title={tr('Herunterladen')} aria-label={tr('Herunterladen')}
+      onClick={(e) => { e.stopPropagation(); onClick(); }} onPointerDown={(e) => e.stopPropagation()}
+      style={{ position: 'absolute', bottom: 8, right: 8, width: 34, height: 34, borderRadius: '50%', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.5)', color: '#fff', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', zIndex: 4, boxShadow: '0 2px 8px rgba(0,0,0,0.3)' }}>
+      {Ic.download(16)}
+    </button>
+  );
+}
+
 function PickSubmitDialog({ count, initial, onSubmit, onClose }) {
   const [name, setName] = useState(initial.name || '');
   const [email, setEmail] = useState(initial.email || '');
@@ -374,7 +396,12 @@ export function PublicSharePage({ token }) {
   const images = items.filter((f) => f.kind === 'image');
   // Sort media newest-first by capture time (EXIF taken_at) → upload date.
   const capAt = (f) => { const s = f.taken_at || f.created_at || ''; const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? 0 : d.getTime(); };
-  const mediaAll = items.filter((f) => f.kind === 'image' || f.kind === 'video').sort((a, b) => capAt(a) - capAt(b));
+  const isMedia = (f) => (f.kind === 'image' || f.kind === 'video') && !noPreview(f);
+  const viewSrc = (f) => (specialKind(f.name) ? API.shareThumbUrl(token, f.id, password) : API.shareFileUrl(token, f.id, password)); // thumb = the stored preview
+  const mediaAll = items.filter(isMedia).sort((a, b) => capAt(a) - capAt(b));
+  const docs = items.filter((f) => !isMedia(f));
+  const dlFile = data.allow_download ? (f) => { location.href = API.shareFileUrl(token, f.id, password, true); } : null;
+  const fileMenu = (f) => (e) => openFileMenu(e, () => setViewing(f), dlFile && (() => dlFile(f)));
   const media = mediaAll.filter((f) => (!labelFilter || f.label === labelFilter) && (!showPicks || picks.has(f.id)));
   const labelCount = {};
   mediaAll.forEach((f) => { if (f.label) labelCount[f.label] = (labelCount[f.label] || 0) + 1; });
@@ -581,7 +608,7 @@ export function PublicSharePage({ token }) {
                 {col.map((f) => {
                   const picked = sel.has(f.id);
                   return (
-                  <div key={f.id} style={{ position: 'relative', cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', outline: picked ? '3px solid var(--accent)' : 'none', outlineOffset: -3 }}
+                  <div key={f.id} className="share-tile" onContextMenu={fileMenu(f)} style={{ position: 'relative', cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', outline: picked ? '3px solid var(--accent)' : 'none', outlineOffset: -3 }}
                     onClick={() => { if (selMode) { setSel((s) => { const n = new Set(s); n.has(f.id) ? n.delete(f.id) : n.add(f.id); return n; }); } else { setViewing(f); } }}>
                     <MasonryMedia token={token} f={f} password={password}/>
                     {selMode && (
@@ -597,15 +624,17 @@ export function PublicSharePage({ token }) {
                         {Ic.heart(17, picks.has(f.id))}
                       </button>
                     )}
-                    {!selMode && data.show_labels !== false && <div className="gallery-label-btns"
+                    {!selMode && (data.show_labels !== false || dlFile) && <div className="gallery-label-btns"
                       onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
                       style={{ position: 'absolute', bottom: 8, right: 8, display: 'flex', gap: 6, opacity: 0, padding: 5, borderRadius: 999, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', zIndex: 3 }}>
-                      {[['red','#ef4444',tr('Überarbeiten')],['yellow','#eab308',tr('Auswahl')],['green','#22c55e',tr('Freigegeben')]].map(([lbl, col2, nm]) => (
+                      {data.show_labels !== false && [['red','#ef4444',tr('Überarbeiten')],['yellow','#eab308',tr('Auswahl')],['green','#22c55e',tr('Freigegeben')]].map(([lbl, col2, nm]) => (
                         <button key={lbl} type="button"
                           onClick={(e) => { e.stopPropagation(); API.shareSetLabel(token, f.id, f.label === lbl ? null : lbl, password).then(() => { setState((s) => ({ ...s, data: { ...s.data, files: (s.data.files || []).map((x) => x.id === f.id ? { ...x, label: x.label === lbl ? null : lbl } : x) } })); }).catch(() => {}); }}
                           title={nm}
                           style={{ width: 26, height: 26, borderRadius: '50%', border: '2px solid ' + (f.label === lbl ? '#fff' : 'rgba(255,255,255,0.6)'), background: col2, cursor: 'pointer', padding: 0 }}/>
                       ))}
+                      {dlFile && <button type="button" title={tr('Herunterladen')} aria-label={tr('Herunterladen')} onClick={(e) => { e.stopPropagation(); dlFile(f); }}
+                        style={{ width: 26, height: 26, borderRadius: '50%', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.download(15)}</button>}
                     </div>}
                   </div>
                   );
@@ -618,9 +647,9 @@ export function PublicSharePage({ token }) {
           {/* any non-media files still listed below */}
           {items.length > mediaAll.length && (
             <div style={{ marginTop: 32, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
-              {items.filter((f) => f.kind !== 'image' && f.kind !== 'video').map((f) => (
+              {docs.map((f) => (
                 <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 16px', borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer' }}
-                  onClick={() => setViewing(f)}>
+                  onClick={() => setViewing(f)} onContextMenu={fileMenu(f)}>
                   <FileIcon kind={f.kind} size={16} tint={f.hue}/>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
@@ -636,12 +665,10 @@ export function PublicSharePage({ token }) {
         </div>
 
         {viewing && (() => {
-          const gal = items.filter((f) => ['image', 'video', 'pdf', 'audio'].includes(f.kind) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(f.name))
-            .filter((f) => !labelFilter || f.label === labelFilter || f.id === viewing.id);
-          const list = gal.length ? gal : [viewing];
+          const list = [...mediaAll.filter((f) => !labelFilter || f.label === labelFilter || f.id === viewing.id), ...docs].map(forViewer);
           return (
             <MediaViewer items={list} startIndex={Math.max(0, list.findIndex((x) => x.id === viewing.id))}
-              srcFor={(f) => API.shareFileUrl(token, f.id, password)}
+              srcFor={viewSrc}
               downloadFor={(f) => data.allow_download ? API.shareFileUrl(token, f.id, password, true) : null}
               info={!!data.show_info}
               comments={{
@@ -799,15 +826,14 @@ export function PublicSharePage({ token }) {
             <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-3)' }}>{Ic.loader(22)}</div>
           ) : items.length === 0 ? null : viewMode === 'grid' ? (<>
             {items.length > mediaAll.length && <div className="nyza-share-grid" style={{ marginBottom: mediaAll.length ? 26 : 0 }}>
-              {items.filter((f) => f.kind !== 'image' && f.kind !== 'video').map((f) => {
-                const previewable = ['image', 'video', 'pdf', 'audio'].includes(f.kind) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(f.name);
+              {docs.map((f) => {
                 return (
-                  <div key={f.id} onClick={() => previewable && setViewing(f)} style={{
-                    borderRadius: 'var(--r-md)', overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--border)',
-                    cursor: previewable ? 'pointer' : 'default',
+                  <div key={f.id} className="share-tile" role="button" tabIndex={0} onKeyDown={pressKey} aria-label={f.name} onClick={() => setViewing(f)} onContextMenu={fileMenu(f)} style={{
+                    borderRadius: 'var(--r-md)', overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--border)', cursor: 'pointer',
                   }}>
-                    <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)' }}>
+                    <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', position: 'relative' }}>
                       <ShareThumb token={token} f={f} password={password} owner={isOwner}/>
+                      {dlFile && <HoverDownload onClick={() => dlFile(f)}/>}
                     </div>
                     <div style={{ padding: '8px 10px' }}>
                       <div style={{ fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
@@ -822,9 +848,10 @@ export function PublicSharePage({ token }) {
                 {Array.from({ length: cols }, (_, ci) => media.slice(0, visibleCount).filter((_, i) => i % cols === ci)).map((col, ci) => (
                   <div key={ci} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {col.map((f) => (
-                      <div key={f.id} role="button" tabIndex={0} onKeyDown={pressKey} aria-label={f.name} onClick={() => setViewing(f)}
-                        style={{ cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface-hi)' }}>
+                      <div key={f.id} className="share-tile" role="button" tabIndex={0} onKeyDown={pressKey} aria-label={f.name} onClick={() => setViewing(f)} onContextMenu={fileMenu(f)}
+                        style={{ position: 'relative', cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface-hi)' }}>
                         <MasonryMedia token={token} f={f} password={password}/>
+                        {dlFile && <HoverDownload onClick={() => dlFile(f)}/>}
                       </div>
                     ))}
                   </div>
@@ -835,16 +862,15 @@ export function PublicSharePage({ token }) {
           </>) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {items.map((f) => {
-                const previewable = ['image', 'video', 'pdf', 'audio'].includes(f.kind) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(f.name);
                 return (
                   <div key={f.id} className="nyza-listrow" style={{
                     display: 'flex', alignItems: 'center', gap: 14, padding: '10px 14px',
                     borderRadius: 'var(--r-md)', background: 'var(--surface)', border: '1px solid var(--border)',
-                    cursor: previewable ? 'pointer' : 'default', transition: 'background .15s',
+                    cursor: 'pointer', transition: 'background .15s',
                   }}
-                  onMouseEnter={(e) => { if (previewable) e.currentTarget.style.background = 'var(--surface-hi)'; }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hi)'; }}
                   onMouseLeave={(e) => { e.currentTarget.style.background = 'var(--surface)'; }}
-                  onClick={() => previewable && setViewing(f)}>
+                  onClick={() => setViewing(f)} onContextMenu={fileMenu(f)}>
                     <div style={{ width: 44, height: 44, borderRadius: 8, overflow: 'hidden', flexShrink: 0, background: 'var(--surface-hi)' }}>
                       <ShareThumb token={token} f={f} password={password} owner={isOwner}/>
                     </div>
@@ -867,13 +893,12 @@ export function PublicSharePage({ token }) {
       )}
 
       {viewing && (() => {
-        const gal = items.filter((f) => ['image', 'video', 'pdf', 'audio'].includes(f.kind) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(f.name));
-        const list = gal.length ? gal : [viewing];
+        const list = (viewMode === 'grid' ? [...docs, ...mediaAll] : items).map(forViewer); // every file, in the order shown
         return (
           <MediaViewer
             items={list}
             startIndex={Math.max(0, list.findIndex((x) => x.id === viewing.id))}
-            srcFor={(f) => API.shareFileUrl(token, f.id, password)}
+            srcFor={viewSrc}
             downloadFor={(f) => data.allow_download ? API.shareFileUrl(token, f.id, password, true) : null}
             info={!!data.show_info}
             comments={{
@@ -1405,7 +1430,7 @@ function PortalFolderTile({ folder, onClick, onDownload }) {
   return (
     <div role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} title={folder.name + ' · ' + meta} onClick={onClick}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [{ label: tr('Öffnen'), icon: Ic.folder(15), onClick }, ...(onDownload ? [{ label: tr('Herunterladen'), icon: Ic.download(15), onClick: onDownload }] : [])]); }}
-      className="nyza-folder" style={{ position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18, transition: 'transform .25s cubic-bezier(.2,.8,.2,1)' }}
+      className="nyza-folder share-tile" style={{ position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18, transition: 'transform .25s cubic-bezier(.2,.8,.2,1)' }}
       onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
       <div style={{ position: 'absolute', top: 0, left: 0, width: '46%', height: 28, borderRadius: '13px 13px 0 0', background: `oklch(0.42 ${0.13 * cc} ${h0} / 0.95)` }}/>
@@ -1420,6 +1445,9 @@ function PortalFolderTile({ folder, onClick, onDownload }) {
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div style={{ width: 24, height: 24, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.18)', color: '#fff', backdropFilter: 'blur(6px)', flexShrink: 0 }}>{folder.kind === 'gallery' ? Ic.fileImg(14) : Ic.folder(14)}</div>
+          <span style={{ flex: 1 }}/>
+          {onDownload && <button type="button" className="share-hover" title={tr('Herunterladen')} aria-label={tr('Herunterladen')} onClick={(e) => { e.stopPropagation(); onDownload(); }}
+            style={{ width: 28, height: 28, borderRadius: 9, border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.22)', color: '#fff', cursor: 'pointer', padding: 0 }}>{Ic.download(14)}</button>}
         </div>
         <div style={{ flex: 1 }}/>
         <div style={{ fontSize: 13.5, fontWeight: 650, lineHeight: 1.25, letterSpacing: -0.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textShadow: '0 1px 8px rgba(0,0,0,0.18)' }}>{folder.name}</div>
@@ -1639,14 +1667,12 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
             {openFiles.map((f) => {
               const viewable = typeof f.id === 'number';
               return (
-                <div key={f.id} onClick={() => viewable && setViewing(f)}
-                  onContextMenu={(e) => { if (!viewable) return; e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [
-                    { label: tr('Ansehen'), icon: Ic.eye(15), onClick: () => setViewing(f) },
-                    { label: tr('Herunterladen'), icon: Ic.download(15), onClick: () => { location.href = API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true); } },
-                  ]); }}
+                <div key={f.id} className="share-tile" onClick={() => viewable && setViewing(f)}
+                  onContextMenu={(e) => { if (viewable) openFileMenu(e, () => setViewing(f), () => { location.href = API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true); }); }}
                   style={{ borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface)', cursor: viewable ? 'pointer' : 'default' }}>
-                  <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {f.kind === 'image' && viewable
+                  <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                    {viewable && <HoverDownload onClick={() => { location.href = API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true); }}/>}
+                    {f.kind === 'image' && viewable && !noPreview(f)
                       ? <img src={API.portalUploadFolderThumbUrl(token, current.id, f.id, viewPassword, uploadPw)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
                       : <FileIcon kind={f.kind} size={30} tint={f.hue}/>}
                   </div>
@@ -1659,8 +1685,8 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
       </div>
       {pwPromptModal}
       {viewing && (
-        <MediaViewer items={openFiles.filter((f) => typeof f.id === 'number')} startIndex={Math.max(0, openFiles.filter((f) => typeof f.id === 'number').findIndex((x) => x.id === viewing.id))}
-          srcFor={(f) => API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw)}
+        <MediaViewer items={openFiles.filter((f) => typeof f.id === 'number').map(forViewer)} startIndex={Math.max(0, openFiles.filter((f) => typeof f.id === 'number').findIndex((x) => x.id === viewing.id))}
+          srcFor={(f) => (specialKind(f.name) ? API.portalUploadFolderThumbUrl(token, current.id, f.id, viewPassword, uploadPw) : API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw))}
           downloadFor={(f) => API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true)}
           info={false} onClose={() => setViewing(null)}/>
       )}
@@ -1811,9 +1837,10 @@ export function PublicPortalPage({ token }) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
               {files.map((f) => (
-                <div key={f.id} onClick={() => setViewing(f)} style={{ cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface)' }}>
-                  <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {f.kind === 'image' ? <img src={API.portalThumbUrl(token, f.id, pw)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <FileIcon kind={f.kind} size={30} tint={f.hue}/>}
+                <div key={f.id} className="share-tile" onClick={() => setViewing(f)} onContextMenu={(e) => openFileMenu(e, () => setViewing(f), () => { location.href = API.portalFileUrl(token, f.id, pw, true); })} style={{ cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface)' }}>
+                  <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                    <HoverDownload onClick={() => { location.href = API.portalFileUrl(token, f.id, pw, true); }}/>
+                    {f.kind === 'image' && !noPreview(f) ? <img src={API.portalThumbUrl(token, f.id, pw)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <FileIcon kind={f.kind} size={30} tint={f.hue}/>}
                   </div>
                   <div style={{ padding: '8px 10px', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
                 </div>
@@ -1834,10 +1861,9 @@ export function PublicPortalPage({ token }) {
         )}
       </div>
       {viewing && (() => {
-        const list = files.filter((f) => ['image', 'video', 'pdf', 'audio'].includes(f.kind));
-        const items = list.length ? list : [viewing];
+        const items = files.map(forViewer); // every file opens: text as text, others as a card with the download
         return <MediaViewer items={items} startIndex={Math.max(0, items.findIndex((x) => x.id === viewing.id))}
-          srcFor={(f) => API.portalFileUrl(token, f.id, pw)} downloadFor={(f) => API.portalFileUrl(token, f.id, pw, true)}
+          srcFor={(f) => (specialKind(f.name) ? API.portalThumbUrl(token, f.id, pw) : API.portalFileUrl(token, f.id, pw))} downloadFor={(f) => API.portalFileUrl(token, f.id, pw, true)}
           info={false} onClose={() => setViewing(null)}/>;
       })()}
       <ShareFooter/>

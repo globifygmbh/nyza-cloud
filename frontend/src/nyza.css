@@ -146,6 +146,11 @@ input, textarea {
 .nyza-masonry .gallery-label-btns { z-index: 3; }
 .nyza-masonry > div:hover .gallery-label-btns { opacity: 1 !important; }
 @media (hover: none) { .gallery-label-btns { opacity: 1 !important; } }
+/* Share links and portals: actions on a tile show on hover / keyboard focus, always on touch screens. */
+.share-hover { opacity: 0; transition: opacity .15s; }
+.share-tile:hover .share-hover, .share-tile:focus-within .share-hover, .share-hover:focus-visible { opacity: 1; }
+.share-tile:hover .gallery-label-btns, .share-tile:focus-within .gallery-label-btns { opacity: 1 !important; }
+@media (hover: none) { .share-hover { opacity: 1; } }
 /* Touch devices show the mark buttons permanently (no hover) — keep them small. */
 @media (hover: none) {
   .gallery-label-btns { padding: 3px !important; gap: 4px !important; }

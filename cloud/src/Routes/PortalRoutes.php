@@ -202,7 +202,7 @@ final class PortalRoutes
             'owner' => $o ? ['id' => (int)$o['id'], 'name' => $o['name'], 'has_logo' => !empty($o['logo_path'])] : null,
             'files' => array_map(static fn($f) => [
                 'id' => (int)$f['id'], 'name' => $f['name'], 'kind' => $f['kind'], 'size' => (int)$f['size'],
-                'mime_type' => $f['mime_type'], 'hue' => (int)$f['hue'], 'taken_at' => $f['taken_at'] ?? null, 'created_at' => $f['created_at'] ?? null,
+                'mime_type' => $f['mime_type'], 'hue' => (int)$f['hue'], 'taken_at' => $f['taken_at'] ?? null, 'created_at' => $f['created_at'] ?? null, 'has_poster' => (int)($f['has_poster'] ?? 0),
             ], $files),
             'documents' => self::collectDocuments($p),
             'content_plans' => empty($p['contact_id']) ? [] : ContentPlanRoutes::monthsForContact(\Nyza\WorkspaceContext::of((int)$p['user_id']), (int)$p['contact_id']),
@@ -430,7 +430,7 @@ final class PortalRoutes
             ], $sub->fetchAll()),
             'files' => array_map(static fn($f) => [
                 'id' => (int)$f['id'], 'name' => $f['name'], 'kind' => $f['kind'], 'size' => (int)$f['size'],
-                'hue' => (int)$f['hue'], 'created_at' => $f['created_at'] ?? null,
+                'hue' => (int)$f['hue'], 'created_at' => $f['created_at'] ?? null, 'has_poster' => (int)($f['has_poster'] ?? 0),
             ], $s->fetchAll()),
         ]);
     }
