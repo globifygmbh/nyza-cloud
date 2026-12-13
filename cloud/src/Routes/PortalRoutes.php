@@ -12,7 +12,6 @@ use Nyza\Middleware\AuthMiddleware;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\App;
-use Slim\Psr7\Stream;
 use Slim\Routing\RouteCollectorProxy;
 
 /**
@@ -483,17 +482,8 @@ final class PortalRoutes
         $f->execute([(int)$args['id'], $folderId]);
         $row = $f->fetch();
         if (!$row) return Json::err($res, 'Not found', 404);
-        $abs = Storage::abs($row['storage_path']);
-        if (!is_file($abs)) return Json::err($res, 'Not found', 404);
-        $download = !empty($req->getQueryParams()['download']);
-        $mime = $row['mime_type'] ?: 'application/octet-stream';
-        if (Storage::mustDownload($mime)) $mime = 'application/octet-stream';
-        return $res
-            ->withHeader('Content-Type', $mime)
-            ->withHeader('Content-Disposition', ($download ? 'attachment' : 'inline') . '; filename="' . addslashes((string)$row['name']) . '"')
-            ->withHeader('X-Content-Type-Options', 'nosniff')
-            ->withBody(new Stream(fopen($abs, 'rb')))
-            ->withStatus(200);
+        // Shared streamer: ranges for video players, script-capable types forced to download.
+        return FileRoutes::stream($res, $row, !empty($req->getQueryParams()['download']));
     }
 
     public static function upload(Request $req, Response $res, array $args): Response
@@ -638,17 +628,8 @@ final class PortalRoutes
         $f->execute([$fileId]);
         $row = $f->fetch();
         if (!$row) return Json::err($res, 'Not found', 404);
-        $abs = Storage::abs($row['storage_path']);
-        if (!is_file($abs)) return Json::err($res, 'Not found', 404);
-        $download = !empty($req->getQueryParams()['download']);
-        $mime = $row['mime_type'] ?: 'application/octet-stream';
-        if (Storage::mustDownload($mime)) $mime = 'application/octet-stream';
-        return $res
-            ->withHeader('Content-Type', $mime)
-            ->withHeader('Content-Disposition', ($download ? 'attachment' : 'inline') . '; filename="' . addslashes((string)$row['name']) . '"')
-            ->withHeader('X-Content-Type-Options', 'nosniff')
-            ->withBody(new Stream(fopen($abs, 'rb')))
-            ->withStatus(200);
+        // Shared streamer: ranges for video players, script-capable types forced to download.
+        return FileRoutes::stream($res, $row, !empty($req->getQueryParams()['download']));
     }
 
     // ───── helpers ─────────────────────────────────────────────────────────────

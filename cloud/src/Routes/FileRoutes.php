@@ -1612,6 +1612,9 @@ final class FileRoutes
                 exit;
             }
             $end = min($end, $size - 1);
+            // A player gets the file in 4 MB pieces and asks for the next one itself; whole-file answers kept one
+            // PHP worker per video tile busy until the pool ran dry and the cloud hung. Downloads stay in one go.
+            if (!$download) $end = min($end, $start + 4 * 1024 * 1024 - 1);
             $partial = true;
         }
         $length = $end - $start + 1;

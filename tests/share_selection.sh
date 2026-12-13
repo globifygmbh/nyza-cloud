@@ -64,4 +64,19 @@ q "UPDATE share_links SET selection_max = 0"; put '{"key":"'$K'","password":"pw"
 check "removing still works after the owner lowered the max" '[2]' "$(put '{"key":"'$K'","password":"pw","file_ids":[2]}' | sed -n 's/.*"file_ids":\(\[[0-9,]*\]\).*/\1/p')"
 check "wrong password on the selection endpoint" 401 "$(code "$B?key=$K&p=nope")"
 
+# Video in pieces: a player's open range gets 4 MB, not the whole file (whole-file answers held a PHP worker per
+# video tile until the cloud hung), the next pieces don't count as more downloads, a download stays one piece,
+# and the portal answers ranges too.
+head -c 10485760 /dev/zero > storage/files/big
+q "INSERT INTO files (id,user_id,folder_id,name,size,mime_type,storage_path,kind) VALUES (9,1,1,'clip.mp4',10485760,'video/mp4','big','video')"
+q "INSERT INTO portals (id,user_id,name,token) VALUES (1,1,'P','port1'); INSERT INTO portal_items (portal_id,file_id) VALUES (1,9)"
+F="http://127.0.0.1:$PORT/api/s/gal1/file/9?p=pw"
+hdr() { curl -s -o /dev/null -D - "$@" | tr -d '\r' | grep -i -E '^(HTTP/|content-range:)' | sed -E 's/^HTTP\/[0-9.]+ //; s/^[Cc]ontent-[Rr]ange: //' | tr '\n' ' '; }
+check "an open range gets the first 4 MB" "206 Partial Content bytes 0-4194303/10485760 " "$(hdr -H 'Range: bytes=0-' "$F")"
+check "the next piece follows on" "206 Partial Content bytes 4194304-8388607/10485760 " "$(hdr -H 'Range: bytes=4194304-' "$F")"
+check "the end of the file is answered as asked" "206 Partial Content bytes 9437184-10485759/10485760 " "$(hdr -H 'Range: bytes=9437184-' "$F")"
+check "pieces after the first don't count as downloads" 1 "$(q "SELECT COUNT(*) FROM share_events WHERE type='download' AND file_id=9")"
+check "a download with a range is not cut" "206 Partial Content bytes 0-10485759/10485760 " "$(hdr -H 'Range: bytes=0-' "$F&dl=1")"
+check "the portal answers ranges in pieces too" "206 Partial Content bytes 0-4194303/10485760 " "$(hdr -H 'Range: bytes=0-' "http://127.0.0.1:$PORT/api/portal/port1/file/9")"
+
 exit $fail

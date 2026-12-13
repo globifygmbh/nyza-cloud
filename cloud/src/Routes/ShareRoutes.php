@@ -875,7 +875,10 @@ final class ShareRoutes
         $file = $stmt->fetch();
         if (!$file) return Json::err($res, 'Not found', 404);
 
-        self::logEvent((int)$share['id'], 'download', $fileId, (string)$file['name'], $req);
+        // A player fetches a video in pieces; only the first piece counts as one download.
+        if (!preg_match('/bytes=0*[1-9]/', $req->getHeaderLine('Range'))) {
+            self::logEvent((int)$share['id'], 'download', $fileId, (string)$file['name'], $req);
+        }
 
         // Inline by default so the MediaViewer can preview images/video/PDF in
         // place; force a download only when ?dl=1 is present (the explicit

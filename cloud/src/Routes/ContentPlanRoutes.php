@@ -840,22 +840,10 @@ final class ContentPlanRoutes
         ];
     }
 
+    /** Through the shared streamer: Safari only plays video that answers ranges, and the mime comes from the uploader. */
     private static function stream(array $row, bool $download): Response
     {
-        $abs = Storage::abs((string)$row['path']);
-        if (!is_file($abs)) {
-            http_response_code(404);
-            exit;
-        }
-        while (ob_get_level() > 0) { @ob_end_clean(); }
-        header('Content-Type: ' . ((string)($row['mime'] ?: 'application/octet-stream')));
-        header('Content-Disposition: ' . ($download ? 'attachment' : 'inline')
-            . '; filename="' . addslashes((string)$row['name']) . '"');
-        header('Content-Length: ' . (string)filesize($abs));
-        header('X-Content-Type-Options: nosniff');
-        header('Cache-Control: private, max-age=0, must-revalidate');
-        readfile($abs);
-        exit;
+        return FileRoutes::stream(new \Slim\Psr7\Response(), ['storage_path' => (string)$row['path'], 'mime_type' => (string)$row['mime'], 'name' => (string)$row['name']], $download);
     }
 
     /** ?year=&month= wins; otherwise ?from=&to=; otherwise the current month. */
