@@ -7,7 +7,7 @@ import {
   Ic, Glass, Btn, IconBtn, NyzaWordmark, BrandMark, BrandLogo, FileIcon, PhotoPlaceholder,
   humanSize, applyAccent,
 } from './system.jsx';
-import { Dropzone, UploadRow, MediaViewer, UploadReview, folderTone, DOC_STATUS, PdfViewer, fmtEUR } from './app.jsx';
+import { Dropzone, UploadRow, MediaViewer, UploadReview, folderTone, DOC_STATUS, PdfViewer, fmtEUR, pressKey } from './app.jsx';
 import { uploadClient, uploadPortal, withUploadLock } from './uploads.js';
 import { ensurePoster, setPosterOwner } from './videoposter.js';
 import { toast } from './toast.jsx';
@@ -250,6 +250,23 @@ function ShareThumb({ token, f, password, owner }) {
     <div ref={ref} style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
       <FileIcon kind={f.kind} size={30} tint={f.hue}/>
       {f.kind === 'video' && play}
+    </div>
+  );
+}
+
+// A photo or video in its own aspect ratio, for the masonry columns (gallery links and folders shared as files).
+function MasonryMedia({ token, f, password }) {
+  if (f.kind !== 'video') return <img src={API.shareThumbUrl(token, f.id, password)} alt={f.name} loading="lazy" decoding="async" style={{ width: '100%', display: 'block' }}/>;
+  return (
+    <div style={{ position: 'relative' }}>
+      {Number(f.has_poster)
+        ? <img src={API.shareThumbUrl(token, f.id, password)} alt={f.name} loading="lazy" style={{ width: '100%', display: 'block' }}/>
+        : <video src={API.shareFileUrl(token, f.id, password) + '#t=0.1'} preload="metadata" muted playsInline style={{ width: '100%', display: 'block' }}/>}
+      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+        <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <svg width="18" height="18" viewBox="0 0 14 14" fill="#fff"><path d="M3 1l9 6-9 6z"/></svg>
+        </div>
+      </div>
     </div>
   );
 }
@@ -497,7 +514,7 @@ export function PublicSharePage({ token }) {
               <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 10 }}>{tr('Galerie')}</div>
               {!(data.cover_file_id && mediaAll.find((m) => m.id === data.cover_file_id)) && <h1 className="nyza-gallery-title" style={{ fontFamily: 'var(--font-display)', fontSize: 52, fontWeight: 600, letterSpacing: -1.6, margin: 0, lineHeight: 1.0, wordBreak: 'break-word' }}>{name}</h1>}
               <p style={{ fontSize: 14, color: 'var(--fg-2)', marginTop: 12 }}>
-                {media.length} {media.length === 1 ? 'Medium' : tr('Medien')} · {humanSize(totalSize)}
+                {mediaAll.length === items.length ? <>{media.length} {media.length === 1 ? tr('Medium') : tr('Medien')}</> : <>{items.length} {items.length === 1 ? tr('Datei') : tr('Dateien')}</>} · {humanSize(totalSize)}
                 {data.expires_at && <>{tr(' · bis ')}{new Date(data.expires_at).toLocaleDateString(LOCALE())}</>}
               </p>
             </div>
@@ -566,20 +583,7 @@ export function PublicSharePage({ token }) {
                   return (
                   <div key={f.id} style={{ position: 'relative', cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', outline: picked ? '3px solid var(--accent)' : 'none', outlineOffset: -3 }}
                     onClick={() => { if (selMode) { setSel((s) => { const n = new Set(s); n.has(f.id) ? n.delete(f.id) : n.add(f.id); return n; }); } else { setViewing(f); } }}>
-                    {f.kind === 'video' ? (
-                      <div style={{ position: 'relative' }}>
-                        {Number(f.has_poster)
-                          ? <img src={API.shareThumbUrl(token, f.id, password)} alt={f.name} loading="lazy" style={{ width: '100%', display: 'block' }}/>
-                          : <video src={API.shareFileUrl(token, f.id, password) + '#t=0.1'} preload="metadata" muted playsInline style={{ width: '100%', display: 'block' }}/>}
-                        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
-                          <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <svg width="18" height="18" viewBox="0 0 14 14" fill="#fff"><path d="M3 1l9 6-9 6z"/></svg>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <img src={API.shareThumbUrl(token, f.id, password)} alt={f.name} loading="lazy" decoding="async" style={{ width: '100%', display: 'block' }}/>
-                    )}
+                    <MasonryMedia token={token} f={f} password={password}/>
                     {selMode && (
                       <div style={{ position: 'absolute', top: 8, left: 8, width: 26, height: 26, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: picked ? 'var(--accent-grad)' : 'rgba(0,0,0,0.45)', border: '2px solid ' + (picked ? 'transparent' : 'rgba(255,255,255,0.85)'), color: '#fff', backdropFilter: 'blur(6px)', zIndex: 4 }}>{picked && Ic.check(14)}</div>
                     )}
@@ -710,7 +714,7 @@ export function PublicSharePage({ token }) {
     <div style={{ height: '100%', overflow: 'auto', position: 'relative', zIndex: 1 }}>
       <ShareHeader owner={data.owner} brand={data.brand}/>
 
-      <div className="nyza-share-hero" style={{ padding: '40px 40px 60px', display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 60, alignItems: 'center' }}>
+      <div className="nyza-share-hero" style={{ maxWidth: 1400, margin: '0 auto', padding: '40px 40px 60px', display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 60, alignItems: 'center' }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 11, color: 'var(--accent)', fontWeight: 600, letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ width: 24, height: 1, background: 'var(--accent)' }}/>
@@ -759,7 +763,7 @@ export function PublicSharePage({ token }) {
       </div>
 
       {isFolder && (items.length > 0 || currentSubfolders.length > 0) && (
-        <div className="nyza-share-content" style={{ padding: '0 40px 80px' }}>
+        <div className="nyza-share-content" style={{ maxWidth: 1400, margin: '0 auto', padding: '0 40px 80px' }}>
           {(!atRoot || currentSubfolders.length > 0) && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--fg-3)', flexWrap: 'wrap', marginBottom: 18 }}>
               <span style={{ cursor: 'pointer', color: 'var(--accent)', fontWeight: 540 }} onClick={() => goToDepth(-1)}>{data.folder?.name}</span>
@@ -780,22 +784,22 @@ export function PublicSharePage({ token }) {
             </div>
           )}
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 12 }}>
+          {items.length > 0 && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 12 }}>
             <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>{tr('Inhalt')}</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{items.length} Dateien</span>
+              <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{items.length} {items.length === 1 ? tr('Datei') : tr('Dateien')}</span>
               <div style={{ display: 'flex', padding: 3, borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
                 <IconBtn active={viewMode === 'grid'} onClick={() => setViewMode('grid')} size={30} title={tr('Kacheln')}>{Ic.grid(15)}</IconBtn>
                 <IconBtn active={viewMode === 'list'} onClick={() => setViewMode('list')} size={30} title={tr('Liste')}>{Ic.list(15)}</IconBtn>
               </div>
             </div>
-          </div>
+          </div>}
 
           {levelLoading ? (
             <div style={{ padding: 40, textAlign: 'center', color: 'var(--fg-3)' }}>{Ic.loader(22)}</div>
-          ) : items.length === 0 ? null : viewMode === 'grid' ? (
-            <div className="nyza-share-grid">
-              {items.map((f) => {
+          ) : items.length === 0 ? null : viewMode === 'grid' ? (<>
+            {items.length > mediaAll.length && <div className="nyza-share-grid" style={{ marginBottom: mediaAll.length ? 26 : 0 }}>
+              {items.filter((f) => f.kind !== 'image' && f.kind !== 'video').map((f) => {
                 const previewable = ['image', 'video', 'pdf', 'audio'].includes(f.kind) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(f.name);
                 return (
                   <div key={f.id} onClick={() => previewable && setViewing(f)} style={{
@@ -812,8 +816,23 @@ export function PublicSharePage({ token }) {
                   </div>
                 );
               })}
-            </div>
-          ) : (
+            </div>}
+            {media.length > 0 && (
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                {Array.from({ length: cols }, (_, ci) => media.slice(0, visibleCount).filter((_, i) => i % cols === ci)).map((col, ci) => (
+                  <div key={ci} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {col.map((f) => (
+                      <div key={f.id} role="button" tabIndex={0} onKeyDown={pressKey} aria-label={f.name} onClick={() => setViewing(f)}
+                        style={{ cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface-hi)' }}>
+                        <MasonryMedia token={token} f={f} password={password}/>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+            {visibleCount < media.length && <div ref={sentinelRef} style={{ height: 1 }}/>}
+          </>) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
               {items.map((f) => {
                 const previewable = ['image', 'video', 'pdf', 'audio'].includes(f.kind) || /\.(mp3|wav|ogg|oga|m4a|aac|flac|opus|weba)$/i.test(f.name);
@@ -1376,40 +1395,35 @@ export function PublicFormPage({ token }) {
 }
 
 // ───── Public customer portal (/portal/:token) ──────────────────────────────
-// Folder tile matching the owner's own FolderCard look (gradient header in
-// the folder's own tone, name + item count + size) — read-only, no kebab menu.
+// Folder tile in the app's folder shape (FolderCard: back tab, two sheets, coloured front) — read-only,
+// right-click offers Öffnen/Herunterladen.
 function PortalFolderTile({ folder, onClick, onDownload }) {
   const t = folderTone(folder.tone);
-  const tones = t.h, cc = t.c;
+  const [h0, h1] = t.h, cc = t.c;
+  const n = folder.item_count || 0;
+  const meta = n + ' ' + (n === 1 ? tr('Datei') : tr('Dateien')) + (folder.total_size > 0 ? ' · ' + humanSize(folder.total_size) : '');
   return (
-    <div onClick={onClick}
+    <div role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} title={folder.name + ' · ' + meta} onClick={onClick}
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); openContextMenu(e.clientX, e.clientY, [{ label: tr('Öffnen'), icon: Ic.folder(15), onClick }, ...(onDownload ? [{ label: tr('Herunterladen'), icon: Ic.download(15), onClick: onDownload }] : [])]); }}
-      style={{
-      borderRadius: 'var(--r-lg)', background: 'var(--surface)', border: '1px solid var(--border)',
-      overflow: 'hidden', cursor: 'pointer', transition: 'transform .2s',
-      boxShadow: '0 1px 0 var(--inner-hi) inset, 0 8px 24px -12px rgba(0,0,0,0.25)',
-    }}
-    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; }}
-    onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
+      className="nyza-folder" style={{ position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18, transition: 'transform .25s cubic-bezier(.2,.8,.2,1)' }}
+      onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-3px)'; }}
+      onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; }}>
+      <div style={{ position: 'absolute', top: 0, left: 0, width: '46%', height: 28, borderRadius: '13px 13px 0 0', background: `oklch(0.42 ${0.13 * cc} ${h0} / 0.95)` }}/>
+      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 9, left: '22%', right: '8%', height: 36, borderRadius: 10, background: `color-mix(in oklab, #fff 72%, oklch(0.7 ${0.15 * cc} ${h0}))`, transform: 'rotate(-3deg)', boxShadow: '0 2px 6px rgba(0,0,0,0.12)' }}/>
+      <div className="nyza-folder-sheet" style={{ position: 'absolute', top: 14, left: '14%', right: '15%', height: 36, borderRadius: 10, background: '#fafafc', boxShadow: '0 2px 6px rgba(0,0,0,0.12)' }}/>
       <div style={{
-        height: 100, position: 'relative',
-        background: `linear-gradient(135deg, oklch(0.4 ${0.12 * cc} ${tones[0]} / 0.5), oklch(0.3 ${0.08 * cc} ${tones[1]} / 0.7))`,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        position: 'absolute', top: 22, left: 0, right: 0, bottom: 0, borderRadius: '0 16px 16px 16px', padding: '10px 12px 11px',
+        display: 'flex', flexDirection: 'column', color: '#fff', overflow: 'hidden',
+        background: `linear-gradient(150deg, oklch(0.6 ${0.17 * cc} ${h0} / 0.94), oklch(0.43 ${0.15 * cc} ${h1} / 0.97))`,
+        boxShadow: '0 1px 0 rgba(255,255,255,0.28) inset, 0 14px 30px -16px rgba(0,0,0,0.45)',
+        backdropFilter: 'blur(14px) saturate(150%)', WebkitBackdropFilter: 'blur(14px) saturate(150%)',
       }}>
-        <div style={{
-          width: 52, height: 52, borderRadius: 'var(--r-md)',
-          background: `linear-gradient(135deg, oklch(0.7 ${0.18 * cc} ${tones[0]}), oklch(0.55 ${0.2 * cc} ${tones[1]}))`,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff',
-          boxShadow: '0 1px 0 rgba(255,255,255,0.3) inset, 0 8px 24px -8px oklch(0.65 ' + (0.2 * cc) + ' ' + tones[0] + ' / 0.6)',
-        }}>{Ic.folder(24)}</div>
-      </div>
-      <div style={{ padding: '12px 14px' }}>
-        <div style={{ fontSize: 14, fontWeight: 540, marginBottom: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folder.name}</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--fg-3)' }}>
-          <span>{folder.item_count || 0} Dateien</span>
-          <span style={{ width: 2, height: 2, borderRadius: 1, background: 'var(--fg-4)' }}/>
-          <span>{humanSize(folder.total_size || 0)}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ width: 24, height: 24, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,0.18)', color: '#fff', backdropFilter: 'blur(6px)', flexShrink: 0 }}>{folder.kind === 'gallery' ? Ic.fileImg(14) : Ic.folder(14)}</div>
         </div>
+        <div style={{ flex: 1 }}/>
+        <div style={{ fontSize: 13.5, fontWeight: 650, lineHeight: 1.25, letterSpacing: -0.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textShadow: '0 1px 8px rgba(0,0,0,0.18)' }}>{folder.name}</div>
+        <div style={{ marginTop: 3, fontSize: 11.5, color: 'rgba(255,255,255,0.8)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</div>
       </div>
     </div>
   );

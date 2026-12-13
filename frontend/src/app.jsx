@@ -35,7 +35,7 @@ export const PdfViewer = lazyReload(() => import('./pdfviewer.jsx'));
 
 // Track viewport for mobile-responsive chrome.
 // Enter/Space on a role="button" element that can't be a real <button> (it holds other buttons, e.g. the ⋯ menu).
-function pressKey(e) {
+export function pressKey(e) {
   if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); e.currentTarget.click(); }
 }
 
