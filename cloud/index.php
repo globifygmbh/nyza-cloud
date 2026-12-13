@@ -12,6 +12,10 @@ declare(strict_types=1);
 
 require __DIR__ . '/vendor/autoload.php';
 
+// Nothing here belongs in a search engine: share links, portals and their files stay private even when a link leaks.
+// A plain header() so it also reaches the downloads and ZIPs that stream past the Slim response.
+header('X-Robots-Tag: noindex, nofollow');
+
 use Nyza\Config;
 use Nyza\Json;
 use Nyza\Middleware\CorsMiddleware;
