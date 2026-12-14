@@ -50,6 +50,7 @@ T=(-H "Authorization: Bearer $(login t@t.local)")
 J=(-H 'Content-Type: application/json')
 
 check "older items of the team member now belong to the folder's owner, two levels down" "1,1,1" "$(q "SELECT GROUP_CONCAT(user_id ORDER BY id) FROM (SELECT id, user_id FROM folders WHERE id IN (11,12) UNION ALL SELECT id, user_id FROM files WHERE id = 20) t")"
+check "who uploaded them is remembered" 2 "$(q "SELECT created_by FROM files WHERE id = 20")"
 check "their storage moved along" "100,0" "$(q "SELECT GROUP_CONCAT(storage_used ORDER BY id) FROM users WHERE id IN (1,2)")"
 
 KUNDEN=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"name":"Kunden","kind":"normal","tone":"violet"}' $B/api/folders | j '$d["folder"]["id"]')
@@ -74,6 +75,13 @@ check "someone it isn't shared with can't open the folder or the photo" "404 404
 check "nor make a folder in it" 404 "$(code "${X[@]}" "${J[@]}" -X POST -d '{"name":"Fremd","kind":"normal","tone":"violet","parent_id":'$KUNDEN'}' $B/api/folders)"
 check "nor upload into it, in one go or in pieces" "404 404" "$(code "${X[@]}" -F "folder_id=$KUNDEN" -F "file=@$TMP/foto.jpg;type=image/jpeg" $B/api/files) $(code "${X[@]}" "${J[@]}" -X POST -d '{"file_name":"a.jpg","total_size":6,"folder_id":'$KUNDEN'}' $B/api/files/chunk/init)"
 check "nothing of theirs landed there" 0 "$(q "SELECT COUNT(*) FROM folders WHERE name = 'Fremd'")"
+# Team members handle their own uploads: replace them with a new version, delete them; not other people's files.
+mkdir -p "$TMP/v2"; echo neu > "$TMP/v2/foto.jpg"
+check "uploading the same name again replaces the photo (same file, new content)" "$FOTO neu" "$(curl -s "${M[@]}" -F "folder_id=$NEU" -F "file=@$TMP/v2/foto.jpg;type=image/jpeg" $B/api/files | j '$d["file"]["id"]') $(curl -s "${M[@]}" $B/api/files/$FOTO/raw)"
+OWN=$(curl -s "${O[@]}" -F "folder_id=$NEU" -F "file=@$TMP/pack.zip;type=application/zip;filename=vom-chef.zip" $B/api/files | j '$d["file"]["id"]')
+check "a team member can't delete the owner's file" 404 "$(code "${M[@]}" -X DELETE $B/api/files/$OWN)"
+check "nor another team member's upload" 404 "$(code "${T[@]}" -X DELETE $B/api/files/$FOTO)"
+check "but their own upload, into the owner's trash" "200 1 1" "$(code "${M[@]}" -X DELETE $B/api/files/$FOTO) $(q "SELECT deleted_at IS NOT NULL FROM files WHERE id = $FOTO") $(q "SELECT user_id FROM files WHERE id = $FOTO")"
 # A share link of the folder opens a subfolder someone else made in it.
 q "INSERT INTO folders (id, user_id, parent_id, name) VALUES (30, 2, $KUNDEN, 'Von wem auch immer')"
 TOK=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"folder_id":'$KUNDEN',"allow_download":true}' $B/api/shares | j '($d["share"] ?? $d)["token"]')

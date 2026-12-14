@@ -709,7 +709,7 @@ final class FileRoutes
         if ($existing) {
             $id = self::replaceWithVersion($uid, $existing, $rel, $mime, $size);
         } else {
-            $id = self::insertFile($uid, $folder, $name, $rel, $mime, $size, null, null);
+            $id = self::insertFile($uid, $folder, $name, $rel, $mime, $size, null, null, (int)$req->getAttribute('uid'));
         }
         return Json::ok($res, ['file' => self::fetchOne($uid, $id)], 201);
     }
@@ -739,7 +739,7 @@ final class FileRoutes
         $rel = Storage::relPath($uid, $name);
         file_put_contents(Storage::abs($rel), $content);
         $mime = str_ends_with(strtolower($name), '.md') ? 'text/markdown' : 'text/plain';
-        $id = self::insertFile($uid, $folder, $name, $rel, $mime, $size, null, null);
+        $id = self::insertFile($uid, $folder, $name, $rel, $mime, $size, null, null, (int)$req->getAttribute('uid'));
         return Json::ok($res, ['file' => self::fetchOne($uid, $id)], 201);
     }
 
@@ -996,7 +996,7 @@ final class FileRoutes
             // Extracted files version same-named siblings just like normal uploads.
             $existing = self::existingInFolder($uid, $folderId, $leaf);
             if ($existing) self::replaceWithVersion($uid, $existing, $rel, $mime, $size);
-            else self::insertFile($uid, $folderId, $leaf, $rel, $mime, $size, null, null);
+            else self::insertFile($uid, $folderId, $leaf, $rel, $mime, $size, null, null, (int)$req->getAttribute('uid'));
             $count++;
         }
         $zip->close();
@@ -1194,7 +1194,7 @@ final class FileRoutes
         if ($existing) {
             $id = self::replaceWithVersion($uid, $existing, $rel, $mime, (int)$s['total_size']);
         } else {
-            $id = self::insertFile($uid, $folder, $name, $rel, $mime, (int)$s['total_size'], null, null);
+            $id = self::insertFile($uid, $folder, $name, $rel, $mime, (int)$s['total_size'], null, null, (int)$req->getAttribute('uid'));
         }
         return Json::ok($res, ['file' => self::fetchOne($uid, $id)], 201);
     }
@@ -1227,11 +1227,19 @@ final class FileRoutes
     public static function delete(Request $req, Response $res, array $args): Response
     {
         $uid = (int)$req->getAttribute('uid');
-        $f = self::fetchOne($uid, (int)$args['id']);
-        if (!$f) return Json::err($res, 'Not found', 404);
-        Database::pdo()->prepare('UPDATE files SET deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
-            ->execute([(int)$args['id'], $uid]);
+        $id = (int)$args['id'];
+        if (!self::fetchOne($uid, $id) && !self::ownUpload($uid, $id)) return Json::err($res, 'Not found', 404);
+        // Into the owner's trash, also when the uploader deletes it, so the owner can still get it back.
+        Database::pdo()->prepare('UPDATE files SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$id]);
         return Json::ok($res, ['ok' => true, 'trashed' => true]);
+    }
+
+    /** True when $uid uploaded file $id into a folder shared with them: it is the folder owner's, but still theirs to delete. */
+    private static function ownUpload(int $uid, int $id): bool
+    {
+        $s = Database::pdo()->prepare('SELECT 1 FROM files WHERE id = ? AND created_by = ? AND deleted_at IS NULL');
+        $s->execute([$id, $uid]);
+        return (bool)$s->fetch() && InternalShareRoutes::accessibleFile($uid, $id);
     }
 
     public static function restore(Request $req, Response $res, array $args): Response
@@ -1317,7 +1325,7 @@ final class FileRoutes
         return !$row || (int)$row['storage_used'] + $size <= (int)$row['storage_quota'];
     }
 
-    private static function insertFile(int $uid, ?int $folder, string $name, string $rel, string $mime, int $size, ?int $linkId, ?string $uploaderName): int
+    private static function insertFile(int $uid, ?int $folder, string $name, string $rel, string $mime, int $size, ?int $linkId, ?string $uploaderName, ?int $createdBy = null): int
     {
         $pdo = Database::pdo();
         $kind = Storage::kindFromMime($mime);
@@ -1329,9 +1337,9 @@ final class FileRoutes
         // when the shot was taken, not when it landed on the server.
         $takenAt = self::extractTakenAt(Storage::abs($rel), $mime);
         $pdo->prepare(
-            'INSERT INTO files (user_id, folder_id, name, storage_path, mime_type, size, kind, hue, upload_link_id, uploader_name, taken_at) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        )->execute([$uid, $folder, $name, $rel, $mime, $size, $kind, $hue, $linkId, $uploaderName, $takenAt]);
+            'INSERT INTO files (user_id, folder_id, name, storage_path, mime_type, size, kind, hue, upload_link_id, uploader_name, taken_at, created_by) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$uid, $folder, $name, $rel, $mime, $size, $kind, $hue, $linkId, $uploaderName, $takenAt, $createdBy]);
         $id = (int)$pdo->lastInsertId();
         $pdo->prepare('UPDATE users SET storage_used = storage_used + ? WHERE id = ?')->execute([$size, $uid]);
         $pdo->prepare("INSERT INTO activity (user_id, kind, payload) VALUES (?, 'file_uploaded', ?)")
