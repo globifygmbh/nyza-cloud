@@ -5,6 +5,10 @@
 export const BASE = (typeof window !== 'undefined' && window.NYZA_BASE) || '';
 
 const url = (p) => BASE + p;
+// File addresses take the file object where there is one: its size goes in as a version, so a file replaced under
+// the same name (same id, new content) is fetched fresh instead of shown from the browser's cache (thumbs: a day).
+const fid = (f) => (f && typeof f === 'object' ? f.id : f);
+const fv = (f) => (f && typeof f === 'object' && f.size != null ? 'v=' + f.size : '');
 const ledgerQ = (year, opts = {}) => '?year=' + year + (opts.month ? '&month=' + opts.month : '') + (opts.quarter ? '&quarter=' + opts.quarter : '');
 
 export function getToken() {
@@ -245,9 +249,10 @@ export const API = {
   uploadFile:  (file, folderId, onProgress, signal, mode) =>
     upload('/api/files', file, { folder_id: folderId, mode }, onProgress, signal),
   deleteFile:  (id) => request('/api/files/' + id, { method: 'DELETE' }),
-  fileRawUrl:  (id) => url('/api/files/' + id + '/raw'),
+  fileRawUrl:  (f) => url('/api/files/' + fid(f) + '/raw'),
+  fileV:       (f) => (fv(f) ? '&' + fv(f) : ''),
   zipUrl:      (ids) => url('/api/zip/files') + '?ids=' + ids.join(',') + '&token=' + (getToken() || ''),
-  thumbUrl:    (id) => url('/api/files/' + id + '/thumb') + '?token=' + (getToken() || '') + ekParam(),
+  thumbUrl:    (f) => url('/api/files/' + fid(f) + '/thumb') + '?token=' + (getToken() || '') + ekParam() + (fv(f) ? '&' + fv(f) : ''),
   openEncFolder: (id, password) => request('/api/folders/' + id + '/open', { method: 'POST', body: { password } }),
   setPoster:   (id, blob) => { const fd = new FormData(); fd.append('poster', blob, 'poster.jpg'); return request('/api/files/' + id + '/poster', { method: 'POST', body: fd }); },
   unzipFile:   (id) => request('/api/files/' + id + '/unzip', { method: 'POST', body: {} }),
@@ -329,16 +334,19 @@ export const API = {
     request('/api/s/' + token + '/folder/' + fid + (password ? '?p=' + encodeURIComponent(password) : ''), { skipAuth: true }),
   // download=true forces an attachment (the explicit Download buttons);
   // omit it for inline preview in the MediaViewer.
-  shareFileUrl: (token, fileId, password, download = false) => {
+  shareFileUrl: (token, f, password, download = false) => {
     const qs = [];
     if (password) qs.push('p=' + encodeURIComponent(password));
     if (download) qs.push('dl=1');
-    return url('/api/s/' + token + '/file/' + fileId + (qs.length ? '?' + qs.join('&') : ''));
+    if (fv(f)) qs.push(fv(f));
+    return url('/api/s/' + token + '/file/' + fid(f) + (qs.length ? '?' + qs.join('&') : ''));
   },
   shareZipUrl: (token, password, ids, folderId) =>
     url('/api/s/' + token + '/zip') + '?' + [password ? 'p=' + encodeURIComponent(password) : '', (ids && ids.length) ? 'ids=' + ids.join(',') : '', folderId ? 'folder=' + folderId : ''].filter(Boolean).join('&'),
-  shareThumbUrl: (token, fileId, password) =>
-    url('/api/s/' + token + '/file/' + fileId + '/thumb' + (password ? '?p=' + encodeURIComponent(password) : '')),
+  shareThumbUrl: (token, f, password) => {
+    const qs = [password ? 'p=' + encodeURIComponent(password) : '', fv(f)].filter(Boolean);
+    return url('/api/s/' + token + '/file/' + fid(f) + '/thumb' + (qs.length ? '?' + qs.join('&') : ''));
+  },
 
   // Upload links (owner)
   uploadLinks:      () => request('/api/upload-links'),
@@ -596,8 +604,8 @@ export const API = {
   portalRemoveItem: (id, itemId) => request('/api/portals/' + id + '/items/' + itemId, { method: 'DELETE' }),
   publicPortal:   (token, pw) => request('/api/portal/' + token + (pw ? '?p=' + encodeURIComponent(pw) : ''), { skipAuth: true }),
   portalUnlock:   (token, password) => request('/api/portal/' + token + '/unlock', { method: 'POST', body: { password }, skipAuth: true }),
-  portalFileUrl:  (token, id, pw, dl) => url('/api/portal/' + token + '/file/' + id) + '?' + [pw ? 'p=' + encodeURIComponent(pw) : '', dl ? 'download=1' : ''].filter(Boolean).join('&'),
-  portalThumbUrl: (token, id, pw) => url('/api/portal/' + token + '/file/' + id + '/thumb') + (pw ? '?p=' + encodeURIComponent(pw) : ''),
+  portalFileUrl:  (token, f, pw, dl) => url('/api/portal/' + token + '/file/' + fid(f)) + '?' + [pw ? 'p=' + encodeURIComponent(pw) : '', dl ? 'download=1' : '', fv(f)].filter(Boolean).join('&'),
+  portalThumbUrl: (token, f, pw) => url('/api/portal/' + token + '/file/' + fid(f) + '/thumb') + '?' + [pw ? 'p=' + encodeURIComponent(pw) : '', fv(f)].filter(Boolean).join('&'),
   portalZipUrl:   (token, pw, ids) => url('/api/portal/' + token + '/zip') + '?' + [pw ? 'p=' + encodeURIComponent(pw) : '', (ids && ids.length) ? 'ids=' + ids.join(',') : ''].filter(Boolean).join('&'),
   portalDocUrl:   (token, docId, pw, dl) => url('/api/portal/' + token + '/doc/' + docId) + '?' + [pw ? 'p=' + encodeURIComponent(pw) : '', dl ? 'download=1' : ''].filter(Boolean).join('&'),
   // Embedded portal upload — separate password + folder allow-list from the portal's own view password.
@@ -617,10 +625,10 @@ export const API = {
   // Read-only browsing of an allowed upload folder's existing contents.
   portalUploadFolderFiles: (token, folderId, uploadPw, viewPw) =>
     request('/api/portal/' + token + '/upload-folder/' + folderId + '?' + [viewPw ? 'p=' + encodeURIComponent(viewPw) : '', uploadPw ? 'up=' + encodeURIComponent(uploadPw) : ''].filter(Boolean).join('&'), { skipAuth: true }),
-  portalUploadFolderFileUrl: (token, folderId, fileId, viewPw, uploadPw, dl) =>
-    url('/api/portal/' + token + '/upload-folder/' + folderId + '/file/' + fileId) + '?' + [viewPw ? 'p=' + encodeURIComponent(viewPw) : '', uploadPw ? 'up=' + encodeURIComponent(uploadPw) : '', dl ? 'download=1' : ''].filter(Boolean).join('&'),
-  portalUploadFolderThumbUrl: (token, folderId, fileId, viewPw, uploadPw) =>
-    url('/api/portal/' + token + '/upload-folder/' + folderId + '/file/' + fileId + '/thumb') + '?' + [viewPw ? 'p=' + encodeURIComponent(viewPw) : '', uploadPw ? 'up=' + encodeURIComponent(uploadPw) : ''].filter(Boolean).join('&'),
+  portalUploadFolderFileUrl: (token, folderId, f, viewPw, uploadPw, dl) =>
+    url('/api/portal/' + token + '/upload-folder/' + folderId + '/file/' + fid(f)) + '?' + [viewPw ? 'p=' + encodeURIComponent(viewPw) : '', uploadPw ? 'up=' + encodeURIComponent(uploadPw) : '', dl ? 'download=1' : '', fv(f)].filter(Boolean).join('&'),
+  portalUploadFolderThumbUrl: (token, folderId, f, viewPw, uploadPw) =>
+    url('/api/portal/' + token + '/upload-folder/' + folderId + '/file/' + fid(f) + '/thumb') + '?' + [viewPw ? 'p=' + encodeURIComponent(viewPw) : '', uploadPw ? 'up=' + encodeURIComponent(uploadPw) : '', fv(f)].filter(Boolean).join('&'),
   portalUploadFolderCreate: (token, folderId, name, uploadPw, viewPw) =>
     request('/api/portal/' + token + '/upload-folder/' + folderId + '/subfolder', { method: 'POST', body: { name, upload_password: uploadPw, password: viewPw }, skipAuth: true }),
   // ───── Textbausteine (snippets) ─────

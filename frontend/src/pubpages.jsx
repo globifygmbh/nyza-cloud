@@ -242,7 +242,7 @@ function ShareThumb({ token, f, password, owner }) {
     </div>
   );
   if ((f.kind === 'image' || ((f.kind === 'video' || f.kind === 'pdf') && hasPoster)) && ok) {
-    const src = API.shareThumbUrl(token, f.id, password);
+    const src = API.shareThumbUrl(token, f, password);
     const img = <img src={made ? src + (src.includes('?') ? '&' : '?') + 'p=1' : src} alt={f.name} loading="lazy" onError={() => setOk(false)}
       style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: f.kind === 'pdf' ? 'top' : 'center', display: 'block' }}/>;
     return f.kind === 'video' ? <div style={{ position: 'relative', width: '100%', height: '100%' }}>{img}{play}</div> : img;
@@ -257,12 +257,12 @@ function ShareThumb({ token, f, password, owner }) {
 
 // A photo or video in its own aspect ratio, for the masonry columns (gallery links and folders shared as files).
 function MasonryMedia({ token, f, password }) {
-  if (f.kind !== 'video') return <img src={API.shareThumbUrl(token, f.id, password)} alt={f.name} loading="lazy" decoding="async" style={{ width: '100%', display: 'block' }}/>;
+  if (f.kind !== 'video') return <img src={API.shareThumbUrl(token, f, password)} alt={f.name} loading="lazy" decoding="async" style={{ width: '100%', display: 'block' }}/>;
   return (
     <div style={{ position: 'relative' }}>
       {Number(f.has_poster)
-        ? <img src={API.shareThumbUrl(token, f.id, password)} alt={f.name} loading="lazy" style={{ width: '100%', display: 'block' }}/>
-        : <video src={API.shareFileUrl(token, f.id, password) + '#t=0.1'} preload="metadata" muted playsInline style={{ width: '100%', display: 'block' }}/>}
+        ? <img src={API.shareThumbUrl(token, f, password)} alt={f.name} loading="lazy" style={{ width: '100%', display: 'block' }}/>
+        : <video src={API.shareFileUrl(token, f, password) + '#t=0.1'} preload="metadata" muted playsInline style={{ width: '100%', display: 'block' }}/>}
       <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
         <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <svg width="18" height="18" viewBox="0 0 14 14" fill="#fff"><path d="M3 1l9 6-9 6z"/></svg>
@@ -397,10 +397,10 @@ export function PublicSharePage({ token }) {
   // Sort media newest-first by capture time (EXIF taken_at) → upload date.
   const capAt = (f) => { const s = f.taken_at || f.created_at || ''; const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? 0 : d.getTime(); };
   const isMedia = (f) => (f.kind === 'image' || f.kind === 'video') && !noPreview(f);
-  const viewSrc = (f) => (specialKind(f.name) ? API.shareThumbUrl(token, f.id, password) : API.shareFileUrl(token, f.id, password)); // thumb = the stored preview
+  const viewSrc = (f) => (specialKind(f.name) ? API.shareThumbUrl(token, f, password) : API.shareFileUrl(token, f, password)); // thumb = the stored preview
   const mediaAll = items.filter(isMedia).sort((a, b) => capAt(a) - capAt(b));
   const docs = items.filter((f) => !isMedia(f));
-  const dlFile = data.allow_download ? (f) => { location.href = API.shareFileUrl(token, f.id, password, true); } : null;
+  const dlFile = data.allow_download ? (f) => { location.href = API.shareFileUrl(token, f, password, true); } : null;
   const fileMenu = (f) => (e) => openFileMenu(e, () => setViewing(f), dlFile && (() => dlFile(f)));
   const media = mediaAll.filter((f) => (!labelFilter || f.label === labelFilter) && (!showPicks || picks.has(f.id)));
   const labelCount = {};
@@ -528,7 +528,7 @@ export function PublicSharePage({ token }) {
         {(() => { const cv = data.cover_file_id && mediaAll.find((m) => m.id === data.cover_file_id); return cv ? (
           <div style={{ maxWidth: 1400, margin: '0 auto', padding: '24px 28px 0' }}>
             <div style={{ position: 'relative', borderRadius: 'var(--r-xl)', overflow: 'hidden', maxHeight: 420 }}>
-              <img src={API.shareFileUrl(token, cv.id, password)} alt={name} style={{ width: '100%', maxHeight: 420, objectFit: 'cover', display: 'block' }}/>
+              <img src={API.shareFileUrl(token, cv, password)} alt={name} style={{ width: '100%', maxHeight: 420, objectFit: 'cover', display: 'block' }}/>
               <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.6), transparent 55%)' }}/>
               <h1 className="nyza-gallery-title" style={{ position: 'absolute', left: 28, bottom: 20, right: 28, color: '#fff', fontFamily: 'var(--font-display)', fontSize: 48, fontWeight: 600, letterSpacing: -1.4, margin: 0, lineHeight: 1, wordBreak: 'break-word', textShadow: '0 2px 20px rgba(0,0,0,0.5)' }}>{name}</h1>
             </div>
@@ -655,7 +655,7 @@ export function PublicSharePage({ token }) {
                     <div style={{ fontSize: 13.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
                     <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>{humanSize(f.size)}</div>
                   </div>
-                  {data.allow_download && <Btn variant="glass" size="sm" icon={Ic.download(13)} onClick={(e) => { e.stopPropagation(); location.href = API.shareFileUrl(token, f.id, password, true); }}>Download</Btn>}
+                  {data.allow_download && <Btn variant="glass" size="sm" icon={Ic.download(13)} onClick={(e) => { e.stopPropagation(); location.href = API.shareFileUrl(token, f, password, true); }}>Download</Btn>}
                 </div>
               ))}
             </div>
@@ -669,7 +669,7 @@ export function PublicSharePage({ token }) {
           return (
             <MediaViewer items={list} startIndex={Math.max(0, list.findIndex((x) => x.id === viewing.id))}
               srcFor={viewSrc}
-              downloadFor={(f) => data.allow_download ? API.shareFileUrl(token, f.id, password, true) : null}
+              downloadFor={(f) => data.allow_download ? API.shareFileUrl(token, f, password, true) : null}
               info={!!data.show_info}
               comments={{
                 load: (f) => API.shareComments(token, f.id, password).then((d) => d.comments || []),
@@ -731,7 +731,7 @@ export function PublicSharePage({ token }) {
           <IconBtn size={38} title={tr('Herunterladen')} onClick={() => { location.href = dl; }}>{Ic.download(18)}</IconBtn>
         </div>
         <Suspense fallback={<CenteredLoader/>}>
-          <PdfViewer src={API.shareFileUrl(token, data.file.id, password)} name={data.file.name} style={{ flex: 1 }}/>
+          <PdfViewer src={API.shareFileUrl(token, data.file, password)} name={data.file.name} style={{ flex: 1 }}/>
         </Suspense>
       </div>
     );
@@ -880,7 +880,7 @@ export function PublicSharePage({ token }) {
                     </div>
                     {data.allow_download && (
                       <Btn variant="glass" size="sm" icon={Ic.download(13)}
-                        onClick={(e) => { e.stopPropagation(); location.href = API.shareFileUrl(token, f.id, password, true); }}>
+                        onClick={(e) => { e.stopPropagation(); location.href = API.shareFileUrl(token, f, password, true); }}>
                         Download
                       </Btn>
                     )}
@@ -899,7 +899,7 @@ export function PublicSharePage({ token }) {
             items={list}
             startIndex={Math.max(0, list.findIndex((x) => x.id === viewing.id))}
             srcFor={viewSrc}
-            downloadFor={(f) => data.allow_download ? API.shareFileUrl(token, f.id, password, true) : null}
+            downloadFor={(f) => data.allow_download ? API.shareFileUrl(token, f, password, true) : null}
             info={!!data.show_info}
             comments={{
               load: (f) => API.shareComments(token, f.id, password).then((d) => d.comments || []),
@@ -1668,12 +1668,12 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
               const viewable = typeof f.id === 'number';
               return (
                 <div key={f.id} className="share-tile" onClick={() => viewable && setViewing(f)}
-                  onContextMenu={(e) => { if (viewable) openFileMenu(e, () => setViewing(f), () => { location.href = API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true); }); }}
+                  onContextMenu={(e) => { if (viewable) openFileMenu(e, () => setViewing(f), () => { location.href = API.portalUploadFolderFileUrl(token, current.id, f, viewPassword, uploadPw, true); }); }}
                   style={{ borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface)', cursor: viewable ? 'pointer' : 'default' }}>
                   <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-                    {viewable && <HoverDownload onClick={() => { location.href = API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true); }}/>}
+                    {viewable && <HoverDownload onClick={() => { location.href = API.portalUploadFolderFileUrl(token, current.id, f, viewPassword, uploadPw, true); }}/>}
                     {f.kind === 'image' && viewable && !noPreview(f)
-                      ? <img src={API.portalUploadFolderThumbUrl(token, current.id, f.id, viewPassword, uploadPw)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
+                      ? <img src={API.portalUploadFolderThumbUrl(token, current.id, f, viewPassword, uploadPw)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
                       : <FileIcon kind={f.kind} size={30} tint={f.hue}/>}
                   </div>
                   <div style={{ padding: '8px 10px', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
@@ -1686,8 +1686,8 @@ function PortalUploadPanel({ token, portalName, viewPassword, requiresUploadPass
       {pwPromptModal}
       {viewing && (
         <MediaViewer items={openFiles.filter((f) => typeof f.id === 'number').map(forViewer)} startIndex={Math.max(0, openFiles.filter((f) => typeof f.id === 'number').findIndex((x) => x.id === viewing.id))}
-          srcFor={(f) => (specialKind(f.name) ? API.portalUploadFolderThumbUrl(token, current.id, f.id, viewPassword, uploadPw) : API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw))}
-          downloadFor={(f) => API.portalUploadFolderFileUrl(token, current.id, f.id, viewPassword, uploadPw, true)}
+          srcFor={(f) => (specialKind(f.name) ? API.portalUploadFolderThumbUrl(token, current.id, f, viewPassword, uploadPw) : API.portalUploadFolderFileUrl(token, current.id, f, viewPassword, uploadPw))}
+          downloadFor={(f) => API.portalUploadFolderFileUrl(token, current.id, f, viewPassword, uploadPw, true)}
           info={false} onClose={() => setViewing(null)}/>
       )}
     </div>
@@ -1837,10 +1837,10 @@ export function PublicPortalPage({ token }) {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 12 }}>
               {files.map((f) => (
-                <div key={f.id} className="share-tile" onClick={() => setViewing(f)} onContextMenu={(e) => openFileMenu(e, () => setViewing(f), () => { location.href = API.portalFileUrl(token, f.id, pw, true); })} style={{ cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface)' }}>
+                <div key={f.id} className="share-tile" onClick={() => setViewing(f)} onContextMenu={(e) => openFileMenu(e, () => setViewing(f), () => { location.href = API.portalFileUrl(token, f, pw, true); })} style={{ cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface)' }}>
                   <div style={{ aspectRatio: '1/1', background: 'var(--surface-hi)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-                    <HoverDownload onClick={() => { location.href = API.portalFileUrl(token, f.id, pw, true); }}/>
-                    {f.kind === 'image' && !noPreview(f) ? <img src={API.portalThumbUrl(token, f.id, pw)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <FileIcon kind={f.kind} size={30} tint={f.hue}/>}
+                    <HoverDownload onClick={() => { location.href = API.portalFileUrl(token, f, pw, true); }}/>
+                    {f.kind === 'image' && !noPreview(f) ? <img src={API.portalThumbUrl(token, f, pw)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/> : <FileIcon kind={f.kind} size={30} tint={f.hue}/>}
                   </div>
                   <div style={{ padding: '8px 10px', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>
                 </div>
@@ -1863,7 +1863,7 @@ export function PublicPortalPage({ token }) {
       {viewing && (() => {
         const items = files.map(forViewer); // every file opens: text as text, others as a card with the download
         return <MediaViewer items={items} startIndex={Math.max(0, items.findIndex((x) => x.id === viewing.id))}
-          srcFor={(f) => (specialKind(f.name) ? API.portalThumbUrl(token, f.id, pw) : API.portalFileUrl(token, f.id, pw))} downloadFor={(f) => API.portalFileUrl(token, f.id, pw, true)}
+          srcFor={(f) => (specialKind(f.name) ? API.portalThumbUrl(token, f, pw) : API.portalFileUrl(token, f, pw))} downloadFor={(f) => API.portalFileUrl(token, f, pw, true)}
           info={false} onClose={() => setViewing(null)}/>;
       })()}
       <ShareFooter/>

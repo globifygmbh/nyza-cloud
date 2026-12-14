@@ -68,8 +68,8 @@ function useMinWidth(px) {
 // Authenticated media URL — <img>/<video>/<iframe> can't send an Authorization
 // header, so the JWT rides along as ?token= (backend Auth::fromRequest accepts
 // it as a fallback).
-const fileSrc = (id) => API.fileRawUrl(id) + '?token=' + (getToken() || '') + ekParam();
-const fileDownload = (id) => API.fileRawUrl(id) + '?token=' + (getToken() || '') + ekParam();
+const fileSrc = (f) => API.fileRawUrl(f) + '?token=' + (getToken() || '') + ekParam() + API.fileV(f);
+const fileDownload = (f) => API.fileRawUrl(f) + '?token=' + (getToken() || '') + ekParam() + API.fileV(f);
 
 // Textual files the in-app viewer can show (and, for owners, edit).
 const TEXT_EXT = ['txt','md','markdown','csv','tsv','log','json','xml','yml','yaml','ini','conf','cfg','env','js','jsx','ts','tsx','css','scss','less','html','htm','sql','py','rb','go','rs','java','c','cpp','h','hpp','sh','bash'];
@@ -239,7 +239,7 @@ export function MediaViewer({ file, src, downloadHref, items, startIndex = 0, sr
   const [idx, setIdx] = useState(startIndex);
   const cur = gallery ? items[idx] : file;
   // RAW / PSD / HEIC: the browser can't show the original, so the viewer shows the stored preview (download stays the original).
-  const curSrc = specialKind(cur.name) && cur.id && Number(cur.has_poster) && getToken() ? API.thumbUrl(cur.id) + '&p=1' : gallery ? srcFor(cur) : src;
+  const curSrc = specialKind(cur.name) && cur.id && Number(cur.has_poster) && getToken() ? API.thumbUrl(cur) + '&p=1' : gallery ? srcFor(cur) : src;
   const curDl = gallery ? (downloadFor ? downloadFor(cur) : null) : downloadHref;
   const touch = useRef(null);
   const textual = isTextFile(cur);
@@ -2671,7 +2671,7 @@ function FileTile({ file, selected, selecting, onActivate, onContext, onToggleSe
             placeholder={<FileIcon kind={file.kind} size={26} tint={file.hue}/>}
             fallback={<div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6 }}><FileIcon kind={file.kind} size={26} tint={file.hue}/><span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, color: 'var(--fg-3)' }}>{file.name.split('.').pop().toUpperCase()}</span></div>}/>
         ) : isImage ? (
-          <img src={API.thumbUrl(file.id)} alt={file.name} loading="lazy"
+          <img src={API.thumbUrl(file)} alt={file.name} loading="lazy"
             onError={() => setImgOk(false)}
             style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}/>
         ) : file.kind === 'video' ? (
@@ -3149,7 +3149,7 @@ function PosterThumb({ file, style, fallback, placeholder }) {
   }, [file.id, poster]);
   if (poster) {
     // A 404 here means the server dropped a blank poster: capture a new one.
-    return <img src={API.thumbUrl(file.id) + '&p=1'} alt={file.name} loading="lazy" onError={() => { setPoster(false); setState(initial()); }} style={style}/>;
+    return <img src={API.thumbUrl(file) + '&p=1'} alt={file.name} loading="lazy" onError={() => { setPoster(false); setState(initial()); }} style={style}/>;
   }
   if (state === 'failed') return fallback;
   return <div ref={ref} style={{ ...style, minHeight: style?.height ? undefined : 140, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface-hi)' }}>{placeholder}</div>;
@@ -3157,7 +3157,7 @@ function PosterThumb({ file, style, fallback, placeholder }) {
 
 export function VideoThumb({ file, style }) {
   return <PosterThumb file={file} style={style}
-    fallback={<video src={`${API.fileRawUrl(file.id)}?token=${getToken()}#t=0.1`} muted playsInline preload="metadata" style={{ ...style, pointerEvents: 'none' }}/>}/>;
+    fallback={<video src={`${fileSrc(file)}#t=0.1`} muted playsInline preload="metadata" style={{ ...style, pointerEvents: 'none' }}/>}/>;
 }
 
 export function PdfThumb({ file, style, iconSize = 32 }) {
@@ -3660,7 +3660,7 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
       <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
         <button type="button" onClick={() => setCoverId(null)} style={{ flexShrink: 0, width: 56, height: 56, borderRadius: 'var(--r-sm)', cursor: 'pointer', fontSize: 11, color: 'var(--fg-3)', background: 'var(--surface-hi)', border: '2px solid ' + (!coverId ? 'var(--accent)' : 'var(--border)') }}>Kein</button>
         {folderImages.map((im) => (
-          <img key={im.id} src={API.thumbUrl(im.id)} alt="" onClick={() => setCoverId(im.id)}
+          <img key={im.id} src={API.thumbUrl(im)} alt="" onClick={() => setCoverId(im.id)}
             style={{ flexShrink: 0, width: 56, height: 56, objectFit: 'cover', borderRadius: 'var(--r-sm)', cursor: 'pointer', border: '2px solid ' + (coverId === im.id ? 'var(--accent)' : 'var(--border)') }}/>
         ))}
       </div>
@@ -4918,7 +4918,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
     try { const d = await API.unzipFile(f.id); toast(`Entpackt · ${d.extracted} Dateien${d.skipped ? `, ${d.skipped} übersprungen` : ''}`, 'success'); refreshAll(); }
     catch (e) { toast(e.message, 'error'); }
   };
-  const downloadOne = (f) => { window.location.href = API.fileRawUrl(f.id) + '?token=' + (getToken() || '') + '&dl=1'; };
+  const downloadOne = (f) => { window.location.href = API.fileRawUrl(f) + '?token=' + (getToken() || '') + '&dl=1' + API.fileV(f); };
   const setFolderColor = async (folder, tone) => {
     try { await API.renameFolder(folder.id, { tone }); refreshAll(); }
     catch (e) { toast(e.message, 'error'); }
@@ -5151,7 +5151,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
       )}
       {viewing && (
         <MediaViewer items={viewing.items} startIndex={viewing.index}
-          srcFor={(f) => fileSrc(f.id)} downloadFor={(f) => fileDownload(f.id)}
+          srcFor={(f) => fileSrc(f)} downloadFor={(f) => fileDownload(f)}
           metaFor={(f) => API.fileMeta(f.id)}
           onSaveText={async (f, content) => { await API.saveContent(f.id, content); refreshAll(); }}
           onLabel={(f, label) => {
@@ -5615,7 +5615,7 @@ function FilesView({
                 <div key={f.id} onClick={() => onOpenFile(f, recent)} style={{ flexShrink: 0, width: 130, cursor: 'pointer' }}>
                   <div style={{ width: 130, height: 96, borderRadius: 'var(--r-sm)', overflow: 'hidden', background: 'var(--surface-hi)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     {f.kind === 'image'
-                      ? <img src={API.thumbUrl(f.id)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
+                      ? <img src={API.thumbUrl(f)} alt={f.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
                       : f.kind === 'video'
                       ? <VideoThumb file={f} style={{ width: '100%', height: '100%', objectFit: 'cover' }}/>
                       : f.kind === 'pdf'
@@ -5781,7 +5781,7 @@ function GalleryOwnerView({ files, onOpen, onLabel, onContext, selected, selectM
                 onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(f, e); } : undefined}
                 style={{ cursor: 'pointer', position: 'relative', outline: sel ? '3px solid var(--accent)' : 'none', outlineOffset: -3, borderRadius: 'var(--r-md)' }}>
                 {f.kind === 'image'
-                  ? <img src={API.thumbUrl(f.id)} alt={f.name} loading="lazy" style={{ width: '100%', display: 'block', borderRadius: 'var(--r-md)' }}/>
+                  ? <img src={API.thumbUrl(f)} alt={f.name} loading="lazy" style={{ width: '100%', display: 'block', borderRadius: 'var(--r-md)' }}/>
                   : <VideoThumb file={f} style={{ width: '100%', display: 'block', borderRadius: 'var(--r-md)' }}/>
                 }
                 {onToggleSelect && (
@@ -6165,7 +6165,7 @@ function SharePicksPanel({ shareId, onChange }) {
                             <label key={f.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '7px 8px', borderRadius: 'var(--r-sm)', cursor: 'pointer', background: isDone ? 'color-mix(in oklab, var(--success) 8%, transparent)' : 'transparent' }}>
                               <input type="checkbox" checked={isDone} onChange={() => toggleDone(sl, f.id)} style={{ width: 17, height: 17, accentColor: 'var(--success)', marginTop: 2, flexShrink: 0 }}/>
                               <span style={{ fontSize: 11.5, color: 'var(--fg-4)', width: 26, textAlign: 'right', fontVariantNumeric: 'tabular-nums', marginTop: 2, flexShrink: 0 }}>{i + 1}.</span>
-                              {f.kind === 'image' && <img src={API.thumbUrl(f.id)} alt="" loading="lazy" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}/>}
+                              {f.kind === 'image' && <img src={API.thumbUrl(f)} alt="" loading="lazy" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}/>}
                               <span style={{ flex: 1, minWidth: 0 }}>
                                 <span style={{ fontSize: 13, fontWeight: 540, textDecoration: isDone ? 'line-through' : 'none', color: isDone ? 'var(--fg-3)' : 'var(--fg)', wordBreak: 'break-all' }}>{f.name}</span>
                                 {cm.map((c, j) => <span key={j} style={{ display: 'block', fontSize: 12, color: 'var(--fg-2)', marginTop: 3 }}>{Ic.comment(11)} „{c.body}“ <span style={{ color: 'var(--fg-4)' }}>— {c.author}</span></span>)}
