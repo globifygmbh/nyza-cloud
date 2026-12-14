@@ -310,12 +310,14 @@ final class FolderRoutes
         $b = (array) $req->getParsedBody();
         $owner = $uid;
         if (!self::fetchOne($uid, $id)) {
-            // The team in a shared folder may move a folder from in there to another folder in there; nothing else.
+            // The team in a shared folder may move a folder from in there to another folder in there, and rename the
+            // folders they made themselves; nothing else.
             $f = self::fetchAny($id);
-            if (!$f || !array_key_exists('parent_id', $b) || $f['parent_id'] === null
+            $mine = $f && (int)($f['created_by'] ?? 0) === $uid;
+            $b = array_intersect_key($b, $mine ? ['parent_id' => 1, 'name' => 1] : ['parent_id' => 1]);
+            if (!$f || !$b || $f['parent_id'] === null
                 || !InternalShareRoutes::accessibleFolder($uid, (int)$f['parent_id'])) return Json::err($res, 'Not found', 404);
             $owner = (int)$f['user_id'];
-            $b = ['parent_id' => $b['parent_id']];
         }
 
         // Moving: parent_id may be set (int) or explicitly null (→ root).

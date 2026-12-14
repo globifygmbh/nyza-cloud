@@ -98,7 +98,13 @@ mvf() { curl -s -o /dev/null -w '%{http_code}' "${@:1:2}" "${J[@]}" -X PATCH -d 
 check "the team member moves a folder into another one in the shared folder" "200 $FOTOS" "$(mvf "${M[@]}" $SUB $FOTOS) $(q "SELECT parent_id FROM folders WHERE id = $SUB")"
 check "but not out into their own files, and not the shared folder itself" "404 404" "$(mvf "${M[@]}" $SUB null) $(mvf "${M[@]}" $KUNDEN $NEU)"
 check "someone it isn't shared with can't move it" 404 "$(mvf "${X[@]}" $SUB $NEU)"
-check "moving doesn't let them rename" "404 Neuer Kunde GmbH" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"Weg"}' $B/api/folders/$NEU) $(q "SELECT name FROM folders WHERE id = $NEU")"
+CHEF=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"name":"Vom Chef","kind":"normal","tone":"violet","parent_id":'$KUNDEN'}' $B/api/folders | j '$d["folder"]["id"]')
+check "they can't rename the owner's folder" "404 Vom Chef" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"Weg"}' $B/api/folders/$CHEF) $(q "SELECT name FROM folders WHERE id = $CHEF")"
+check "but the folder they made" "200 Neuer Kunde AG" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"Neuer Kunde AG"}' $B/api/folders/$NEU) $(q "SELECT name FROM folders WHERE id = $NEU")"
+check "not another team member" 404 "$(code "${T[@]}" "${J[@]}" -X PATCH -d '{"name":"X"}' $B/api/folders/$NEU)"
+echo c > "$TMP/c.jpg"
+RN=$(curl -s "${M[@]}" -F "folder_id=$NEU" -F "file=@$TMP/c.jpg;type=image/jpeg" $B/api/files | j '$d["file"]["id"]')
+check "they rename their own upload, not the owner's file or someone else's" "200 neu.jpg 404 404" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"neu.jpg"}' $B/api/files/$RN) $(q "SELECT name FROM files WHERE id = $RN") $(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"x.zip"}' $B/api/files/$OWN) $(code "${T[@]}" "${J[@]}" -X PATCH -d '{"name":"y.jpg"}' $B/api/files/$RN)"
 check "a folder they made with the owner's file in it stays" 403 "$(code "${M[@]}" -X DELETE $B/api/folders/$NEU)"
 check "another team member can't delete their folder" 404 "$(code "${T[@]}" -X DELETE $B/api/folders/$FOTOS)"
 check "they delete their own folder (with its subfolder and their photo) into the owner's trash" "200 2 1" "$(code "${M[@]}" -X DELETE $B/api/folders/$FOTOS) $(q "SELECT COUNT(*) FROM folders WHERE id IN ($FOTOS, $SUB) AND deleted_at IS NOT NULL AND user_id = 1") $(q "SELECT deleted_at IS NOT NULL FROM files WHERE id = $PIC")"

@@ -199,9 +199,17 @@ final class FileRoutes
     public static function move(Request $req, Response $res, array $args): Response
     {
         $uid = (int)$req->getAttribute('uid');
-        $f = self::fetchOne($uid, (int)$args['id']);
-        if (!$f) return Json::err($res, 'Not found', 404);
+        $id = (int)$args['id'];
         $b = (array) $req->getParsedBody();
+        $f = self::fetchOne($uid, $id);
+        if (!$f && !array_key_exists('folder_id', $b) && self::ownUpload($uid, $id)) {
+            // Their own upload in a shared folder: theirs to rename (moving goes through moveBulk).
+            $o = Database::pdo()->prepare('SELECT user_id FROM files WHERE id = ?');
+            $o->execute([$id]);
+            $uid = (int)$o->fetchColumn();
+            $f = self::fetchOne($uid, $id);
+        }
+        if (!$f) return Json::err($res, 'Not found', 404);
 
         $movingFolder = array_key_exists('folder_id', $b);
         $target = $movingFolder && $b['folder_id'] !== null ? (int)$b['folder_id'] : null;
