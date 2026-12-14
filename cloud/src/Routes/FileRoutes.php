@@ -938,8 +938,11 @@ final class FileRoutes
     public static function unzip(Request $req, Response $res, array $args): Response
     {
         $uid = (int)$req->getAttribute('uid');
-        $f = self::fetchOne($uid, (int)$args['id']);
+        $f = self::fetchReadable($uid, (int)$args['id']);
         if (!$f) return Json::err($res, 'Not found', 404);
+        // Unpacks next to the ZIP, also in a shared folder; what comes out belongs to that folder's owner.
+        $uid = FolderRoutes::ownerForNew($uid, $f['folder_id'] !== null ? (int)$f['folder_id'] : null);
+        if ($uid === null) return Json::err($res, 'Not found', 404);
         if (!empty($f['enc_meta'])) return self::encBlocked($res);
         if (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) !== 'zip') {
             return Json::err($res, 'Keine ZIP-Datei', 422);

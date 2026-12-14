@@ -28,7 +28,7 @@ putenv('DB_NAME=$DB');
 \$pdo = Nyza\Database::pdo();
 \$pdo->exec("INSERT IGNORE INTO workspaces (id, name) VALUES (1, 'T')");
 \$h = password_hash('pw12345678', PASSWORD_DEFAULT);
-\$pdo->prepare("INSERT INTO users (id,email,name,password_hash,role,active,is_primary,workspace_id) VALUES (1,'o@t.local','O',?,'admin',1,1,1), (2,'m@t.local','M',?,'member',1,0,1), (3,'x@t.local','X',?,'member',1,0,1)")->execute([\$h, \$h, \$h]);
+\$pdo->prepare("INSERT INTO users (id,email,name,password_hash,role,active,is_primary,workspace_id) VALUES (1,'o@t.local','O',?,'admin',1,1,1), (2,'m@t.local','M',?,'member',1,0,1), (3,'x@t.local','X',?,'member',1,0,1), (4,'t@t.local','T',?,'member',1,0,1)")->execute([\$h, \$h, \$h, \$h]);
 EOF
 php -d display_errors=0 seed.php
 q() { mysql -uroot -N "$DB" -e "$1"; }
@@ -46,13 +46,14 @@ login() { curl -s -X POST -H 'Content-Type: application/json' -d '{"email":"'$1'
 O=(-H "Authorization: Bearer $(login o@t.local)")
 M=(-H "Authorization: Bearer $(login m@t.local)")
 X=(-H "Authorization: Bearer $(login x@t.local)")
+T=(-H "Authorization: Bearer $(login t@t.local)")
 J=(-H 'Content-Type: application/json')
 
 check "older items of the team member now belong to the folder's owner, two levels down" "1,1,1" "$(q "SELECT GROUP_CONCAT(user_id ORDER BY id) FROM (SELECT id, user_id FROM folders WHERE id IN (11,12) UNION ALL SELECT id, user_id FROM files WHERE id = 20) t")"
 check "their storage moved along" "100,0" "$(q "SELECT GROUP_CONCAT(storage_used ORDER BY id) FROM users WHERE id IN (1,2)")"
 
 KUNDEN=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"name":"Kunden","kind":"normal","tone":"violet"}' $B/api/folders | j '$d["folder"]["id"]')
-curl -s "${O[@]}" "${J[@]}" -X POST -d '{"folder_id":'$KUNDEN',"target_user_id":2,"can_edit":true}' $B/api/internal-shares >/dev/null
+for u in 2 4; do curl -s "${O[@]}" "${J[@]}" -X POST -d '{"folder_id":'$KUNDEN',"target_user_id":'$u',"can_edit":true}' $B/api/internal-shares >/dev/null; done
 # The team member makes a folder for a new client inside the shared one and puts a photo in it.
 NEU=$(curl -s "${M[@]}" "${J[@]}" -X POST -d '{"name":"Neuer Kunde","kind":"normal","tone":"violet","parent_id":'$KUNDEN'}' $B/api/folders | j '$d["folder"]["id"]')
 echo hallo > "$TMP/foto.jpg"
@@ -62,6 +63,13 @@ check "the team member's folder and photo belong to the owner" "1 1" "$(q "SELEC
 check "the owner opens the folder and the photo" "200 200" "$(code "${O[@]}" $B/api/folders/$NEU) $(code "${O[@]}" $B/api/files/$FOTO/raw)"
 check "and can rename the folder" "Neuer Kunde GmbH" "$(curl -s "${O[@]}" "${J[@]}" -X PATCH -d '{"name":"Neuer Kunde GmbH"}' $B/api/folders/$NEU >/dev/null; q "SELECT name FROM folders WHERE id = $NEU")"
 check "the team member still opens both" "200 200" "$(code "${M[@]}" $B/api/folders/$KUNDEN) $(code "${M[@]}" $B/api/folders/$NEU)"
+check "the rest of the team sees the new folder right away and opens it" "Neuer Kunde GmbH 200" "$(curl -s "${T[@]}" $B/api/folders/$KUNDEN | j 'implode(",", array_column($d["subfolders"], "name"))') $(code "${T[@]}" $B/api/folders/$NEU)"
+# A ZIP in the shared folder can be unpacked by the team too; what comes out is the owner's, next to the ZIP.
+php -r '$z = new ZipArchive; $z->open($argv[1], ZipArchive::CREATE); $z->addFromString("Bilder/a.txt", "hallo"); $z->close();' "$TMP/pack.zip"
+ZIP=$(curl -s "${M[@]}" -F "folder_id=$NEU" -F "file=@$TMP/pack.zip;type=application/zip" $B/api/files | j '$d["file"]["id"]')
+check "someone it isn't shared with can't unpack it" 404 "$(code "${X[@]}" "${J[@]}" -X POST -d '{}' $B/api/files/$ZIP/unzip)"
+check "the team member unpacks it in the shared folder" 1 "$(curl -s "${M[@]}" "${J[@]}" -X POST -d '{}' $B/api/files/$ZIP/unzip | j '$d["extracted"] ?? "x"')"
+check "into a folder next to the ZIP, owned by the folder's owner" "pack:1 Bilder:1 a.txt:1" "$(q "SELECT CONCAT(f.name, ':', f.user_id) FROM folders f WHERE f.parent_id = $NEU") $(q "SELECT CONCAT(name, ':', user_id) FROM folders WHERE parent_id = (SELECT id FROM folders WHERE parent_id = $NEU)") $(q "SELECT CONCAT(name, ':', user_id) FROM files WHERE name = 'a.txt'")"
 check "someone it isn't shared with can't open the folder or the photo" "404 404" "$(code "${X[@]}" $B/api/folders/$NEU) $(code "${X[@]}" $B/api/files/$FOTO/raw)"
 check "nor make a folder in it" 404 "$(code "${X[@]}" "${J[@]}" -X POST -d '{"name":"Fremd","kind":"normal","tone":"violet","parent_id":'$KUNDEN'}' $B/api/folders)"
 check "nor upload into it, in one go or in pieces" "404 404" "$(code "${X[@]}" -F "folder_id=$KUNDEN" -F "file=@$TMP/foto.jpg;type=image/jpeg" $B/api/files) $(code "${X[@]}" "${J[@]}" -X POST -d '{"file_name":"a.jpg","total_size":6,"folder_id":'$KUNDEN'}' $B/api/files/chunk/init)"
