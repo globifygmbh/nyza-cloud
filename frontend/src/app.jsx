@@ -2229,12 +2229,31 @@ function NotificationBell() {
   );
 }
 
+// Too narrow for one row (small laptop with the sidebar open, phone sideways): the bar takes the phone layout
+// instead of cutting its buttons off. Measured, not a breakpoint, since the sidebar and the buttons vary.
+// When the path is squeezed, keep its end (the folder you're in) in view, not the start.
+const endCrumbs = (c) => { if (c) { c.scrollLeft = c.scrollWidth; c.classList.toggle('nyza-crumbs-cut', c.scrollLeft > 0); } };
+function fitTopbar(el) {
+  el.classList.remove('nyza-topbar-compact');
+  if (el.scrollWidth > el.clientWidth + 1) el.classList.add('nyza-topbar-compact');
+  endCrumbs(el.querySelector('.nyza-crumbs'));
+}
+
 function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, sort, onSort, selectMode, onSelectMode, right }) {
-  // When the path is squeezed, keep its end (the folder you're in) in view, not the start.
-  const crumbsRef = useRef(null);
-  useEffect(() => { const el = crumbsRef.current; if (!el) return; el.scrollLeft = el.scrollWidth; el.classList.toggle('nyza-crumbs-cut', el.scrollLeft > 0); });
+  const barRef = useRef(null);
+  React.useLayoutEffect(() => { if (barRef.current) fitTopbar(barRef.current); });
+  useEffect(() => {
+    const el = barRef.current; if (!el || typeof ResizeObserver === 'undefined') return;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth !== w) { w = el.clientWidth; fitTopbar(el); } else endCrumbs(el.querySelector('.nyza-crumbs'));
+    });
+    ro.observe(el);
+    const c = el.querySelector('.nyza-crumbs'); if (c) ro.observe(c);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className="nyza-topbar" style={{
+    <div ref={barRef} className="nyza-topbar" style={{
       height: 64, padding: '0 28px', display: 'flex', alignItems: 'center', gap: 10,
       borderBottom: '1px solid var(--border)', flexShrink: 0,
       background: 'var(--surface-2)', backdropFilter: 'blur(20px)',
@@ -2246,7 +2265,7 @@ function TopBar({ crumbs = ['Meine Dateien'], view, onView, onSearch, search, so
       <div className="nyza-brand-m" style={{ display: 'none', alignItems: 'center', minWidth: 0 }}>
         <BrandMark size={15}/>
       </div>
-      <div ref={crumbsRef} className={'nyza-crumbs' + (crumbs.length <= 1 ? ' nyza-crumbs-single' : '')} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, minWidth: 0, overflowX: 'auto' }}>
+      <div className={'nyza-crumbs' + (crumbs.length <= 1 ? ' nyza-crumbs-single' : '')} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, minWidth: 0, overflowX: 'auto' }}>
         {crumbs.map((c, i) => {
           const isLast = i === crumbs.length - 1;
           const label = typeof c === 'string' ? c : c.label;
