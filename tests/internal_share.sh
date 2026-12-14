@@ -82,6 +82,15 @@ OWN=$(curl -s "${O[@]}" -F "folder_id=$NEU" -F "file=@$TMP/pack.zip;type=applica
 check "a team member can't delete the owner's file" 404 "$(code "${M[@]}" -X DELETE $B/api/files/$OWN)"
 check "nor another team member's upload" 404 "$(code "${T[@]}" -X DELETE $B/api/files/$FOTO)"
 check "but their own upload, into the owner's trash" "200 1 1" "$(code "${M[@]}" -X DELETE $B/api/files/$FOTO) $(q "SELECT deleted_at IS NOT NULL FROM files WHERE id = $FOTO") $(q "SELECT user_id FROM files WHERE id = $FOTO")"
+# Dragging photos into a new subfolder of the shared folder: the team can reorder there, nobody else can.
+SUB=$(curl -s "${M[@]}" "${J[@]}" -X POST -d '{"name":"Auswahl","kind":"normal","tone":"violet","parent_id":'$NEU'}' $B/api/folders | j '$d["folder"]["id"]')
+echo b > "$TMP/b.jpg"
+PIC=$(curl -s "${M[@]}" -F "folder_id=$NEU" -F "file=@$TMP/b.jpg;type=image/jpeg" $B/api/files | j '$d["file"]["id"]')
+mv_() { curl -s -o /dev/null -w '%{http_code}' "${@:1:2}" "${J[@]}" -X POST -d '{"file_ids":['$3'],"folder_id":'$4'}' $B/api/files/move; }
+check "someone it isn't shared with can't move into it" 404 "$(mv_ "${X[@]}" $PIC $SUB)"
+check "the team member drags their photo and the owner's file into the subfolder" "200 $SUB $SUB" "$(mv_ "${M[@]}" "$PIC,$OWN" $SUB) $(q "SELECT folder_id FROM files WHERE id = $PIC") $(q "SELECT folder_id FROM files WHERE id = $OWN")"
+check "but can't pull the owner's file out into their own files" 422 "$(mv_ "${M[@]}" $OWN null)"
+check "the owner still moves their files around" "200 $NEU" "$(mv_ "${O[@]}" $OWN $NEU) $(q "SELECT folder_id FROM files WHERE id = $OWN")"
 # A share link of the folder opens a subfolder someone else made in it.
 q "INSERT INTO folders (id, user_id, parent_id, name) VALUES (30, 2, $KUNDEN, 'Von wem auch immer')"
 TOK=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"folder_id":'$KUNDEN',"allow_download":true}' $B/api/shares | j '($d["share"] ?? $d)["token"]')

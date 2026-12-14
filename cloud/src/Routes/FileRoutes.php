@@ -239,18 +239,23 @@ final class FileRoutes
         $ids = array_values(array_filter(array_map('intval', (array)($b['file_ids'] ?? []))));
         $target = array_key_exists('folder_id', $b) && $b['folder_id'] !== null ? (int)$b['folder_id'] : null;
         if (!$ids) return Json::err($res, 'No files specified', 422);
-        if ($target !== null && !self::folderOwned($uid, $target)) {
-            return Json::err($res, 'Zielordner nicht gefunden', 404);
-        }
+        // Into a folder the mover may add to; files keep their owner, so only that owner's files move (in a shared
+        // folder: the team reorders files there, within the owner's folders they can see).
+        $owner = FolderRoutes::ownerForNew($uid, $target);
+        if ($owner === null) return Json::err($res, 'Zielordner nicht gefunden', 404);
+        if ($owner !== $uid) $ids = array_values(array_filter($ids, fn($id) => InternalShareRoutes::accessibleFile($uid, $id)));
+        if (!$ids) return Json::err($res, 'Not found', 404);
         $place = implode(',', array_fill(0, count($ids), '?'));
-        $enc = Database::pdo()->prepare("SELECT COUNT(*) FROM files WHERE user_id = ? AND id IN ($place) AND enc_meta IS NOT NULL");
-        $enc->execute(array_merge([$uid], $ids));
-        if ((int)$enc->fetchColumn() > 0 || ($target !== null && FolderRoutes::isEncrypted($target))) {
+        $cnt = Database::pdo()->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(enc_meta IS NOT NULL), 0) AS enc FROM files WHERE user_id = ? AND id IN ($place) AND deleted_at IS NULL");
+        $cnt->execute(array_merge([$owner], $ids));
+        $c = $cnt->fetch();
+        if ((int)$c['n'] === 0) return Json::err($res, 'Diese Dateien lassen sich nicht in diesen Ordner verschieben', 422);
+        if ((int)$c['enc'] > 0 || ($target !== null && FolderRoutes::isEncrypted($target))) {
             return Json::err($res, 'Verschlüsselte Ordner: Verschieben hinein oder heraus ist nicht möglich', 422, 'encrypted');
         }
-        Database::pdo()->prepare("UPDATE files SET folder_id = ? WHERE user_id = ? AND id IN ($place)")
-            ->execute(array_merge([$target, $uid], $ids));
-        return Json::ok($res, ['ok' => true, 'moved' => count($ids)]);
+        Database::pdo()->prepare("UPDATE files SET folder_id = ? WHERE user_id = ? AND id IN ($place) AND deleted_at IS NULL")
+            ->execute(array_merge([$target, $owner], $ids));
+        return Json::ok($res, ['ok' => true, 'moved' => (int)$c['n']]);
     }
 
     /** Copy files into a folder (null = top level). Same folder = duplicate with a numbered name. */
