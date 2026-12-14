@@ -668,6 +668,9 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $b = (array) $req->getParsedBody();
         $folder = isset($b['folder_id']) ? (int)$b['folder_id'] : null;
+        // What lands in a shared folder belongs to its owner; nobody may drop files into a folder they can't open.
+        $uid = FolderRoutes::ownerForNew($uid, $folder);
+        if ($uid === null) return Json::err($res, 'Zielordner nicht gefunden', 404);
 
         $files = $req->getUploadedFiles()['file'] ?? null;
         if (!$files) return Json::err($res, 'No file uploaded', 422);
@@ -719,6 +722,8 @@ final class FileRoutes
         $uid = (int)$req->getAttribute('uid');
         $b = (array) $req->getParsedBody();
         $folder = isset($b['folder_id']) ? (int)$b['folder_id'] : null;
+        $uid = FolderRoutes::ownerForNew($uid, $folder); // a shared folder's owner owns what goes in it
+        if ($uid === null) return Json::err($res, 'Zielordner nicht gefunden', 404);
         $name = trim((string)($b['name'] ?? ''));
         $content = (string)($b['content'] ?? '');
 
@@ -1044,7 +1049,9 @@ final class FileRoutes
         $chunkSize = (int)($b['chunk_size'] ?? (8 * 1024 * 1024));
         if ($name === '' || $size <= 0) return Json::err($res, 'file_name + total_size required', 422);
         if (Storage::isDangerous($name)) return Json::err($res, 'Dieser Dateityp ist nicht erlaubt', 415, 'blocked_type');
-        if (!self::quotaOk($uid, $size)) return Json::err($res, 'Storage quota exceeded', 413, 'quota_exceeded');
+        $owner = FolderRoutes::ownerForNew($uid, $folder);
+        if ($owner === null) return Json::err($res, 'Zielordner nicht gefunden', 404);
+        if (!self::quotaOk($owner, $size)) return Json::err($res, 'Storage quota exceeded', 413, 'quota_exceeded');
 
         self::cleanupUploads();
         // The same file dropped again (after a dead connection, a reload, a closed tab): carry on where it stopped.
@@ -1155,6 +1162,9 @@ final class FileRoutes
         if ((int)$s['received'] < (int)$s['total_size']) {
             return Json::err($res, 'Incomplete: ' . $s['received'] . ' / ' . $s['total_size'], 400);
         }
+        // The upload session is the uploader's; the file belongs to the target folder's owner (checked again here).
+        $uid = FolderRoutes::ownerForNew($uid, $s['folder_id'] !== null ? (int)$s['folder_id'] : null);
+        if ($uid === null) return Json::err($res, 'Zielordner nicht gefunden', 404);
 
         $rel = Storage::relPath($uid, $s['file_name']);
         $abs = Storage::abs($rel);

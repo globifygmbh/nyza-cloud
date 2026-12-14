@@ -54,7 +54,7 @@ final class ShareRoutes
         if (self::gate($share, $req)) return null;
         if ($share['file_id'] && (int)$share['file_id'] === $fileId) return $share;
         if ($share['folder_id']) {
-            $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+            $ids = self::folderTreeIds((int)$share['folder_id']);
             $place = implode(',', array_fill(0, count($ids), '?'));
             $chk = Database::pdo()->prepare("SELECT 1 FROM files WHERE id = ? AND folder_id IN ($place) AND deleted_at IS NULL");
             $chk->execute(array_merge([$fileId], $ids));
@@ -67,17 +67,18 @@ final class ShareRoutes
      *  only ever points at one folder, but that folder's own subfolders
      *  should still count — otherwise sharing a folder that's just an index
      *  of subfolders (no files directly inside it) looks completely empty. */
-    private static function folderTreeIds(int $ownerUid, int $rootId): array
+    private static function folderTreeIds(int $rootId): array
     {
         $pdo = Database::pdo();
-        $stmt = $pdo->prepare('SELECT id FROM folders WHERE parent_id = ? AND user_id = ? AND deleted_at IS NULL');
+        // Everything under the shared folder, whoever made it: the page lists those subfolders, so they must open too.
+        $stmt = $pdo->prepare('SELECT id FROM folders WHERE parent_id = ? AND deleted_at IS NULL');
         $ids = [$rootId];
         $frontier = [$rootId];
         $guard = 0;
         while ($frontier && $guard++ < 10000) {
             $next = [];
             foreach ($frontier as $fid) {
-                $stmt->execute([$fid, $ownerUid]);
+                $stmt->execute([$fid]);
                 foreach ($stmt->fetchAll() as $r) { $ids[] = (int)$r['id']; $next[] = (int)$r['id']; }
             }
             $frontier = $next;
@@ -215,7 +216,7 @@ final class ShareRoutes
         // Only files inside the shared tree count.
         $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', (array)($b['file_ids'] ?? []))))), 0, 5000);
         if ($ids) {
-            $tree = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+            $tree = self::folderTreeIds((int)$share['folder_id']);
             $ph = implode(',', array_fill(0, count($ids), '?'));
             $tp = implode(',', array_fill(0, count($tree), '?'));
             $chk = $pdo->prepare("SELECT id FROM files WHERE id IN ($ph) AND folder_id IN ($tp) AND deleted_at IS NULL");
@@ -420,7 +421,7 @@ final class ShareRoutes
                 $kind = 'folder';
                 $f = $pdo->prepare('SELECT name FROM folders WHERE id = ?'); $f->execute([(int)$share['folder_id']]);
                 $title = (string)($f->fetchColumn() ?: 'Ordner');
-                $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+                $ids = self::folderTreeIds((int)$share['folder_id']);
                 $ph = implode(',', array_fill(0, count($ids), '?'));
                 $c = $pdo->prepare("SELECT COUNT(*) FROM files WHERE folder_id IN ($ph) AND deleted_at IS NULL"); $c->execute($ids);
                 $count = (int)$c->fetchColumn();
@@ -513,7 +514,7 @@ final class ShareRoutes
     /** Files added to a folder share (whole tree) after $since. */
     private static function filesSince(array $share, string $since): array
     {
-        $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+        $ids = self::folderTreeIds((int)$share['folder_id']);
         $ph = implode(',', array_fill(0, count($ids), '?'));
         $q = Database::pdo()->prepare("SELECT id, name FROM files WHERE folder_id IN ($ph) AND deleted_at IS NULL AND created_at > ? ORDER BY created_at DESC LIMIT 200");
         $q->execute(array_merge($ids, [$since]));
@@ -725,7 +726,7 @@ final class ShareRoutes
             $sub->execute([(int)$share['folder_id']]);
 
             // Whole-tree totals for the header summary (recursive).
-            $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+            $ids = self::folderTreeIds((int)$share['folder_id']);
             $place = implode(',', array_fill(0, count($ids), '?'));
             $totalStmt = $pdo->prepare("SELECT COUNT(*) AS c, COALESCE(SUM(size),0) AS s FROM files WHERE folder_id IN ($place) AND deleted_at IS NULL");
             $totalStmt->execute($ids);
@@ -761,7 +762,7 @@ final class ShareRoutes
         if ($err) return Json::err($res, $err['error'], $err['status']);
 
         $fid = (int)$args['fid'];
-        $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+        $ids = self::folderTreeIds((int)$share['folder_id']);
         if (!in_array($fid, $ids, true)) return Json::err($res, 'Forbidden', 403);
 
         $pdo = Database::pdo();
@@ -801,14 +802,13 @@ final class ShareRoutes
 
         // Optional ?folder=<id> → only that subfolder (where the visitor is),
         // which must lie inside the shared tree.
-        $owner = (int)$share['user_id'];
         $root = (int)$share['folder_id'];
         $sub = (int)($req->getQueryParams()['folder'] ?? 0);
         if ($sub > 0 && $sub !== $root) {
-            if (!in_array($sub, self::folderTreeIds($owner, $root), true)) return Json::err($res, 'Not found', 404);
+            if (!in_array($sub, self::folderTreeIds($root), true)) return Json::err($res, 'Not found', 404);
             $root = $sub;
         }
-        $ids = self::folderTreeIds($owner, $root);
+        $ids = self::folderTreeIds($root);
         $place = implode(',', array_fill(0, count($ids), '?'));
         $pdo = Database::pdo();
         $files = $pdo->prepare("SELECT * FROM files WHERE folder_id IN ($place) AND deleted_at IS NULL");
@@ -863,7 +863,7 @@ final class ShareRoutes
             return Json::err($res, 'Forbidden', 403);
         }
         if ($share['folder_id']) {
-            $ids = self::folderTreeIds((int)$share['user_id'], (int)$share['folder_id']);
+            $ids = self::folderTreeIds((int)$share['folder_id']);
             $place = implode(',', array_fill(0, count($ids), '?'));
             $check = $pdo->prepare("SELECT 1 FROM files WHERE id = ? AND folder_id IN ($place)");
             $check->execute(array_merge([$fileId], $ids));

@@ -174,6 +174,21 @@ final class FolderRoutes
         return $out;
     }
 
+    /**
+     * Who owns what $uid creates in $folderId: the folder's owner, so a team member's upload or subfolder in a
+     * shared folder is the owner's like everything else in it (rename, delete, share links, counts, storage).
+     * Null when $uid may not put anything there (not their folder and not shared with them).
+     */
+    public static function ownerForNew(int $uid, ?int $folderId): ?int
+    {
+        if ($folderId === null) return $uid;
+        if (!InternalShareRoutes::accessibleFolder($uid, $folderId)) return null;
+        $s = Database::pdo()->prepare('SELECT user_id FROM folders WHERE id = ? AND deleted_at IS NULL');
+        $s->execute([$folderId]);
+        $owner = $s->fetchColumn();
+        return $owner === false ? null : (int)$owner;
+    }
+
     public static function create(Request $req, Response $res): Response
     {
         $uid = (int)$req->getAttribute('uid');
@@ -184,6 +199,8 @@ final class FolderRoutes
         $kind = in_array($b['kind'] ?? 'normal', ['normal', 'gallery'], true) ? $b['kind'] : 'normal';
         $tone = in_array($b['tone'] ?? 'violet', self::TONES, true) ? $b['tone'] : 'violet';
         $parent = isset($b['parent_id']) ? (int)$b['parent_id'] : null;
+        $owner = self::ownerForNew($uid, $parent);
+        if ($owner === null) return Json::err($res, 'Ordner nicht gefunden', 404);
         $autoRename = !empty($b['auto_rename']) ? 1 : 0;
         if ($parent && self::isEncrypted($parent)) return Json::err($res, 'In verschlüsselten Ordnern gibt es keine Unterordner', 422, 'encrypted');
         $encPw = (string)($b['encrypt_password'] ?? '');
@@ -196,13 +213,13 @@ final class FolderRoutes
         $stmt = Database::pdo()->prepare(
             'INSERT INTO folders (user_id, parent_id, name, kind, tone, auto_rename) VALUES (?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$uid, $parent, $name, $kind, $tone, $encPw !== '' ? 0 : $autoRename]);
+        $stmt->execute([$owner, $parent, $name, $kind, $tone, $encPw !== '' ? 0 : $autoRename]);
         $id = (int)Database::pdo()->lastInsertId();
         if ($encPw !== '') {
             [$salt, $check] = \Nyza\Crypt::setup($encPw);
             Database::pdo()->prepare('UPDATE folders SET encrypted = 1, enc_salt = ?, enc_check = ? WHERE id = ?')->execute([$salt, $check, $id]);
         }
-        return Json::ok($res, ['folder' => self::decorate(self::fetchOne($uid, $id) ?: [])], 201);
+        return Json::ok($res, ['folder' => self::decorate(self::fetchOne($owner, $id) ?: [])], 201);
     }
 
     public static function show(Request $req, Response $res, array $args): Response

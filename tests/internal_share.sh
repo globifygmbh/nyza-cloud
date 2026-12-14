@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Internal shares: a folder shared with the team stays the owner's to see, also what a team member creates
-# inside it (their subfolder and its files), and nobody outside the share gets in.
+# A folder shared with the team stays its owner's: what a team member creates inside it belongs to the owner
+# (migration 089 moves older such items, here run over real old rows), the owner can open and rename it, a share
+# link of the folder opens every subfolder, and nobody the folder isn't shared with can read or add anything.
 # Throwaway copy of cloud/ with its own DB on 127.0.0.1:8799. Run: bash tests/internal_share.sh
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/../cloud" && pwd)"
@@ -18,6 +19,8 @@ sed -e "s/'name'    => 'nyza'/'name'    => '$DB'/" -e "s/'user'    => 'nyza'/'us
     -e "s/'pass'    => 'CHANGE_ME'/'pass'    => ''/" -e "s/CHANGE_ME_use_a_random/intshare_secret_abcdefghijklmnopqrstuvwxyz0123456789/" config.example.php > config.php
 mkdir -p storage/files storage/temp
 mysql -uroot -e "DROP DATABASE IF EXISTS $DB; CREATE DATABASE $DB CHARACTER SET utf8 COLLATE utf8_unicode_ci;"
+# Schema without 089 first, so it runs over items a team member made in the owner's folder before.
+mv migrations/mysql/089_tree_owner.sql "$TMP/089.sql"
 cat > seed.php <<EOF
 <?php
 require __DIR__.'/vendor/autoload.php';
@@ -28,6 +31,11 @@ putenv('DB_NAME=$DB');
 \$pdo->prepare("INSERT INTO users (id,email,name,password_hash,role,active,is_primary,workspace_id) VALUES (1,'o@t.local','O',?,'admin',1,1,1), (2,'m@t.local','M',?,'member',1,0,1), (3,'x@t.local','X',?,'member',1,0,1)")->execute([\$h, \$h, \$h]);
 EOF
 php -d display_errors=0 seed.php
+q() { mysql -uroot -N "$DB" -e "$1"; }
+q "INSERT INTO folders (id, user_id, parent_id, name) VALUES (10, 1, NULL, 'Alt Kunden'), (11, 2, 10, 'Alt Unter'), (12, 2, 11, 'Alt Tief')"
+q "INSERT INTO files (id, user_id, folder_id, name, size, mime_type, storage_path, kind) VALUES (20, 2, 12, 'alt.jpg', 100, 'image/jpeg', 'x', 'image')"
+q "UPDATE users SET storage_used = IF(id = 2, 100, 0)"
+mv "$TMP/089.sql" migrations/mysql/089_tree_owner.sql
 
 php -d display_errors=0 -S 127.0.0.1:$PORT index.php >/dev/null 2>&1 & PID=$!
 sleep 1
@@ -40,6 +48,9 @@ M=(-H "Authorization: Bearer $(login m@t.local)")
 X=(-H "Authorization: Bearer $(login x@t.local)")
 J=(-H 'Content-Type: application/json')
 
+check "older items of the team member now belong to the folder's owner, two levels down" "1,1,1" "$(q "SELECT GROUP_CONCAT(user_id ORDER BY id) FROM (SELECT id, user_id FROM folders WHERE id IN (11,12) UNION ALL SELECT id, user_id FROM files WHERE id = 20) t")"
+check "their storage moved along" "100,0" "$(q "SELECT GROUP_CONCAT(storage_used ORDER BY id) FROM users WHERE id IN (1,2)")"
+
 KUNDEN=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"name":"Kunden","kind":"normal","tone":"violet"}' $B/api/folders | j '$d["folder"]["id"]')
 curl -s "${O[@]}" "${J[@]}" -X POST -d '{"folder_id":'$KUNDEN',"target_user_id":2,"can_edit":true}' $B/api/internal-shares >/dev/null
 # The team member makes a folder for a new client inside the shared one and puts a photo in it.
@@ -47,10 +58,16 @@ NEU=$(curl -s "${M[@]}" "${J[@]}" -X POST -d '{"name":"Neuer Kunde","kind":"norm
 echo hallo > "$TMP/foto.jpg"
 FOTO=$(curl -s "${M[@]}" -F "folder_id=$NEU" -F "file=@$TMP/foto.jpg;type=image/jpeg" $B/api/files | j '$d["file"]["id"]')
 
-check "the owner sees the team member's folder in the shared one" "Neuer Kunde" "$(curl -s "${O[@]}" $B/api/folders/$KUNDEN | j 'implode(",", array_column($d["subfolders"], "name"))')"
-check "the owner can open it" 200 "$(code "${O[@]}" $B/api/folders/$NEU)"
-check "and the photo in it" 200 "$(code "${O[@]}" $B/api/files/$FOTO/raw)"
-check "the team member still opens the shared folder" 200 "$(code "${M[@]}" $B/api/folders/$KUNDEN)"
-check "someone it isn't shared with can't open the subfolder" 404 "$(code "${X[@]}" $B/api/folders/$NEU)"
-check "nor the photo" 404 "$(code "${X[@]}" $B/api/files/$FOTO/raw)"
+check "the team member's folder and photo belong to the owner" "1 1" "$(q "SELECT user_id FROM folders WHERE id = $NEU") $(q "SELECT user_id FROM files WHERE id = $FOTO")"
+check "the owner opens the folder and the photo" "200 200" "$(code "${O[@]}" $B/api/folders/$NEU) $(code "${O[@]}" $B/api/files/$FOTO/raw)"
+check "and can rename the folder" "Neuer Kunde GmbH" "$(curl -s "${O[@]}" "${J[@]}" -X PATCH -d '{"name":"Neuer Kunde GmbH"}' $B/api/folders/$NEU >/dev/null; q "SELECT name FROM folders WHERE id = $NEU")"
+check "the team member still opens both" "200 200" "$(code "${M[@]}" $B/api/folders/$KUNDEN) $(code "${M[@]}" $B/api/folders/$NEU)"
+check "someone it isn't shared with can't open the folder or the photo" "404 404" "$(code "${X[@]}" $B/api/folders/$NEU) $(code "${X[@]}" $B/api/files/$FOTO/raw)"
+check "nor make a folder in it" 404 "$(code "${X[@]}" "${J[@]}" -X POST -d '{"name":"Fremd","kind":"normal","tone":"violet","parent_id":'$KUNDEN'}' $B/api/folders)"
+check "nor upload into it, in one go or in pieces" "404 404" "$(code "${X[@]}" -F "folder_id=$KUNDEN" -F "file=@$TMP/foto.jpg;type=image/jpeg" $B/api/files) $(code "${X[@]}" "${J[@]}" -X POST -d '{"file_name":"a.jpg","total_size":6,"folder_id":'$KUNDEN'}' $B/api/files/chunk/init)"
+check "nothing of theirs landed there" 0 "$(q "SELECT COUNT(*) FROM folders WHERE name = 'Fremd'")"
+# A share link of the folder opens a subfolder someone else made in it.
+q "INSERT INTO folders (id, user_id, parent_id, name) VALUES (30, 2, $KUNDEN, 'Von wem auch immer')"
+TOK=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"folder_id":'$KUNDEN',"allow_download":true}' $B/api/shares | j '($d["share"] ?? $d)["token"]')
+check "a share link opens every subfolder of the shared folder" 200 "$(code $B/api/s/$TOK/folder/30)"
 exit $fail
