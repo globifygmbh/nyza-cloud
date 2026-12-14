@@ -37,30 +37,24 @@ final class InternalShareRoutes
     // ───── Access helpers (shared with FileRoutes / FolderRoutes) ─────────────
 
     /**
-     * True when $uid may READ folder $folderId: they own it, OR an internal_shares
-     * row targets that folder or any ANCESTOR of it (walk parent_id upward).
+     * True when $uid may READ folder $folderId: they own it or any ANCESTOR of it (a team member's subfolder
+     * inside your shared folder is still yours to see), OR an internal_shares row targets it or an ancestor.
      */
     public static function accessibleFolder(int $uid, int $folderId): bool
     {
         $pdo = Database::pdo();
-
-        // Owner of the (live) folder.
-        $own = $pdo->prepare('SELECT 1 FROM folders WHERE id = ? AND user_id = ? AND deleted_at IS NULL');
-        $own->execute([$folderId, $uid]);
-        if ($own->fetch()) return true;
-
-        // A share targeting this folder or any ancestor.
         $shared = $pdo->prepare('SELECT 1 FROM internal_shares WHERE target_user_id = ? AND folder_id = ? LIMIT 1');
-        $parent = $pdo->prepare('SELECT parent_id FROM folders WHERE id = ? AND deleted_at IS NULL');
+        $folder = $pdo->prepare('SELECT parent_id, user_id FROM folders WHERE id = ? AND deleted_at IS NULL');
 
         $current = $folderId;
         $guard = 0;
         while ($current !== null && $guard++ < 10000) {
+            $folder->execute([$current]);
+            $row = $folder->fetch();
+            if (!$row) break;
+            if ((int)$row['user_id'] === $uid) return true;
             $shared->execute([$uid, $current]);
             if ($shared->fetch()) return true;
-            $parent->execute([$current]);
-            $row = $parent->fetch();
-            if (!$row) break;
             $current = $row['parent_id'] !== null ? (int)$row['parent_id'] : null;
         }
         return false;
