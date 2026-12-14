@@ -969,7 +969,7 @@ final class FileRoutes
 
         $parent = $f['folder_id'] !== null ? (int)$f['folder_id'] : null;
         $baseName = pathinfo($f['name'], PATHINFO_FILENAME) ?: 'Entpackt';
-        $rootId = self::uniqueSubfolder($uid, $parent, $baseName);
+        $rootId = self::uniqueSubfolder($uid, $parent, $baseName, (int)$req->getAttribute('uid'));
 
         $count = 0; $skipped = 0;
         for ($i = 0; $i < $entries; $i++) {
@@ -983,7 +983,7 @@ final class FileRoutes
 
             $folderId = $rootId;
             $dirParts = $isDir ? $parts : array_slice($parts, 0, -1);
-            foreach ($dirParts as $seg) { $folderId = self::ensureSubfolder($uid, $folderId, mb_substr($seg, 0, 255)); }
+            foreach ($dirParts as $seg) { $folderId = self::ensureSubfolder($uid, $folderId, mb_substr($seg, 0, 255), (int)$req->getAttribute('uid')); }
             if ($isDir) continue;
 
             $leaf = mb_substr($parts[count($parts) - 1], 0, 255);
@@ -1009,7 +1009,7 @@ final class FileRoutes
     }
 
     /** Find or create a child folder by name; returns its id. */
-    private static function ensureSubfolder(int $uid, ?int $parent, string $name): int
+    private static function ensureSubfolder(int $uid, ?int $parent, string $name, ?int $createdBy = null): int
     {
         $pdo = Database::pdo();
         if ($parent === null) {
@@ -1020,13 +1020,13 @@ final class FileRoutes
             $s->execute([$uid, $parent, $name]);
         }
         if ($r = $s->fetch()) return (int)$r['id'];
-        $pdo->prepare('INSERT INTO folders (user_id, parent_id, name, kind, tone) VALUES (?, ?, ?, ?, ?)')
-            ->execute([$uid, $parent, $name, 'normal', 'violet']);
+        $pdo->prepare('INSERT INTO folders (user_id, parent_id, name, kind, tone, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$uid, $parent, $name, 'normal', 'violet', $createdBy]);
         return (int)$pdo->lastInsertId();
     }
 
     /** Create a new child folder, appending " (n)" until the name is free. */
-    private static function uniqueSubfolder(int $uid, ?int $parent, string $base): int
+    private static function uniqueSubfolder(int $uid, ?int $parent, string $base, ?int $createdBy = null): int
     {
         $pdo = Database::pdo();
         $exists = static function (string $n) use ($pdo, $uid, $parent): bool {
@@ -1041,8 +1041,8 @@ final class FileRoutes
         };
         $name = $base; $i = 1;
         while ($exists($name)) { $name = $base . ' (' . $i . ')'; $i++; }
-        $pdo->prepare('INSERT INTO folders (user_id, parent_id, name, kind, tone) VALUES (?, ?, ?, ?, ?)')
-            ->execute([$uid, $parent, $name, 'normal', 'violet']);
+        $pdo->prepare('INSERT INTO folders (user_id, parent_id, name, kind, tone, created_by) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$uid, $parent, $name, 'normal', 'violet', $createdBy]);
         return (int)$pdo->lastInsertId();
     }
 

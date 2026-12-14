@@ -211,9 +211,9 @@ final class FolderRoutes
         }
 
         $stmt = Database::pdo()->prepare(
-            'INSERT INTO folders (user_id, parent_id, name, kind, tone, auto_rename) VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO folders (user_id, parent_id, name, kind, tone, auto_rename, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$owner, $parent, $name, $kind, $tone, $encPw !== '' ? 0 : $autoRename]);
+        $stmt->execute([$owner, $parent, $name, $kind, $tone, $encPw !== '' ? 0 : $autoRename, $uid]);
         $id = (int)Database::pdo()->lastInsertId();
         if ($encPw !== '') {
             [$salt, $check] = \Nyza\Crypt::setup($encPw);
@@ -308,6 +308,15 @@ final class FolderRoutes
         $uid = (int)$req->getAttribute('uid');
         $id = (int)$args['id'];
         $b = (array) $req->getParsedBody();
+        $owner = $uid;
+        if (!self::fetchOne($uid, $id)) {
+            // The team in a shared folder may move a folder from in there to another folder in there; nothing else.
+            $f = self::fetchAny($id);
+            if (!$f || !array_key_exists('parent_id', $b) || $f['parent_id'] === null
+                || !InternalShareRoutes::accessibleFolder($uid, (int)$f['parent_id'])) return Json::err($res, 'Not found', 404);
+            $owner = (int)$f['user_id'];
+            $b = ['parent_id' => $b['parent_id']];
+        }
 
         // Moving: parent_id may be set (int) or explicitly null (→ root).
         $movingParent = array_key_exists('parent_id', $b);
@@ -318,13 +327,13 @@ final class FolderRoutes
         }
         if ($movingParent && $newParent !== null) {
             if ($newParent === $id) return Json::err($res, 'Ordner kann nicht in sich selbst verschoben werden', 422);
-            // target must belong to the user and not be a descendant of $id
-            $own = self::fetchOne($uid, $newParent);
-            if (!$own) return Json::err($res, 'Zielordner nicht gefunden', 404);
-            if (in_array($newParent, self::descendantIds($uid, $id), true)) {
+            // target: a folder the mover may add to, of the same owner (the folder stays theirs), not inside $id
+            if (self::ownerForNew($uid, $newParent) !== $owner) return Json::err($res, 'Zielordner nicht gefunden', 404);
+            if (in_array($newParent, self::descendantIds($owner, $id), true)) {
                 return Json::err($res, 'Ordner kann nicht in einen Unterordner verschoben werden', 422);
             }
         }
+        if ($movingParent && $newParent === null && $owner !== $uid) return Json::err($res, 'Zielordner nicht gefunden', 404);
 
         $tone = (isset($b['tone']) && in_array($b['tone'], self::TONES, true)) ? $b['tone'] : null;
         $autoRename = array_key_exists('auto_rename', $b) ? (!empty($b['auto_rename']) ? 1 : 0) : null;
@@ -333,13 +342,13 @@ final class FolderRoutes
             'UPDATE folders SET name = COALESCE(?, name), kind = COALESCE(?, kind), tone = COALESCE(?, tone), auto_rename = COALESCE(?, auto_rename), updated_at = CURRENT_TIMESTAMP '
             . 'WHERE id = ? AND user_id = ?'
         );
-        $stmt->execute([$b['name'] ?? null, $b['kind'] ?? null, $tone, $autoRename, $id, $uid]);
+        $stmt->execute([$b['name'] ?? null, $b['kind'] ?? null, $tone, $autoRename, $id, $owner]);
 
         if ($movingParent) {
             $pdo->prepare('UPDATE folders SET parent_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
-                ->execute([$newParent, $id, $uid]);
+                ->execute([$newParent, $id, $owner]);
         }
-        return Json::ok($res, ['folder' => self::decorate(self::fetchOne($uid, $id) ?: [])]);
+        return Json::ok($res, ['folder' => self::decorate(self::fetchOne($owner, $id) ?: [])]);
     }
 
     /** Set or change the folder's vault password. */
@@ -437,7 +446,17 @@ final class FolderRoutes
         $pdo = Database::pdo();
 
         // Guard: the folder must exist, belong to the user, and be live.
-        if (!self::fetchOne($uid, $id)) return Json::err($res, 'Not found', 404);
+        if (!self::fetchOne($uid, $id)) {
+            // A team member deletes a folder they made in a shared folder, as long as no one else's files are in it.
+            $f = self::fetchAny($id);
+            if (!$f || (int)($f['created_by'] ?? 0) !== $uid || $f['parent_id'] === null
+                || !InternalShareRoutes::accessibleFolder($uid, (int)$f['parent_id'])) return Json::err($res, 'Not found', 404);
+            $ids = self::liveSubtreeIds((int)$f['user_id'], $id);
+            $others = $pdo->prepare('SELECT COUNT(*) FROM files WHERE deleted_at IS NULL AND NOT (created_by <=> ?) AND folder_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+            $others->execute(array_merge([$uid], $ids));
+            if ((int)$others->fetchColumn() > 0) return Json::err($res, 'In diesem Ordner liegen Dateien von anderen, die kann nur der Besitzer löschen', 403);
+            $uid = (int)$f['user_id']; // into the owner's trash, so the owner can bring it back
+        }
 
         $allIds = self::liveSubtreeIds($uid, $id);
 

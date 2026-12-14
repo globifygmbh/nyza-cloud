@@ -91,6 +91,18 @@ check "someone it isn't shared with can't move into it" 404 "$(mv_ "${X[@]}" $PI
 check "the team member drags their photo and the owner's file into the subfolder" "200 $SUB $SUB" "$(mv_ "${M[@]}" "$PIC,$OWN" $SUB) $(q "SELECT folder_id FROM files WHERE id = $PIC") $(q "SELECT folder_id FROM files WHERE id = $OWN")"
 check "but can't pull the owner's file out into their own files" 422 "$(mv_ "${M[@]}" $OWN null)"
 check "the owner still moves their files around" "200 $NEU" "$(mv_ "${O[@]}" $OWN $NEU) $(q "SELECT folder_id FROM files WHERE id = $OWN")"
+# Folders in the shared folder: the team moves them around in there and deletes the ones they made, as long as
+# no one else's files are in them; they don't rename or delete the owner's.
+FOTOS=$(curl -s "${M[@]}" "${J[@]}" -X POST -d '{"name":"Fotos","kind":"normal","tone":"violet","parent_id":'$NEU'}' $B/api/folders | j '$d["folder"]["id"]')
+mvf() { curl -s -o /dev/null -w '%{http_code}' "${@:1:2}" "${J[@]}" -X PATCH -d '{"parent_id":'$4'}' $B/api/folders/$3; }
+check "the team member moves a folder into another one in the shared folder" "200 $FOTOS" "$(mvf "${M[@]}" $SUB $FOTOS) $(q "SELECT parent_id FROM folders WHERE id = $SUB")"
+check "but not out into their own files, and not the shared folder itself" "404 404" "$(mvf "${M[@]}" $SUB null) $(mvf "${M[@]}" $KUNDEN $NEU)"
+check "someone it isn't shared with can't move it" 404 "$(mvf "${X[@]}" $SUB $NEU)"
+check "moving doesn't let them rename" "404 Neuer Kunde GmbH" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"Weg"}' $B/api/folders/$NEU) $(q "SELECT name FROM folders WHERE id = $NEU")"
+check "a folder they made with the owner's file in it stays" 403 "$(code "${M[@]}" -X DELETE $B/api/folders/$NEU)"
+check "another team member can't delete their folder" 404 "$(code "${T[@]}" -X DELETE $B/api/folders/$FOTOS)"
+check "they delete their own folder (with its subfolder and their photo) into the owner's trash" "200 2 1" "$(code "${M[@]}" -X DELETE $B/api/folders/$FOTOS) $(q "SELECT COUNT(*) FROM folders WHERE id IN ($FOTOS, $SUB) AND deleted_at IS NOT NULL AND user_id = 1") $(q "SELECT deleted_at IS NOT NULL FROM files WHERE id = $PIC")"
+check "the owner's file stays where it was" "$NEU 0" "$(q "SELECT folder_id, deleted_at IS NOT NULL FROM files WHERE id = $OWN" | tr '\t' ' ')"
 # A share link of the folder opens a subfolder someone else made in it.
 q "INSERT INTO folders (id, user_id, parent_id, name) VALUES (30, 2, $KUNDEN, 'Von wem auch immer')"
 TOK=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"folder_id":'$KUNDEN',"allow_download":true}' $B/api/shares | j '($d["share"] ?? $d)["token"]')
