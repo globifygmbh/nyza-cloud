@@ -99,12 +99,13 @@ check "the team member moves a folder into another one in the shared folder" "20
 check "but not out into their own files, and not the shared folder itself" "404 404" "$(mvf "${M[@]}" $SUB null) $(mvf "${M[@]}" $KUNDEN $NEU)"
 check "someone it isn't shared with can't move it" 404 "$(mvf "${X[@]}" $SUB $NEU)"
 CHEF=$(curl -s "${O[@]}" "${J[@]}" -X POST -d '{"name":"Vom Chef","kind":"normal","tone":"violet","parent_id":'$KUNDEN'}' $B/api/folders | j '$d["folder"]["id"]')
-check "they can't rename the owner's folder" "404 Vom Chef" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"Weg"}' $B/api/folders/$CHEF) $(q "SELECT name FROM folders WHERE id = $CHEF")"
+check "they rename the owner's folder in there too, with what the rename window sends (only the name changes)" "200 Weg normal violet" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"Weg","kind":"gallery","tone":"red","auto_rename":1}' $B/api/folders/$CHEF) $(q "SELECT name, kind, tone FROM folders WHERE id = $CHEF" | tr '\t' ' ')"
+check "not the shared folder itself, and not someone it isn't shared with" "404 404" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"X"}' $B/api/folders/$KUNDEN) $(code "${X[@]}" "${J[@]}" -X PATCH -d '{"name":"X"}' $B/api/folders/$CHEF)"
 check "but the folder they made" "200 Neuer Kunde AG" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"Neuer Kunde AG"}' $B/api/folders/$NEU) $(q "SELECT name FROM folders WHERE id = $NEU")"
-check "not another team member" 404 "$(code "${T[@]}" "${J[@]}" -X PATCH -d '{"name":"X"}' $B/api/folders/$NEU)"
+check "and another team member too" "200 Neuer Kunde KG" "$(code "${T[@]}" "${J[@]}" -X PATCH -d '{"name":"Neuer Kunde KG"}' $B/api/folders/$NEU) $(q "SELECT name FROM folders WHERE id = $NEU")"
 echo c > "$TMP/c.jpg"
 RN=$(curl -s "${M[@]}" -F "folder_id=$NEU" -F "file=@$TMP/c.jpg;type=image/jpeg" $B/api/files | j '$d["file"]["id"]')
-check "they rename their own upload, not the owner's file or someone else's" "200 neu.jpg 404 404" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"neu.jpg"}' $B/api/files/$RN) $(q "SELECT name FROM files WHERE id = $RN") $(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"x.zip"}' $B/api/files/$OWN) $(code "${T[@]}" "${J[@]}" -X PATCH -d '{"name":"y.jpg"}' $B/api/files/$RN)"
+check "they rename any file in there (theirs, the owner's, another member's), an outsider doesn't" "200 200 200 404 c2.jpg x.zip" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"neu.jpg"}' $B/api/files/$RN) $(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"x.zip"}' $B/api/files/$OWN) $(code "${T[@]}" "${J[@]}" -X PATCH -d '{"name":"c2.jpg"}' $B/api/files/$RN) $(code "${X[@]}" "${J[@]}" -X PATCH -d '{"name":"z.jpg"}' $B/api/files/$RN) $(q "SELECT name FROM files WHERE id = $RN") $(q "SELECT name FROM files WHERE id = $OWN")"
 check "a folder they made with the owner's file in it stays" 403 "$(code "${M[@]}" -X DELETE $B/api/folders/$NEU)"
 check "another team member can't delete their folder" 404 "$(code "${T[@]}" -X DELETE $B/api/folders/$FOTOS)"
 check "they delete their own folder (with its subfolder and their photo) into the owner's trash" "200 2 1" "$(code "${M[@]}" -X DELETE $B/api/folders/$FOTOS) $(q "SELECT COUNT(*) FROM folders WHERE id IN ($FOTOS, $SUB) AND deleted_at IS NOT NULL AND user_id = 1") $(q "SELECT deleted_at IS NOT NULL FROM files WHERE id = $PIC")"

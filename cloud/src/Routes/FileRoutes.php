@@ -202,12 +202,15 @@ final class FileRoutes
         $id = (int)$args['id'];
         $b = (array) $req->getParsedBody();
         $f = self::fetchOne($uid, $id);
-        if (!$f && !array_key_exists('folder_id', $b) && self::ownUpload($uid, $id)) {
-            // Their own upload in a shared folder: theirs to rename (moving goes through moveBulk).
-            $o = Database::pdo()->prepare('SELECT user_id FROM files WHERE id = ?');
+        if (!$f && !array_key_exists('folder_id', $b)) {
+            // In a folder shared with them the team may rename any file (moving goes through moveBulk).
+            $o = Database::pdo()->prepare('SELECT user_id, folder_id FROM files WHERE id = ? AND deleted_at IS NULL');
             $o->execute([$id]);
-            $uid = (int)$o->fetchColumn();
-            $f = self::fetchOne($uid, $id);
+            $row = $o->fetch();
+            if ($row && $row['folder_id'] !== null && InternalShareRoutes::accessibleFolder($uid, (int)$row['folder_id'])) {
+                $uid = (int)$row['user_id'];
+                $f = self::fetchOne($uid, $id);
+            }
         }
         if (!$f) return Json::err($res, 'Not found', 404);
 
