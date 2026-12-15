@@ -106,6 +106,11 @@ check "and another team member too" "200 Neuer Kunde KG" "$(code "${T[@]}" "${J[
 echo c > "$TMP/c.jpg"
 RN=$(curl -s "${M[@]}" -F "folder_id=$NEU" -F "file=@$TMP/c.jpg;type=image/jpeg" $B/api/files | j '$d["file"]["id"]')
 check "they rename any file in there (theirs, the owner's, another member's), an outsider doesn't" "200 200 200 404 c2.jpg x.zip" "$(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"neu.jpg"}' $B/api/files/$RN) $(code "${M[@]}" "${J[@]}" -X PATCH -d '{"name":"x.zip"}' $B/api/files/$OWN) $(code "${T[@]}" "${J[@]}" -X PATCH -d '{"name":"c2.jpg"}' $B/api/files/$RN) $(code "${X[@]}" "${J[@]}" -X PATCH -d '{"name":"z.jpg"}' $B/api/files/$RN) $(q "SELECT name FROM files WHERE id = $RN") $(q "SELECT name FROM files WHERE id = $OWN")"
+# Right-click "Herunterladen" on a folder: one ZIP with its subfolders, for the team too; locked folders stay out.
+q "UPDATE folders SET lock_hash = 'x' WHERE name = 'Bilder'"
+curl -s "${M[@]}" -D "$TMP/zh" -o "$TMP/k.zip" "$B/api/zip/files?folder=$KUNDEN"
+check "the team member downloads the shared folder as a ZIP, subfolders kept, the locked one left out" "Kunden.zip|Neuer Kunde KG/Fotos/Auswahl/b.jpg,Neuer Kunde KG/c2.jpg,Neuer Kunde KG/pack.zip,Neuer Kunde KG/x.zip" "$(grep -o 'filename="[^"]*' "$TMP/zh" | cut -d'"' -f2)|$(php -r '$z = new ZipArchive; $z->open($argv[1]); $n = []; for ($i = 0; $i < $z->numFiles; $i++) $n[] = $z->getNameIndex($i); sort($n); echo implode(",", $n);' "$TMP/k.zip")"
+check "someone it isn't shared with gets nothing, a locked folder itself neither" "404 423" "$(code "${X[@]}" "$B/api/zip/files?folder=$KUNDEN") $(code "${O[@]}" "$B/api/zip/files?folder=$(q "SELECT id FROM folders WHERE name = 'Bilder'")")"
 check "a folder they made with the owner's file in it stays" 403 "$(code "${M[@]}" -X DELETE $B/api/folders/$NEU)"
 check "another team member can't delete their folder" 404 "$(code "${T[@]}" -X DELETE $B/api/folders/$FOTOS)"
 check "they delete their own folder (with its subfolder and their photo) into the owner's trash" "200 2 1" "$(code "${M[@]}" -X DELETE $B/api/folders/$FOTOS) $(q "SELECT COUNT(*) FROM folders WHERE id IN ($FOTOS, $SUB) AND deleted_at IS NOT NULL AND user_id = 1") $(q "SELECT deleted_at IS NOT NULL FROM files WHERE id = $PIC")"

@@ -67,7 +67,7 @@ final class ShareRoutes
      *  only ever points at one folder, but that folder's own subfolders
      *  should still count — otherwise sharing a folder that's just an index
      *  of subfolders (no files directly inside it) looks completely empty. */
-    private static function folderTreeIds(int $rootId): array
+    public static function folderTreeIds(int $rootId): array
     {
         $pdo = Database::pdo();
         // Everything under the shared folder, whoever made it: the page lists those subfolders, so they must open too.

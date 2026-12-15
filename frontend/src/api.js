@@ -252,6 +252,7 @@ export const API = {
   fileRawUrl:  (f) => url('/api/files/' + fid(f) + '/raw'),
   fileV:       (f) => (fv(f) ? '&' + fv(f) : ''),
   zipUrl:      (ids) => url('/api/zip/files') + '?ids=' + ids.join(',') + '&token=' + (getToken() || ''),
+  folderZipUrl: (id) => url('/api/zip/files') + '?folder=' + id + '&token=' + (getToken() || ''),
   thumbUrl:    (f) => url('/api/files/' + fid(f) + '/thumb') + '?token=' + (getToken() || '') + ekParam() + (fv(f) ? '&' + fv(f) : ''),
   openEncFolder: (id, password) => request('/api/folders/' + id + '/open', { method: 'POST', body: { password } }),
   setPoster:   (id, blob) => { const fd = new FormData(); fd.append('poster', blob, 'poster.jpg'); return request('/api/files/' + id + '/poster', { method: 'POST', body: fd }); },

@@ -5472,6 +5472,10 @@ async function toggleWatch(folder) {
 function folderMenuItems(folder, o) {
   return [
     { label: 'Öffnen', icon: Ic.folder(15), onClick: () => o.onOpen(folder) },
+    !folder.encrypted && !folder.locked && { label: 'Herunterladen (ZIP)', icon: Ic.download(15), onClick: () => {
+      if (folder.item_count === 0) { toast('Der Ordner ist leer', 'error'); return; }
+      window.location.href = API.folderZipUrl(folder.id); // streams straight to disk, also for big folders
+    } },
     o.onPin && { label: folder.pinned ? 'Lösen' : 'Anpinnen', icon: Ic.pin(15), onClick: () => o.onPin(folder) },
     o.onRename && { label: 'Umbenennen', icon: Ic.fileGen(15), onClick: () => o.onRename(folder) },
     o.onMove && { label: 'Verschieben', icon: Ic.folder(15), onClick: () => o.onMove(folder) },

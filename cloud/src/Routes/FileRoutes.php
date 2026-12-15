@@ -1307,14 +1307,34 @@ final class FileRoutes
         $b = (array) $req->getParsedBody();
         $q = $req->getQueryParams();
         if (!$b && isset($q['ids'])) $b = ['file_ids' => explode(',', (string)$q['ids'])];
+        if (!$b && isset($q['folder'])) $b = ['folder_id' => $q['folder']];
         $ids = array_filter(array_map('intval', (array)($b['file_ids'] ?? [])));
         $folderId = isset($b['folder_id']) ? (int)$b['folder_id'] : null;
         if (!$ids && !$folderId) return Json::err($res, 'No files specified', 422);
 
         $pdo = Database::pdo();
+        $zipName = 'nyza-' . date('Ymd-His');
+        $paths = []; // folder id => its path inside the ZIP
         if ($folderId) {
-            $stmt = $pdo->prepare('SELECT * FROM files WHERE user_id = ? AND folder_id = ? AND deleted_at IS NULL');
-            $stmt->execute([$uid, $folderId]);
+            // A whole folder with its subfolders, own or shared with them. Locked subfolders stay out.
+            if (!InternalShareRoutes::accessibleFolder($uid, $folderId)) return Json::err($res, 'Not found', 404);
+            $tree = ShareRoutes::folderTreeIds($folderId);
+            $place = implode(',', array_fill(0, count($tree), '?'));
+            $fs = $pdo->prepare("SELECT id, parent_id, name, lock_hash FROM folders WHERE id IN ($place)");
+            $fs->execute($tree);
+            $byId = array_column($fs->fetchAll(), null, 'id');
+            if (!empty($byId[$folderId]['lock_hash'])) return Json::err($res, 'Ordner gesperrt', 423, 'locked');
+            $zipName = (string)$byId[$folderId]['name'];
+            $paths[$folderId] = '';
+            foreach ($tree as $id) { // parents come before their children
+                $f = $byId[$id] ?? null;
+                if ($f && $id !== $folderId && isset($paths[(int)$f['parent_id']]) && empty($f['lock_hash'])) {
+                    $paths[$id] = $paths[(int)$f['parent_id']] . str_replace(['/', '\\'], '-', (string)$f['name']) . '/';
+                }
+            }
+            $place = implode(',', array_fill(0, count($paths), '?'));
+            $stmt = $pdo->prepare("SELECT * FROM files WHERE folder_id IN ($place) AND deleted_at IS NULL");
+            $stmt->execute(array_keys($paths));
         } else {
             $place = implode(',', array_fill(0, count($ids), '?'));
             $stmt = $pdo->prepare("SELECT * FROM files WHERE user_id = ? AND deleted_at IS NULL AND id IN ($place)");
@@ -1326,9 +1346,9 @@ final class FileRoutes
         // True streaming archive: constant memory, no temp file, instant start.
         $members = [];
         foreach ($files as $f) {
-            $members[] = ['path' => Storage::abs($f['storage_path']), 'name' => $f['name']];
+            $members[] = ['path' => Storage::abs($f['storage_path']), 'name' => ($paths[(int)$f['folder_id']] ?? '') . $f['name']];
         }
-        \Nyza\ZipStreamer::emit($members, 'nyza-' . date('Ymd-His') . '.zip');
+        \Nyza\ZipStreamer::emit($members, $zipName . '.zip');
         return $res; // unreachable — emit() exits after streaming
     }
 
