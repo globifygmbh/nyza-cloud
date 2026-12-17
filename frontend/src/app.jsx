@@ -3432,6 +3432,29 @@ export function UploadProgress({ items, onClose, onCancel }) {
   );
 }
 
+// The photo itself (read in the browser, nothing loaded from the server), otherwise the file's ending (PDF, MP4 …).
+function UploadThumb({ file }) {
+  const f = file.file;
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    // Huge images would cost a lot of memory to decode for a 24 px tile; HEIC/RAW don't show in browsers.
+    if (!f || f.size > 30e6 || !/^image\/(jpeg|png|gif|webp|avif|bmp)$/.test(f.type)) return;
+    const u = URL.createObjectURL(f);
+    setSrc(u);
+    return () => URL.revokeObjectURL(u);
+  }, [f]);
+  const box = { width: 24, height: 24, borderRadius: 6, flexShrink: 0, position: 'relative' };
+  if (src) return <img src={src} alt="" loading="lazy" decoding="async" onError={() => setSrc(null)} style={{ ...box, objectFit: 'cover', background: 'var(--surface-hi)' }}/>;
+  const dot = file.name.lastIndexOf('.');
+  const ext = dot > 0 ? file.name.slice(dot + 1, dot + 5).toUpperCase() : '';
+  return (
+    <div style={{ ...box, background: `linear-gradient(135deg, oklch(0.7 0.16 ${file.hue || 280}), oklch(0.55 0.2 ${((file.hue || 280) + 30) % 360}))`,
+      color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: ext.length > 3 ? 7 : 8, fontWeight: 700, letterSpacing: -0.2 }}>
+      {ext || Ic.fileGen(12)}
+    </div>
+  );
+}
+
 export function UploadRow({ file, onCancel }) {
   const isDone = file.status === 'done';
   const isError = file.status === 'error';
@@ -3450,7 +3473,7 @@ export function UploadRow({ file, onCancel }) {
       position: 'relative', overflow: 'hidden',
     }}>
       {isUp && <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: pct + '%', background: 'color-mix(in oklab, var(--accent) 14%, transparent)', transition: 'width .2s' }}/>}
-      <FileIcon kind={file.kind || 'doc'} size={11} tint={file.hue || 280}/>
+      <UploadThumb file={file}/>
       <div style={{ flex: 1, minWidth: 0, position: 'relative', display: 'flex', alignItems: 'baseline', gap: 8 }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.name}</span>
         <span style={{ fontSize: 10.5, color: 'var(--fg-3)', flexShrink: 0 }}>{humanSize(file.size)}</span>
