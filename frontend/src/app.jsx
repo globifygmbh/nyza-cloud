@@ -3368,7 +3368,8 @@ function UploadConflict({ files, dupes, folderName, folderKey, onChoose, onCance
 // Non-blocking, minimizable upload widget — bottom-right on desktop (Google-
 // Drive style), above the bottom nav on mobile. The actual upload runs in the
 // Dashboard, so you can switch views / navigate freely while it continues.
-function fmtEta(s) { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); const ss = s % 60; return m > 0 ? m + 'm ' + String(ss).padStart(2, '0') + 's' : ss + 's'; }
+// Seconds only under a minute (they jump around anyway), so the line under the title stays one line.
+function fmtEta(s) { s = Math.max(0, Math.round(s)); if (s < 60) return s + 's'; const m = Math.ceil(s / 60); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
 
 export function UploadProgress({ items, onClose, onCancel }) {
   const [min, setMin] = useState(false);
@@ -3412,15 +3413,17 @@ export function UploadProgress({ items, onClose, onCancel }) {
         <div onClick={() => setMin((m) => !m)} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', cursor: 'pointer' }}>
           <CircularProgress pct={pct} size={42} thick={5}/>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: -0.1 }}>{title}</div>
-            <div style={{ fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.35 }}>{subtitle}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: -0.1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</div>
+            <div style={{ fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.35, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</div>
           </div>
+          <div style={{ display: 'flex', flexShrink: 0 }}>
           <IconBtn size={30} title={min ? 'Aufklappen' : 'Minimieren'} onClick={(e) => { e.stopPropagation(); setMin((m) => !m); }}>
             {min ? Ic.chevronU(15) : Ic.chevronD(15)}
           </IconBtn>
           {active
             ? <IconBtn size={30} title="Alle abbrechen" onClick={async (e) => { e.stopPropagation(); if (await confirmDialog({ title: 'Alle Uploads abbrechen?', message: 'Laufende und wartende Uploads werden gestoppt.', confirmLabel: 'Alle stoppen', danger: true })) { items.forEach((it) => { if (it.status === 'uploading' || it.status === 'queued') onCancel && onCancel(it.id); }); } }}>{Ic.close(15)}</IconBtn>
             : <IconBtn size={30} title="Schließen" onClick={(e) => { e.stopPropagation(); onClose(); }}>{Ic.close(15)}</IconBtn>}
+          </div>
         </div>
         {!min && (
           <div style={{ borderTop: '1px solid var(--border)', padding: 10, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 300, overflowY: 'auto' }}>
