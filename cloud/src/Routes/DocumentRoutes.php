@@ -1379,7 +1379,7 @@ final class DocumentRoutes
                 $term = $cid > 0 ? CompanyContext::paymentTermDays($cid) : 14;
                 $due = (new \DateTimeImmutable(substr((string)$d['doc_date'], 0, 10)))->modify('+' . $term . ' days')->format('d.m.Y');
             } catch (\Throwable $e) {}
-            $iban = trim(chunk_split(strtoupper(preg_replace('/\s+/', '', $cv('iban'))), 4, ' '));
+            $iban = trim(chunk_split((string)preg_replace('/[^A-Z0-9]/', '', strtoupper($cv('iban'))), 4, ' '));
             $holder = $cv('account_holder') !== '' ? $cv('account_holder') : $legalName;
             $rows = [
                 ['Kontoinhaber', self::e($holder), false],

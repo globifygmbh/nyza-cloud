@@ -27,6 +27,7 @@ P=$(epc "Nyza Studio GmbH" "at61 1904 3002 3457 3201" "GIBAATWWXXX" 1234.5 "RE-2
 check "EPC payload" "$(printf 'BCD\n002\n1\nSCT\nGIBAATWWXXX\nNyza Studio GmbH\nAT611904300234573201\nEUR1234.50\n\n\nRE-2026-0042')" "$P"
 U=$(epc "Müller & Söhne KG" "DE89 3704 0044 0532 0130 00" "" 99.9 "RE 7")
 check "umlauts (UTF-8) give the same modules as the npm encoder" "$(js_qr "$U" -1)" "$(php_qr "$U" -1)"
+check "an IBAN copied with non-breaking spaces, dashes or dots still gives the code" "BKAUATWW AT611904300234573201" "$(epc "Nyza" "$(printf 'AT61\xc2\xa01904-3002.3457 3201')" "bkau atww" 10 "RE-1" | sed -n '5p;7p' | paste -sd' ' -)"
 check "a wrong IBAN gives no code" null "$(epc "Nyza" "AT61 19" "" 10 "RE-1")"
 check "nothing to pay gives no code" null "$(epc "Nyza" "AT611904300234573201" "" 0 "RE-1")"
 check "an invalid BIC is left out, the code still works" "" "$(epc "Nyza" "AT611904300234573201" "GIBA" 10 "RE-1" | sed -n 5p)"

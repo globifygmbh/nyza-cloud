@@ -26,8 +26,9 @@ final class Qr
     public static function epcPayload(string $name, string $iban, string $bic, float $amount, string $text): ?string
     {
         $one = fn(string $s, int $max) => mb_substr(trim((string)preg_replace('/\s+/u', ' ', $s)), 0, $max);
-        $iban = strtoupper((string)preg_replace('/\s+/', '', $iban));
-        $bic = strtoupper((string)preg_replace('/\s+/', '', $bic));
+        // Only letters and digits: copied IBANs often carry non-breaking spaces, dashes or dots.
+        $iban = (string)preg_replace('/[^A-Z0-9]/', '', strtoupper($iban));
+        $bic = (string)preg_replace('/[^A-Z0-9]/', '', strtoupper($bic));
         $name = $one($name, 70);
         if ($name === '' || !preg_match('/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/', $iban) || $amount < 0.01 || $amount > 999999999.99) return null;
         if (!preg_match('/^[A-Z0-9]{8}([A-Z0-9]{3})?$/', $bic)) $bic = ''; // optional since version 002
