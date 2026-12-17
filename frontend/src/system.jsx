@@ -260,7 +260,7 @@ export function FileIcon({ kind = 'doc', size = 20, tint }) {
   const ic = { image: Ic.fileImg, pdf: Ic.filePdf, video: Ic.fileVid, audio: Ic.fileAudio, doc: Ic.fileGen }[kind] || Ic.fileGen;
   return (
     <div style={{
-      width: size * 1.9, height: size * 1.9, borderRadius: 'var(--r-sm)',
+      width: size * 1.9, height: size * 1.9, borderRadius: `min(var(--r-sm), ${size * 0.7}px)`, // small tiles stay squares, not circles
       background: bg, color: '#fff',
       display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
       boxShadow: '0 1px 0 rgba(255,255,255,0.2) inset', flexShrink: 0,

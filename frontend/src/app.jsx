@@ -3444,19 +3444,19 @@ export function UploadRow({ file, onCancel }) {
   };
   return (
     <div style={{
-      display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 'var(--r-sm)',
+      display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 'var(--r-sm)', flexShrink: 0, // no squashing in the scrolling list
       background: isUp ? 'color-mix(in oklab, var(--accent) 6%, transparent)' : 'var(--surface-hi)',
       border: '1px solid ' + (isUp ? 'color-mix(in oklab, var(--accent) 25%, transparent)' : 'var(--border)'),
       position: 'relative', overflow: 'hidden',
     }}>
       {isUp && <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: pct + '%', background: 'color-mix(in oklab, var(--accent) 14%, transparent)', transition: 'width .2s' }}/>}
-      <FileIcon kind={file.kind || 'doc'} size={14} tint={file.hue || 280}/>
+      <FileIcon kind={file.kind || 'doc'} size={11} tint={file.hue || 280}/>
       <div style={{ flex: 1, minWidth: 0, position: 'relative', display: 'flex', alignItems: 'baseline', gap: 8 }}>
         <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.name}</span>
         <span style={{ fontSize: 10.5, color: 'var(--fg-3)', flexShrink: 0 }}>{humanSize(file.size)}</span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {isDone && <div style={{ width: 22, height: 22, borderRadius: 11, background: 'var(--success)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.check(13)}</div>}
+        {isDone && <div style={{ width: 18, height: 18, borderRadius: 9, flexShrink: 0, background: 'var(--success)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.check(11)}</div>}
         {isError && <div style={{ fontSize: 11, color: 'var(--danger)' }}>Fehler</div>}
         {isCanceled && <div style={{ fontSize: 11, color: 'var(--fg-4)' }}>Abgebrochen</div>}
         {isUp && <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>{pct}%</div>}
