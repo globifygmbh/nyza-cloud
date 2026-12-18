@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "scripts": { "tauri": "tauri", "build": "tauri build --bundles app", "dev": "tauri dev" },
+  "devDependencies": { "@tauri-apps/cli": "^2.13.1" }
+}

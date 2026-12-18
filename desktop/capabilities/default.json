@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Das eigene Anmeldefenster der App (nur lokale Seiten). Die Cloud-Seiten bekommen ihre Rechte in app.rs.",
+  "windows": ["*"],
+  "permissions": ["core:default", "allow-has-accounts", "allow-cancel-add", "allow-add-account"]
+}

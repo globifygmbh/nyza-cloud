@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-list"
+description = "Enables the clear_list command without any pre-configured scope."
+commands.allow = ["clear_list"]
+
+[[permission]]
+identifier = "deny-clear-list"
+description = "Denies the clear_list command without any pre-configured scope."
+commands.deny = ["clear_list"]
