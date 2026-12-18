@@ -189,6 +189,15 @@ input, textarea {
 .nyza-modal-backdrop { overflow-y: auto; overscroll-behavior: contain; }
 .nyza-modal-backdrop > *:not([style*="position: absolute"]):not([style*="position: fixed"]) { margin: auto; flex-shrink: 0; }
 .nyza-modal-top > *:not([style*="position: absolute"]):not([style*="position: fixed"]) { margin: 0 auto auto; }
+/* Share dialog: link rows light up on hover, the link name is edited in place */
+.nyza-linkitem:not([aria-current="true"]):hover { background: var(--surface-hi) !important; }
+.nyza-inline-edit:hover, .nyza-inline-edit:focus { background: var(--surface-hi) !important; border-color: var(--border) !important; }
+/* Grouped settings: rows in one card, a line between them (not above the first) */
+.nyza-group { padding: 0 14px; border-radius: var(--r-lg); background: var(--surface-hi); border: 1px solid var(--border); }
+.nyza-group > :first-child { border-top: 0 !important; }
+.nyza-gallery-tabs.nyza-share-tabs { width: 100%; }
+.nyza-gallery-tabs.nyza-share-tabs button { flex: 1 1 0; padding: 0 10px; white-space: nowrap; }
+.nyza-inline-edit::placeholder { color: var(--fg-2); }
 /* Phone pop-up cards (Mehr, +) */
 .nyza-popcard { animation: nyzaMenuIn .18s cubic-bezier(.2,.8,.2,1); }
 .nyza-pop-tile {

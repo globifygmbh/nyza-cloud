@@ -3619,7 +3619,8 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   const [links, setLinks] = useState(null); // every link to this folder/file, oldest first
   const [selId, setSelId] = useState(null); // a link's id, or 'new' while making one
   const [copyFrom, setCopyFrom] = useState(null); // the link a new one takes its settings (and password) from
-  const [tab, setTab] = useState('link');
+  const [tab, setTab] = useState('stats'); // the chosen link: stats | settings | mail
+  const [view, setView] = useState('detail'); // phones: 'list' of all links, or one link's 'detail'
   const [label, setLabel] = useState('');
   const [withPassword, setWithPassword] = useState(false);
   const [password, setPassword] = useState('');
@@ -3671,19 +3672,20 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   const startNew = (from) => {
     setSelId('new'); setCopyFrom(from || null); setLabel(''); setPassword(''); setStats(null);
     if (from) initFromShare(from); // same settings, its own name and its own counter
-    setTab((t) => (t === 'stats' ? 'link' : t));
+    setView('detail');
   };
   const load = (pick) => API.shares().then((d) => {
     const mine = (d.shares || []).filter((s) => (folder && String(s.folder_id) === String(folder.id)) || (file && String(s.file_id) === String(file.id))).reverse();
     setLinks(mine);
     const s = mine.find((x) => String(x.id) === String(pick)) || mine[0];
     if (s) choose(s); else startNew(null);
+    if (s) setView(!pick && mine.length > 1 ? 'list' : 'detail'); // a phone starts on the list of all links
   }).catch(() => { setLinks([]); startNew(null); });
   useEffect(() => { load(shareId); }, []);
 
   const create = async () => {
     const pwFrom = withPassword && !password && hasPw(copyFrom) ? copyFrom.id : null;
-    if (withPassword && !password && !pwFrom) { toast('Bitte ein Passwort eingeben', 'error'); setTab('settings'); return; }
+    if (withPassword && !password && !pwFrom) { toast('Bitte ein Passwort eingeben', 'error'); return; }
     setBusy(true);
     try {
       const body = { folder_id: folder?.id, file_id: file?.id, label: label.trim() || 'Link ' + (links.length + 1), allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
@@ -3703,7 +3705,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
       toast(data.share?.invited ? data.share.invited + ' Einladung(en) gesendet' : 'Link erstellt', 'success');
       setWithInvite(false); setEmails(''); setMessage('');
       await load(data.share.id);
-      setTab('link');
+      setTab('stats');
       onCreated && onCreated();
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
   };
@@ -3749,44 +3751,6 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
 
   const nameOf = (s) => s.label || 'Link ' + (links.indexOf(s) + 1);
   const copyLink = (s) => { navigator.clipboard?.writeText(location.origin + (basePath || '') + '/s/' + s.token); toast('„' + nameOf(s) + '“ kopiert', 'success'); };
-  const nameInput = (
-    <input autoFocus={isNew} value={label} onChange={(e) => setLabel(e.target.value)} onClick={(e) => e.stopPropagation()} maxLength={120} aria-label="Name des Links"
-      onBlur={isNew ? undefined : saveLabel} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') isNew ? create() : e.currentTarget.blur(); }}
-      placeholder="Name, z. B. Agentur Müller oder Instagram" style={{ ...field, height: 36, background: 'var(--bg)' }}/>
-  );
-  const rowStyle = (on) => ({
-    display: 'flex', alignItems: 'center', gap: 10, padding: '10px 10px 10px 14px', borderRadius: 'var(--r-md)', cursor: on ? 'default' : 'pointer',
-    background: on ? 'color-mix(in oklab, var(--accent) 10%, var(--surface-hi))' : 'var(--surface-hi)',
-    border: '1px solid ' + (on ? 'color-mix(in oklab, var(--accent) 45%, transparent)' : 'var(--border)'),
-  });
-  const meta = (s) => [(s.view_count || 0) + (Number(s.view_count) === 1 ? ' Aufruf' : ' Aufrufe'), Number(s.download_count) ? s.download_count + (Number(s.download_count) === 1 ? ' Download' : ' Downloads') : null, s.last_view_at ? 'zuletzt ' + timeAgo(s.last_view_at) : 'noch nicht geöffnet'].filter(Boolean).join(' · ');
-  const linkList = links && (
-    <div style={{ marginBottom: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, minHeight: 32 }}>
-        <div style={{ flex: 1, fontSize: 12, fontWeight: 600, color: 'var(--fg-2)' }}>Links{links.length > 0 && <span style={{ fontWeight: 400, color: 'var(--fg-3)' }}> · {links.length}{narrow ? '' : ', jeder mit eigenem Namen und eigener Statistik'}</span>}</div>
-        {!isNew && <Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => startNew(cur)}>Neuer Link</Btn>}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {links.map((s) => { const on = !isNew && String(s.id) === String(selId); return (
-          <div key={s.id} role="button" tabIndex={on ? -1 : 0} aria-pressed={on} onClick={() => !on && choose(s)} onKeyDown={pressKey} style={rowStyle(on)}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              {on ? nameInput : <div style={{ fontSize: 14, fontWeight: 560, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: s.label ? 'var(--fg)' : 'var(--fg-2)' }}>{nameOf(s)}</div>}
-              <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: on ? 6 : 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: on ? 'var(--font-mono)' : undefined }}>{on ? url : meta(s)}</div>
-            </div>
-            <Btn variant={on ? 'primary' : 'glass'} size="sm" icon={Ic.copy(13)} title={'Link „' + nameOf(s) + '“ kopieren'} onClick={(e) => { e.stopPropagation(); copyLink(s); }}>Kopieren</Btn>
-          </div>
-        ); })}
-        {isNew && (
-          <div style={rowStyle(true)}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              {nameInput}
-              <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 6 }}>{copyFrom ? 'Gleiche Einstellungen wie „' + nameOf(copyFrom) + '“, eigene Statistik' : 'Der Link zählt Aufrufe, Besucher und Downloads für sich'}</div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
   const sum = stats?.summary || {};
   const events = stats?.events || [];
   const groups = [];
@@ -3794,7 +3758,6 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   shown.forEach((e) => { const d = dbDate(e.created_at); const g = groups[groups.length - 1]; if (g && g.k === d.toDateString()) g.items.push(e); else groups.push({ k: d.toDateString(), d, items: [e] }); });
   const statsTiles = cur && (
     <div style={{ marginBottom: 16 }}>
-      {heading('Statistik', '· ' + nameOf(cur))}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiny ? 2 : 4}, minmax(0, 1fr))`, gap: 8 }}>
         {[['Aufrufe', sum.views, Ic.eye], ['Besucher', sum.visitors, Ic.users], ['Downloads', sum.downloads, Ic.download], ['Zuletzt', sum.last_view ? timeAgo(sum.last_view) : null, Ic.clock]].map(([l, v, ic]) => (
           <div key={l} style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', minWidth: 0 }}>
@@ -3827,36 +3790,25 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
       {allEvents && events.length >= 200 && <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>Die letzten 200 Einträge.</div>}
     </div>
   );
-  const mailCard = cur && (
-    <div style={{ padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 4 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <span style={{ color: 'var(--accent)', display: 'inline-flex' }}>{Ic.mail(15)}</span>
-        <span style={{ fontSize: 13.5, fontWeight: 600, flex: 1 }}>Per Mail senden</span>
-        {cur.notified_at && <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>zuletzt {timeAgo(String(cur.notified_at).replace('T', ' ').slice(0, 19))}</span>}
-      </div>
-      <input value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="kunde@firma.at, zweite@firma.at" aria-label="Empfänger" style={{ ...field, height: 38, fontSize: 13, background: 'var(--bg)' }}/>
-      <textarea value={mailMsg} onChange={(e) => setMailMsg(e.target.value)} rows={2} placeholder="Nachricht (optional)" aria-label="Nachricht" style={{ ...field, height: 'auto', marginTop: 8, padding: '8px 12px', fontSize: 13, background: 'var(--bg)', resize: 'vertical' }}/>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
+  const mailPane = cur && (
+    <div>
+      {heading('Empfänger', cur.notified_at ? '· zuletzt gesendet ' + timeAgo(String(cur.notified_at).replace('T', ' ').slice(0, 19)) : null)}
+      <input value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="kunde@firma.at, zweite@firma.at" aria-label="Empfänger" style={field}/>
+      <div style={{ height: 14 }}/>
+      {heading('Nachricht', '· optional')}
+      <textarea value={mailMsg} onChange={(e) => setMailMsg(e.target.value)} rows={4} placeholder="Hallo, hier sind die Fotos …" aria-label="Nachricht" style={{ ...field, height: 'auto', padding: '10px 12px', resize: 'vertical' }}/>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12, flexWrap: 'wrap' }}>
         {cur.notified_at && folder && (
-          <Btn variant="glass" size="sm" disabled={mailBusy} icon={Ic.rotate(13)} onClick={() => sendMail(true)}>
+          <Btn variant="glass" size="md" disabled={mailBusy} icon={Ic.rotate(14)} onClick={() => sendMail(true)}>
             Update senden{Number(cur.new_since_mail) ? ' · ' + cur.new_since_mail + ' neu' : ''}
           </Btn>
         )}
-        <Btn variant="primary" size="sm" disabled={mailBusy} icon={mailBusy ? Ic.loader(13) : Ic.mail(13)} onClick={() => sendMail(false)}>{cur.notified_at ? 'Link erneut senden' : 'Link senden'}</Btn>
+        <Btn variant="primary" size="md" disabled={mailBusy} icon={mailBusy ? Ic.loader(14) : Ic.mail(14)} onClick={() => sendMail(false)}>{cur.notified_at ? 'Erneut senden' : 'Link senden'}</Btn>
       </div>
+      {cur.notified_at && folder && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 10, textAlign: 'right' }}>„Update senden“ listet, was seit der letzten Mail dazugekommen ist.</div>}
     </div>
   );
   const notifyRow = cur && <ShareToggleRow icon={Ic.bell} title="Mich benachrichtigen" desc="Mail, wenn dieser Link geöffnet oder etwas heruntergeladen wird (gebündelt)" on={notifyOn} onToggle={toggleNotify}/>;
-  const invite = isNew && (<>
-    <ShareToggleRow icon={Ic.mail} title="Per E-Mail einladen" desc={withInvite ? 'Empfänger bekommen den Link' : 'Nur Link erstellen'} on={withInvite} onToggle={() => setWithInvite(!withInvite)}/>
-    {withInvite && (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
-        <input value={emails} onChange={(e) => setEmails(e.target.value)} aria-label="E-Mails, durch Komma getrennt" placeholder="E-Mails, durch Komma getrennt" style={field}/>
-        <textarea value={message} onChange={(e) => setMessage(e.target.value)} aria-label="Nachricht (optional)" placeholder="Nachricht (optional)" style={{ ...field, height: 'auto', minHeight: 56, padding: '10px 12px', resize: 'vertical' }}/>
-      </div>
-    )}
-  </>);
-
   const coverPicker = (galleryMode && folder && folderImages.length > 0) ? (
     <div style={{ padding: '12px 0', borderTop: '1px solid var(--border)' }}>
       <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 8 }}>Titelbild (optional)</div>
@@ -3870,17 +3822,21 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     </div>
   ) : null;
   const pwKept = isNew && hasPw(copyFrom);
-  const settings = (<>
-    <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
+  // Settings in two short groups: how the page looks, and who gets in for how long.
+  const group = (children) => <div className="nyza-group">{children}</div>;
+  const viewSettings = group(<>
     {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
     {coverPicker}
     {folder && galleryMode && <ShareToggleRow icon={Ic.heart} title="Kunde wählt aus" desc={selection ? (selMax ? 'Herz pro Bild, max. ' + selMax : 'Herz pro Bild, beliebig viele') : 'Kunde markiert Favoriten und schickt sie ab'} on={selection} onToggle={() => setSelection(!selection)}/>}
-    {folder && galleryMode && selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} aria-label="Maximale Anzahl (leer = unbegrenzt)" placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ ...field, height: 38, fontSize: 13, marginBottom: 8 }}/>}
+    {folder && galleryMode && selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} aria-label="Maximale Anzahl (leer = unbegrenzt)" placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ ...field, height: 38, fontSize: 13, background: 'var(--bg)', marginBottom: 8 }}/>}
+    {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
     <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
     <ShareToggleRow icon={Ic.mail} title="Auf Englisch" desc={english ? 'Seite und Mails für diesen Link auf Englisch' : 'Seite und Mails auf Deutsch'} on={english} onToggle={() => setEnglish(!english)}/>
-    {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
+  </>);
+  const accessSettings = group(<>
+    <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
     <ShareToggleRow icon={Ic.lock} title="Mit Passwort schützen" desc={!withPassword ? 'Kein Schutz' : hasPw(cur) ? 'Aktiv · leer lassen = unverändert' : pwKept ? 'Gleiches Passwort wie der andere Link' : 'Neues Passwort setzen'} on={withPassword} onToggle={() => setWithPassword(!withPassword)}/>
-    {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Passwort" placeholder={hasPw(cur) ? 'Neues Passwort (leer = unverändert)' : pwKept ? 'Leer lassen = gleiches Passwort' : 'Passwort eingeben'} style={{ ...field, height: 38, fontSize: 13, marginBottom: 8 }}/>}
+    {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Passwort" placeholder={hasPw(cur) ? 'Neues Passwort (leer = unverändert)' : pwKept ? 'Leer lassen = gleiches Passwort' : 'Passwort eingeben'} style={{ ...field, height: 38, fontSize: 13, background: 'var(--bg)', marginBottom: 8 }}/>}
     <ShareToggleRow icon={Ic.clock} title="Ablaufdatum" desc={withExpiry ? new Date(expiresAt + 'T12:00').toLocaleDateString('de-AT') : 'Nie'} on={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}/>
     {withExpiry && (
       <div style={{ marginBottom: 8 }}>
@@ -3892,60 +3848,143 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
               <button key={p.d} type="button" onClick={() => setExpiresAt(dt)} style={{
                 height: 30, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5,
                 border: '1px solid ' + (active ? 'transparent' : 'var(--border)'),
-                background: active ? 'var(--accent-grad)' : 'var(--surface-hi)', color: active ? '#fff' : 'var(--fg-2)',
+                background: active ? 'var(--accent-grad)' : 'var(--surface)', color: active ? '#fff' : 'var(--fg-2)',
               }}>{p.l}</button>
             );
           })}
         </div>
-        <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label="Ablaufdatum" style={{ ...field, height: 38, fontSize: 13 }}/>
+        <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label="Ablaufdatum" style={{ ...field, height: 38, fontSize: 13, background: 'var(--bg)' }}/>
       </div>
     )}
   </>);
 
-  const pad = narrow ? 16 : 24;
-  const tabs = isNew ? [['link', 'Link'], ['settings', 'Einstellungen']] : [['link', 'Link'], ['stats', 'Statistik'], ['settings', 'Einstellungen']];
-  const settingsHead = heading('Einstellungen', isNew ? '· für den neuen Link' : cur ? '· nur für „' + nameOf(cur) + '“' : null);
-  const leftPane = isNew ? <>{linkList}{invite}</> : <>{linkList}{statsTiles}{history}{mailCard}{notifyRow}</>;
-  const tabPane = tab === 'settings' ? <>{settingsHead}{settings}</> : tab === 'stats' && !isNew ? <>{statsTiles}{history}</> : isNew ? leftPane : <>{linkList}{mailCard}{notifyRow}</>;
+  const invite = isNew && group(<>
+    <ShareToggleRow icon={Ic.mail} title="Per E-Mail einladen" desc={withInvite ? 'Empfänger bekommen den Link' : 'Nur Link erstellen'} on={withInvite} onToggle={() => setWithInvite(!withInvite)}/>
+    {withInvite && (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+        <input value={emails} onChange={(e) => setEmails(e.target.value)} aria-label="E-Mails, durch Komma getrennt" placeholder="E-Mails, durch Komma getrennt" style={{ ...field, background: 'var(--bg)' }}/>
+        <textarea value={message} onChange={(e) => setMessage(e.target.value)} aria-label="Nachricht (optional)" placeholder="Nachricht (optional)" style={{ ...field, height: 'auto', minHeight: 56, padding: '10px 12px', resize: 'vertical', background: 'var(--bg)', marginBottom: 12 }}/>
+      </div>
+    )}
+  </>);
+
+  // The links: a sidebar on wide screens, the first screen on a phone. Every row copies its own link.
+  const linkItem = (s) => {
+    const on = !narrow && !isNew && String(s.id) === String(selId);
+    const dl = Number(s.download_count) || 0;
+    return (
+      <div key={s.id} role="button" tabIndex={0} aria-current={on ? 'true' : undefined} onKeyDown={pressKey} className="nyza-linkitem"
+        onClick={() => { if (!on) choose(s); setView('detail'); }}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 10, padding: narrow ? '12px 10px 12px 14px' : '10px 8px 10px 12px', borderRadius: 'var(--r-md)', cursor: 'pointer',
+          background: on ? 'color-mix(in oklab, var(--accent) 14%, transparent)' : narrow ? 'var(--surface-hi)' : undefined,
+          border: '1px solid ' + (on ? 'color-mix(in oklab, var(--accent) 40%, transparent)' : narrow ? 'var(--border)' : 'transparent'),
+        }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: narrow ? 14.5 : 13.5, fontWeight: 560, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nameOf(s)}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 11.5, color: 'var(--fg-3)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+            <span title="Aufrufe" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontVariantNumeric: 'tabular-nums' }}>{Ic.eye(11)}{s.view_count || 0}</span>
+            {dl > 0 && <span title="Downloads" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontVariantNumeric: 'tabular-nums' }}>{Ic.download(11)}{dl}</span>}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.last_view_at ? timeAgo(s.last_view_at) : 'noch nicht geöffnet'}</span>
+          </div>
+        </div>
+        {narrow
+          ? <Btn variant="glass" size="sm" icon={Ic.copy(13)} onClick={(e) => { e.stopPropagation(); copyLink(s); }}>Kopieren</Btn>
+          : <IconBtn size={30} title={'„' + nameOf(s) + '“ kopieren'} onClick={(e) => { e.stopPropagation(); copyLink(s); }}>{Ic.copy(14)}</IconBtn>}
+      </div>
+    );
+  };
+  const linkList = links && (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: narrow ? 8 : 2 }}>
+      {!narrow && <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-3)', padding: '2px 4px 8px' }}>Deine Links</div>}
+      {links.map(linkItem)}
+      <button type="button" onClick={() => !isNew && startNew(cur || links[links.length - 1])} aria-current={isNew ? 'true' : undefined} style={{
+        marginTop: 6, height: 40, borderRadius: 'var(--r-md)', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 540,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+        border: '1px ' + (isNew ? 'solid color-mix(in oklab, var(--accent) 40%, transparent)' : 'dashed var(--border-hi, var(--border))'),
+        background: isNew ? 'color-mix(in oklab, var(--accent) 14%, transparent)' : 'transparent', color: isNew ? 'var(--fg)' : 'var(--fg-2)',
+      }}>{Ic.plus(14)} Neuer Link</button>
+    </div>
+  );
+  const metaLine = cur && [
+    'erstellt ' + timeAgo(String(cur.created_at || '').replace('T', ' ').slice(0, 19)),
+    hasPw(cur) && 'mit Passwort',
+    cur.expires_at && 'läuft ab ' + new Date(String(cur.expires_at).slice(0, 10) + 'T12:00').toLocaleDateString('de-AT'),
+    (cur.allow_download === false || String(cur.allow_download) === '0') && 'ohne Download',
+  ].filter(Boolean).join(' · ');
+  const detail = cur && (<>
+    <input className="nyza-inline-edit" value={label} onChange={(e) => setLabel(e.target.value)} onBlur={saveLabel} maxLength={120}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} placeholder={nameOf(cur)}
+      aria-label="Name des Links, nur für dich sichtbar" title="Klicken zum Umbenennen · nur für dich sichtbar"
+      style={{ width: 'calc(100% + 18px)', margin: '0 0 2px -9px', padding: '3px 8px', fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 600, letterSpacing: -0.3, color: 'var(--fg)', background: 'transparent', border: '1px solid transparent', borderRadius: 'var(--r-sm)', outline: 'none' }}/>
+    <div style={{ fontSize: 12, color: 'var(--fg-3)', marginBottom: 16 }}>{metaLine}</div>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 6px 6px 16px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 20 }}>
+      <span style={{ flex: 1, minWidth: 0, fontFamily: 'var(--font-mono)', fontSize: 12.5, color: 'var(--fg-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{url}</span>
+      <Btn variant="primary" size="sm" icon={Ic.copy(13)} onClick={() => copyLink(cur)}>Kopieren</Btn>
+    </div>
+    <div className="nyza-gallery-tabs nyza-share-tabs" role="tablist" style={{ margin: '0 0 18px' }}>
+      {[['stats', 'Statistik'], ['view', 'Ansicht'], ['access', 'Zugriff'], ['mail', 'Per Mail']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+    </div>
+    {tab === 'view' ? viewSettings : tab === 'access' ? accessSettings : tab === 'mail' ? mailPane : <>{statsTiles}{history}{group(notifyRow)}</>}
+  </>);
+  const newPane = isNew && (<>
+    <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 600, letterSpacing: -0.3 }}>Neuer Link</div>
+    <div style={{ fontSize: 12.5, color: 'var(--fg-3)', margin: '4px 0 18px' }}>{copyFrom ? 'Mit den Einstellungen von „' + nameOf(copyFrom) + '“, aber eigener Statistik.' : 'Jeder Link zählt Aufrufe, Besucher und Downloads für sich.'}</div>
+    {heading('Name', '· nur für dich sichtbar')}
+    <input autoFocus={!narrow} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} aria-label="Name des Links" onKeyDown={(e) => { if (e.key === 'Enter') create(); }}
+      placeholder="Wer bekommt ihn? z. B. Agentur Müller, Instagram" style={field}/>
+    <div style={{ height: 20 }}/>
+    {heading('Ansicht')}
+    {viewSettings}
+    <div style={{ height: 18 }}/>
+    {heading('Zugriff')}
+    {accessSettings}
+    <div style={{ height: 18 }}/>
+    {heading('Einladen', '· optional')}
+    {invite}
+  </>);
+
+  const pad = narrow ? 16 : 26;
+  const showList = narrow && view === 'list' && !isNew && links && links.length > 0;
+  const back = narrow && !showList && links && links.length > 0 && (
+    <button type="button" onClick={() => { if (isNew) cancelNew(); setView('list'); }} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, height: 32, padding: '0 8px 0 2px', margin: '0 0 10px -4px', border: 'none', background: 'none', color: 'var(--accent)', fontFamily: 'inherit', fontSize: 14, fontWeight: 540, cursor: 'pointer' }}>
+      {Ic.chevronL(18)} Alle Links
+    </button>
+  );
+  const scroll = { overflowY: 'auto', overscrollBehavior: 'contain' };
 
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
-      <Glass style={{ width: '100%', maxWidth: narrow ? 560 : 940, maxHeight: 'min(820px, calc(100dvh - 48px))', display: 'flex', flexDirection: 'column', borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: `${narrow ? 16 : 22}px ${pad}px 14px` }}>
-          <div style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', boxShadow: '0 4px 16px var(--accent-glow)' }}>{Ic.share(18)}</div>
+      <Glass style={{ width: '100%', maxWidth: narrow ? 560 : 960, maxHeight: 'min(820px, calc(100dvh - 48px))', height: narrow ? undefined : 'min(720px, calc(100dvh - 48px))', display: 'flex', flexDirection: 'column', borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, padding: `${narrow ? 16 : 22}px ${pad}px`, borderBottom: '1px solid var(--border)' }}>
+          <div className="nyza-dup-badge" style={{ width: 48, height: 48, flexShrink: 0, borderRadius: 14, background: 'var(--accent-grad)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', boxShadow: '0 10px 24px -10px var(--accent-glow)' }}>{Ic.share(22)}</div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{(folder?.name || file?.name) + ' teilen'}</h2>
-            <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 650, margin: 0, letterSpacing: -0.4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{(folder?.name || file?.name) + ' teilen'}</h2>
+            <div style={{ fontSize: 13.5, color: 'var(--fg-3)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {[folder ? `${folder.item_count || 0} Dateien · ${humanSize(folder.total_size || 0)}` : humanSize(file?.size), links && links.length ? links.length + (links.length === 1 ? ' Link' : ' Links') : null].filter(Boolean).join(' · ')}
             </div>
           </div>
-          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
+          <IconBtn size={34} title="Schließen" onClick={onClose} style={{ borderRadius: 999, flexShrink: 0 }}>{Ic.close(17)}</IconBtn>
         </div>
-        {narrow && links !== null && (
-          <div className="nyza-gallery-tabs" role="tablist" style={{ margin: `0 ${pad}px 12px` }}>
-            {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} onClick={() => setTab(k)}>{l}</button>)}
-          </div>
-        )}
         {links === null ? (
-          <div style={{ padding: 40, display: 'flex', justifyContent: 'center', color: 'var(--fg-3)', borderTop: '1px solid var(--border)' }}>{Ic.loader(22)}</div>
+          <div style={{ padding: 40, display: 'flex', justifyContent: 'center', color: 'var(--fg-3)' }}>{Ic.loader(22)}</div>
         ) : narrow ? (
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: `16px ${pad}px 18px`, borderTop: '1px solid var(--border)' }}>{tabPane}</div>
+          <div style={{ ...scroll, flex: 1, minHeight: 0, padding: `16px ${pad}px 20px` }}>{showList ? linkList : <>{back}{isNew ? newPane : detail}</>}</div>
         ) : (
-          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', borderTop: '1px solid var(--border)' }}>
-            <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', padding: `18px ${pad}px 22px` }}>{leftPane}</div>
-            <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', padding: `18px ${pad}px 22px`, borderLeft: '1px solid var(--border)' }}>{settingsHead}{settings}</div>
+          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: (links.length ? '272px' : '0px') + ' minmax(0, 1fr)' }}>
+            <div style={{ ...scroll, padding: links.length ? 12 : 0, borderRight: links.length ? '1px solid var(--border)' : 'none', background: 'color-mix(in oklab, var(--surface-hi) 45%, transparent)' }}>{links.length > 0 && linkList}</div>
+            <div style={{ ...scroll, padding: `22px ${pad}px 26px` }}>{isNew ? newPane : detail}</div>
           </div>
         )}
-        {links !== null && (
-          <div style={{ padding: `12px ${pad}px`, background: 'var(--surface-hi)', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            {isNew ? (<>
-              <span style={{ flex: 1 }}/>
+        {links !== null && (isNew || (cur && (tab === 'view' || tab === 'access') && !showList)) && (
+          <div className="nyza-dup-foot" style={{ padding: `14px ${pad}px`, borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {isNew ? (<div className="nyza-dup-btns" style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
               <Btn variant="ghost" size="md" onClick={cancelNew}>Abbrechen</Btn>
               <Btn variant="primary" size="md" disabled={busy} onClick={create} icon={busy ? Ic.loader(15) : Ic.link(15)}>{busy ? 'Erstelle…' : 'Link erstellen'}</Btn>
-            </>) : (<>
-              <Btn variant="ghost" size="sm" icon={Ic.trash(13)} onClick={delShare}>Löschen</Btn>
+            </div>) : (<>
+              <Btn variant="ghost" size="sm" icon={Ic.trash(13)} onClick={delShare}>Link löschen</Btn>
               <span style={{ flex: 1 }}/>
-              {(!narrow || tab === 'settings') && <Btn variant="primary" size="md" disabled={busy} icon={busy ? Ic.loader(15) : Ic.check(15)} onClick={editShare}>Speichern</Btn>}
+              <Btn variant="primary" size="md" disabled={busy} icon={busy ? Ic.loader(15) : Ic.check(15)} onClick={editShare}>Speichern</Btn>
             </>)}
           </div>
         )}
