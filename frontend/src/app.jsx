@@ -2080,8 +2080,8 @@ const KEY_GROUPS = [
   ['Überall', [[[MOD, 'K', 'oder', '/'], 'Suche öffnen'], [['?'], 'Diese Übersicht']]],
   ['Dateien & Ordner', [
     [['N'], 'Neuer Ordner'], [['U'], 'Dateien hochladen'], [[MOD, 'A'], 'Alles auswählen'], [['Esc'], 'Auswahl aufheben'],
-    [['Entf'], 'In den Papierkorb'], [[MOD, 'C'], 'Kopieren'], [[MOD, 'X'], 'Ausschneiden'], [[MOD, 'V'], 'Einfügen'],
-    [['F2'], 'Umbenennen'], [['⇧', 'Aufziehen'], 'Zur Auswahl hinzufügen'],
+    [['Entf'], 'In den Papierkorb'], [[MOD, 'C'], 'Kopieren'], [[MOD, 'X'], 'Ausschneiden'], [[MOD, 'V'], 'Einfügen, auch Screenshots und Dateien aus dem Finder'],
+    [['F2'], 'Umbenennen'], [[MOD, 'Klick'], 'Einzeln dazu auswählen'], [['⇧', 'Klick'], 'Bereich auswählen'], [['⇧', 'Aufziehen'], 'Zur Auswahl hinzufügen'],
   ]],
   ['Vorschau', [[['←', '→'], 'Vorherige / nächste Datei'], [['1', '2', '3'], 'Freigegeben / Auswahl / Überarbeiten'], [['0'], 'Markierung entfernen'], [['Esc'], 'Schließen']]],
 ];
@@ -5031,6 +5031,27 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
     }
     else triggerUpload(fid);
   };
+  // ⌘V with files on the clipboard (a screenshot, files copied in the Finder) uploads them into the open folder.
+  // Cloud items copied with ⌘C win: their keydown handler cancels the paste.
+  const pasteUpload = useRef(null);
+  pasteUpload.current = (files) => {
+    if (nav.name !== 'files' && nav.name !== 'folder') return false;
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} um ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+    // a pasted screenshot is always called "image.png", which would make every paste a new version of the last one
+    handleUpload(nav.name === 'folder' ? nav.id : null, files.map((f, i) => /^image\.\w+$/i.test(f.name)
+      ? new File([f], 'Bildschirmfoto ' + stamp + (files.length > 1 ? ' (' + (i + 1) + ')' : '') + f.name.slice(5), { type: f.type }) : f));
+    return true;
+  };
+  useEffect(() => {
+    const onPaste = (e) => {
+      const files = Array.from(e.clipboardData?.files || []);
+      if (!files.length || keysBlocked(e)) return;
+      if (pasteUpload.current(files)) e.preventDefault();
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
 
   const runFolderUpload = async (filesArr, targetFolderId = null) => {
     // New subfolders inherit the tone of the folder they're uploaded into,
