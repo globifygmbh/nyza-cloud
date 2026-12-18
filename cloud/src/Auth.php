@@ -18,7 +18,8 @@ final class Auth
         return $s;
     }
 
-    public static function issue(int $userId, string $email): string
+    /** $appPasswordId: token of the desktop app, valid only while that app password exists. */
+    public static function issue(int $userId, string $email, ?int $appPasswordId = null): string
     {
         $ttl = (int)(getenv('JWT_TTL') ?: 2592000);
         $now = time();
@@ -28,6 +29,7 @@ final class Auth
             'iat' => $now,
             'exp' => $now + $ttl,
         ];
+        if ($appPasswordId !== null) $payload['ap'] = $appPasswordId;
         return JWT::encode($payload, self::secret(), 'HS256');
     }
 
@@ -92,6 +94,12 @@ final class Auth
             catch (\Throwable $e) { $cut[$uid] = 0; } // column missing until migration 072
         }
         if ($cut[$uid] && (int)($p['iat'] ?? 0) < $cut[$uid]) return null;
+        // Desktop app token: deleting its app password in the settings signs the app out right away.
+        if (isset($p['ap'])) {
+            $s = Database::pdo()->prepare('SELECT 1 FROM app_passwords WHERE id = ? AND user_id = ?');
+            $s->execute([(int)$p['ap'], $uid]);
+            if (!$s->fetchColumn()) return null;
+        }
         return $uid;
     }
 

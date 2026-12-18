@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # App passwords for WebDAV: work in Finder (with or without dashes), stop working once deleted, the
 # account password still works, disabled accounts are refused, wrong passwords get slowed down.
+# The desktop app trades one for an API token (only an app password, not the account password), which dies with it.
 # Throwaway copy of cloud/ with its own DB on 127.0.0.1:8789. Run: bash tests/app_passwords.sh
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/../cloud" && pwd)"
@@ -44,9 +45,15 @@ check "also when pasted without dashes" 207 "$(dav "$(echo "$PW" | tr -d -)")"
 check "only a hash is stored" 0 "$(q "SELECT COUNT(*) FROM app_passwords WHERE secret_hash LIKE '%$(echo "$PW" | tr -d - | cut -c1-6)%'")"
 check "last use is recorded" 1 "$(q "SELECT last_used_at IS NOT NULL FROM app_passwords")"
 check "the account password still works (existing mounts)" 207 "$(dav pw12345678)"
+apptoken() { curl -s -X POST -H 'Content-Type: application/json' -d '{"email":"o@t.local","password":"'"$1"'"}' $B/api/auth/app-token; }
+DT=$(apptoken "$PW" | php -r 'echo json_decode(stream_get_contents(STDIN),true)["token"] ?? "";')
+check "the desktop app gets an API token for the app password" 200 "$(code -H "Authorization: Bearer $DT" $B/api/folders)"
+check "but not for the account password (that one has 2FA)" 401 "$(code -X POST -H 'Content-Type: application/json' -d '{"email":"o@t.local","password":"pw12345678"}' $B/api/auth/app-token)"
 ID=$(q "SELECT id FROM app_passwords LIMIT 1")
 curl -s "${A[@]}" -X DELETE $B/api/app-passwords/$ID >/dev/null
 check "a deleted app password is refused" 401 "$(dav "$PW")"
+check "and the desktop app's token stops working with it" 401 "$(code -H "Authorization: Bearer $DT" $B/api/folders)"
+check "the web login keeps working" 200 "$(code -H "Authorization: Bearer $T" $B/api/folders)"
 q "UPDATE users SET active = 0 WHERE email = 'o@t.local'"
 check "a disabled account can't use WebDAV" 401 "$(dav pw12345678)"
 q "UPDATE users SET active = 1 WHERE email = 'o@t.local'"

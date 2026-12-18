@@ -40,6 +40,7 @@ final class WebDavRoutes
         $app->get('/api/app-passwords', [self::class, 'appPasswords'])->add(new AuthMiddleware());
         $app->post('/api/app-passwords', [self::class, 'createAppPassword'])->add(new AuthMiddleware());
         $app->delete('/api/app-passwords/{id:[0-9]+}', [self::class, 'deleteAppPassword'])->add(new AuthMiddleware());
+        $app->post('/api/auth/app-token', [self::class, 'appToken']);
     }
 
     // ───── App passwords (one per device, for Finder / Explorer / rclone) ─────
@@ -72,6 +73,35 @@ final class WebDavRoutes
     {
         Database::pdo()->prepare('DELETE FROM app_passwords WHERE id = ? AND user_id = ?')->execute([(int)$args['id'], (int)$req->getAttribute('uid')]);
         return Json::ok($res, ['ok' => true]);
+    }
+
+    /** Desktop app: e-mail + app password → API token. Only app passwords, so the account password + 2FA stay the web login. */
+    public static function appToken(Request $req, Response $res): Response
+    {
+        $failKey = 'apptoken_fail:' . RateLimiter::clientIp($req);
+        if (RateLimiter::exceeded($failKey, 30, 600)) return Json::err($res, 'Zu viele Versuche — bitte später erneut', 429, 'rate_limited');
+        $b = (array)$req->getParsedBody();
+        $s = Database::pdo()->prepare('SELECT id, email, name, accent, logo_path, role, active, is_primary FROM users WHERE email = ?');
+        $s->execute([trim((string)($b['email'] ?? ''))]);
+        $u = $s->fetch();
+        $ap = ($u && (int)$u['active'] === 1) ? self::appPasswordId((int)$u['id'], (string)($b['password'] ?? '')) : null;
+        if ($ap === null) {
+            RateLimiter::allow($failKey, 30, 600);
+            return Json::err($res, 'E-Mail oder App-Passwort falsch', 401, 'invalid_credentials');
+        }
+        return Json::ok($res, ['token' => \Nyza\Auth::issue((int)$u['id'], $u['email'], $ap), 'user' => AuthRoutes::publicUser($u)]);
+    }
+
+    /** Id of the user's app password matching $secret (and marks it used), or null. */
+    private static function appPasswordId(int $uid, string $secret): ?int
+    {
+        $pdo = Database::pdo();
+        $a = $pdo->prepare('SELECT id FROM app_passwords WHERE user_id = ? AND secret_hash = ?');
+        $a->execute([$uid, self::secretHash($secret)]);
+        $id = $a->fetchColumn();
+        if ($id === false) return null;
+        $pdo->prepare('UPDATE app_passwords SET last_used_at = NOW() WHERE id = ? AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL 5 MINUTE)')->execute([(int)$id]);
+        return (int)$id;
     }
 
     public static function handle(Request $req, Response $res, array $args): Response
@@ -132,12 +162,7 @@ final class WebDavRoutes
         $u = $stmt->fetch();
         if ($u && (int)$u['active'] === 1) {
             // An app password first: a cheap hash lookup instead of bcrypt on every Finder request.
-            $a = $pdo->prepare('SELECT id FROM app_passwords WHERE user_id = ? AND secret_hash = ?');
-            $a->execute([(int)$u['id'], self::secretHash($pass)]);
-            if ($ap = $a->fetch()) {
-                $pdo->prepare('UPDATE app_passwords SET last_used_at = NOW() WHERE id = ? AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL 5 MINUTE)')->execute([(int)$ap['id']]);
-                return (int)$u['id'];
-            }
+            if (self::appPasswordId((int)$u['id'], $pass) !== null) return (int)$u['id'];
             // shortcut: the account password still works here so existing Finder mounts keep running; enforce app passwords for 2FA accounts once everyone has switched.
             if (password_verify($pass, $u['password_hash'])) return (int)$u['id'];
         }
