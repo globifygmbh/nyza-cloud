@@ -34,7 +34,8 @@ final class Notify
         $pdo = Database::pdo();
         if ($sh['folder_id']) { $q = $pdo->prepare('SELECT name FROM folders WHERE id = ?'); $q->execute([(int)$sh['folder_id']]); }
         else { $q = $pdo->prepare('SELECT name FROM files WHERE id = ?'); $q->execute([(int)$sh['file_id']]); }
-        return (string)($q->fetchColumn() ?: 'Freigabe');
+        $name = (string)($q->fetchColumn() ?: 'Freigabe');
+        return !empty($sh['label']) ? $name . ' · ' . $sh['label'] : $name; // which of several links to it
     }
 
     /** Right away (not bundled): a client asks to extend an expired link. */

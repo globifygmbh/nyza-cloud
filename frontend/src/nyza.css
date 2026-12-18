@@ -189,6 +189,8 @@ input, textarea {
 .nyza-modal-backdrop { overflow-y: auto; overscroll-behavior: contain; }
 .nyza-modal-backdrop > *:not([style*="position: absolute"]):not([style*="position: fixed"]) { margin: auto; flex-shrink: 0; }
 .nyza-modal-top > *:not([style*="position: absolute"]):not([style*="position: fixed"]) { margin: 0 auto auto; }
+/* A list of toggle rows right under a divider: no second line on top */
+.nyza-rows > :first-child { border-top: 0 !important; padding-top: 0 !important; }
 /* Phone pop-up cards (Mehr, +) */
 .nyza-popcard { animation: nyzaMenuIn .18s cubic-bezier(.2,.8,.2,1); }
 .nyza-pop-tile {

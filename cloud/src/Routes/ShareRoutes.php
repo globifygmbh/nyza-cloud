@@ -166,6 +166,13 @@ final class ShareRoutes
         return $n > 0 ? min($n, 100000) : null;
     }
 
+    /** A link's own name (who got it), only for the owner; empty = none. */
+    private static function label($v): ?string
+    {
+        $v = trim((string)$v);
+        return $v === '' ? null : mb_substr($v, 0, 120);
+    }
+
     /** Share + visitor key for the public selection endpoints, or an error response. */
     private static function selectionContext(Request $req, Response $res, string $token, array $b): array
     {
@@ -362,12 +369,18 @@ final class ShareRoutes
         $cover = ($folder && !empty($b['cover_file_id'])) ? (int)$b['cover_file_id'] : null;
         $selection = ($folder && !empty($b['selection'])) ? 1 : 0;
         $selMax = self::selMax($b['selection_max'] ?? null);
+        $label = self::label($b['label'] ?? null);
+        if ($passwordHash === null && !empty($b['password_from'])) { // another link to the same thing keeps that link's password
+            $q = Database::pdo()->prepare('SELECT password_hash FROM share_links WHERE id = ? AND user_id = ?');
+            $q->execute([(int)$b['password_from'], $uid]);
+            $passwordHash = $q->fetchColumn() ?: null;
+        }
 
         $ins = Database::pdo()->prepare(
-            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, cover_file_id, selection, selection_max, lang) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, cover_file_id, selection, selection_max, lang, label) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $cover, $selection, $selMax, ($b['lang'] ?? '') === 'en' ? 'en' : null]);
+        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $cover, $selection, $selMax, ($b['lang'] ?? '') === 'en' ? 'en' : null, $label]);
         $id = (int)Database::pdo()->lastInsertId();
 
         // Optional: invite people by email. The frontend passes the fully-built
@@ -391,7 +404,7 @@ final class ShareRoutes
 
         return Json::ok($res, [
             'share' => [
-                'id' => $id, 'token' => $token,
+                'id' => $id, 'token' => $token, 'label' => $label,
                 'folder_id' => $folder, 'file_id' => $file,
                 'expires_at' => $expires, 'allow_download' => (bool)$allowDownload,
                 'has_password' => $passwordHash !== null, 'gallery' => (bool)$gallery,
@@ -537,6 +550,7 @@ final class ShareRoutes
         if (array_key_exists('allow_download', $b)) { $sets[] = 'allow_download = ?'; $params[] = (int)(bool)$b['allow_download']; }
         if (array_key_exists('gallery', $b)) { $sets[] = 'gallery = ?'; $params[] = ($share['folder_id'] && !empty($b['gallery'])) ? 1 : 0; }
         if (array_key_exists('show_info', $b)) { $sets[] = 'show_info = ?'; $params[] = (int)(bool)$b['show_info']; }
+        if (array_key_exists('label', $b)) { $sets[] = 'label = ?'; $params[] = self::label($b['label']); }
         if (array_key_exists('lang', $b)) { $sets[] = 'lang = ?'; $params[] = ($b['lang'] ?? '') === 'en' ? 'en' : null; }
         if (array_key_exists('show_labels', $b)) { $sets[] = 'show_labels = ?'; $params[] = (int)(bool)$b['show_labels']; }
         if (array_key_exists('notify_owner', $b)) { $sets[] = 'notify_owner = ?'; $params[] = !empty($b['notify_owner']) ? 1 : 0; }
@@ -593,7 +607,7 @@ final class ShareRoutes
         if (!$own->fetch()) return Json::err($res, 'Not found', 404);
 
         $stmt = $pdo->prepare(
-            'SELECT id, type, file_name, ip, created_at FROM share_events '
+            'SELECT id, type, file_name, ip, user_agent, created_at FROM share_events '
             . 'WHERE share_id = ? ORDER BY created_at DESC LIMIT 200'
         );
         $stmt->execute([$id]);
@@ -602,7 +616,9 @@ final class ShareRoutes
         $sum = $pdo->prepare(
             "SELECT "
             . "SUM(type = 'view') AS views, "
-            . "SUM(type IN ('download', 'zip')) AS downloads "
+            . "SUM(type IN ('download', 'zip')) AS downloads, "
+            . "COUNT(DISTINCT IF(type = 'view', ip, NULL)) AS visitors, " // one IP = one visitor, like mail tracking
+            . "MIN(IF(type = 'view', created_at, NULL)) AS first_view, MAX(IF(type = 'view', created_at, NULL)) AS last_view "
             . 'FROM share_events WHERE share_id = ?'
         );
         $sum->execute([$id]);
@@ -613,6 +629,9 @@ final class ShareRoutes
             'summary' => [
                 'views' => (int)($s['views'] ?? 0),
                 'downloads' => (int)($s['downloads'] ?? 0),
+                'visitors' => (int)($s['visitors'] ?? 0),
+                'first_view' => $s['first_view'] ?? null,
+                'last_view' => $s['last_view'] ?? null,
             ],
         ]);
     }

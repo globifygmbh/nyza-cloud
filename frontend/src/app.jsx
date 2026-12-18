@@ -48,10 +48,10 @@ function loadFail(set) {
   };
 }
 
-function useIsMobile() {
-  const [m, setM] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 760);
+function useIsMobile(bp = 760) {
+  const [m, setM] = useState(() => typeof window !== 'undefined' && window.innerWidth <= bp);
   useEffect(() => {
-    const fn = () => setM(window.innerWidth <= 760);
+    const fn = () => setM(window.innerWidth <= bp);
     window.addEventListener('resize', fn);
     return () => window.removeEventListener('resize', fn);
   }, []);
@@ -3602,7 +3602,24 @@ function SharedWithMeView({ onOpenFolder, onOpenFile }) {
   );
 }
 
-export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
+// What happened on a share link, in words (share dialog history and "Geteilte Links").
+function shareEventLabel(e) {
+  return e.type === 'download' ? 'Heruntergeladen: ' + (e.file_name || 'Datei') : e.type === 'zip' ? 'Alles als ZIP heruntergeladen' : e.type === 'selection' ? 'Auswahl abgeschickt: ' + (e.file_name || '') : e.type === 'extend_req' ? 'Verlängerung angefragt von ' + (e.file_name || 'Gast') : 'Link geöffnet';
+}
+const uaDevice = (ua) => !ua ? '' : /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android-Handy' : 'Android-Tablet') : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux|CrOS/.test(ua) ? 'Computer' : '';
+const dbDate = (s) => new Date(String(s).replace(' ', 'T') + 'Z'); // DB timestamps are UTC, like timeAgo reads them
+const hhmm = (d) => d.toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' });
+
+// Several links can point at one folder or file; each has its own name and counts its own opens and downloads.
+export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath }) {
+  const narrow = useIsMobile(879); // two columns from here up, tabs below (iPad portrait, iPhone Duo, phones)
+  const tiny = useIsMobile(479); // stat tiles 2×2 instead of one row
+  const [allEvents, setAllEvents] = useState(false);
+  const [links, setLinks] = useState(null); // every link to this folder/file, oldest first
+  const [selId, setSelId] = useState(null); // a link's id, or 'new' while making one
+  const [copyFrom, setCopyFrom] = useState(null); // the link a new one takes its settings (and password) from
+  const [tab, setTab] = useState('link');
+  const [label, setLabel] = useState('');
   const [withPassword, setWithPassword] = useState(false);
   const [password, setPassword] = useState('');
   const [allowDownload, setAllowDownload] = useState(true);
@@ -3624,14 +3641,54 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
   const [emails, setEmails] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState(null);
+  const [mailTo, setMailTo] = useState('');
+  const [mailMsg, setMailMsg] = useState('');
+  const [mailBusy, setMailBusy] = useState(false);
+
+  const isNew = selId === 'new';
+  const cur = (links || []).find((s) => String(s.id) === String(selId)) || null;
+  const hasPw = (s) => !!(s && (s.has_password || s.password_hash));
+  const patchLink = (s) => setLinks((ls) => (ls || []).map((x) => String(x.id) === String(s.id) ? { ...x, ...s } : x));
+  const initFromShare = (m) => {
+    setAllowDownload(m.allow_download !== 0 && m.allow_download !== false && m.allow_download !== '0');
+    setGalleryMode(!!Number(m.gallery));
+    setShowInfo(!!Number(m.show_info));
+    setEnglish(m.lang === 'en');
+    setShowLabels(m.show_labels === undefined || m.show_labels === null ? true : !!Number(m.show_labels));
+    setCoverId(m.cover_file_id ? Number(m.cover_file_id) : null);
+    setSelection(!!Number(m.selection));
+    setSelMax(m.selection_max ? String(m.selection_max) : '');
+    setWithPassword(hasPw(m));
+    setWithExpiry(!!m.expires_at);
+    if (m.expires_at) setExpiresAt(String(m.expires_at).slice(0, 10));
+  };
+  const choose = (s) => {
+    setSelId(s.id); setCopyFrom(null); initFromShare(s); setLabel(s.label || ''); setPassword('');
+    setMailTo(s.notify_emails || ''); setMailMsg('');
+    setStats(null); setAllEvents(false); API.shareEvents(s.id).then(setStats).catch(() => setStats({ events: [], summary: {} }));
+  };
+  const startNew = (from) => {
+    setSelId('new'); setCopyFrom(from || null); setLabel(''); setPassword(''); setStats(null);
+    if (from) initFromShare(from); // same settings, its own name and its own counter
+    setTab((t) => (t === 'stats' ? 'link' : t));
+  };
+  const load = (pick) => API.shares().then((d) => {
+    const mine = (d.shares || []).filter((s) => (folder && String(s.folder_id) === String(folder.id)) || (file && String(s.file_id) === String(file.id))).reverse();
+    setLinks(mine);
+    const s = mine.find((x) => String(x.id) === String(pick)) || mine[0];
+    if (s) choose(s); else startNew(null);
+  }).catch(() => { setLinks([]); startNew(null); });
+  useEffect(() => { load(shareId); }, []);
 
   const create = async () => {
+    const pwFrom = withPassword && !password && hasPw(copyFrom) ? copyFrom.id : null;
+    if (withPassword && !password && !pwFrom) { toast('Bitte ein Passwort eingeben', 'error'); setTab('settings'); return; }
     setBusy(true);
     try {
-      const body = { folder_id: folder?.id, file_id: file?.id, allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
+      const body = { folder_id: folder?.id, file_id: file?.id, label, allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
       if (folder && galleryMode) body.gallery = true;
       if (withPassword && password) body.password = password;
+      else if (pwFrom) body.password_from = pwFrom;
       if (withExpiry && expiresAt) body.expires_at = expiresAt + ' 23:59:59';
       if (withInvite) {
         const list = emails.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean);
@@ -3642,32 +3699,12 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
         }
       }
       const data = await API.newShare(body);
-      setCreated(data.share);
-      if (data.share?.invited) toast(data.share.invited + ' Einladung(en) gesendet', 'success');
+      toast(data.share?.invited ? data.share.invited + ' Einladung(en) gesendet' : 'Link erstellt', 'success');
+      setWithInvite(false); setEmails(''); setMessage('');
+      await load(data.share.id);
+      setTab('link');
       onCreated && onCreated();
     } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
-  };
-
-  // Re-opening share on already-shared content shows the existing link.
-  useEffect(() => {
-    API.shares().then((d) => {
-      const m = (d.shares || []).find((s) => (folder && String(s.folder_id) === String(folder.id)) || (file && String(s.file_id) === String(file.id)));
-      if (m) { setCreated(m); initFromShare(m); }
-    }).catch(() => {});
-  }, []);
-  useEffect(() => { if (created?.id) API.shareEvents(created.id).then(setStats).catch(() => {}); }, [created?.id]);
-  const initFromShare = (m) => {
-    setAllowDownload(m.allow_download !== 0 && m.allow_download !== false);
-    setGalleryMode(!!m.gallery);
-    setShowInfo(!!m.show_info && m.show_info !== 0);
-    setEnglish(m.lang === 'en');
-    setShowLabels(m.show_labels === undefined ? true : (!!m.show_labels && m.show_labels !== 0));
-    setCoverId(m.cover_file_id ? Number(m.cover_file_id) : null);
-    setSelection(!!Number(m.selection));
-    setSelMax(m.selection_max ? String(m.selection_max) : '');
-    setWithPassword(!!(m.has_password || m.password_hash));
-    setWithExpiry(!!m.expires_at);
-    if (m.expires_at) setExpiresAt(String(m.expires_at).slice(0, 10));
   };
   const editShare = async () => {
     setBusy(true);
@@ -3675,11 +3712,127 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
       const body = { allow_download: allowDownload, lang: english ? 'en' : '', gallery: galleryMode, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null, expires_at: withExpiry && expiresAt ? expiresAt + ' 23:59:59' : '' };
       if (!withPassword) body.clear_password = true;
       else if (password) body.password = password;
-      const d = await API.updateShare(created.id, body);
-      setCreated(d.share); setPassword('');
+      const d = await API.updateShare(cur.id, body);
+      patchLink(d.share); setPassword('');
       toast('Gespeichert', 'success'); onCreated && onCreated();
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
   };
+  const saveLabel = async () => {
+    if (!cur || label.trim() === (cur.label || '')) return;
+    try { const d = await API.updateShare(cur.id, { label }); patchLink(d.share); setLabel(d.share.label || ''); onCreated && onCreated(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  const delShare = async () => {
+    if (!await confirmDialog({ title: 'Link löschen?', message: (cur.label ? '„' + cur.label + '“' : 'Dieser Link') + ' wird sofort ungültig, seine Statistik ist weg.' + (links.length > 1 ? ' Die anderen Links bleiben.' : ''), confirmLabel: 'Löschen', danger: true })) return;
+    try { await API.deleteShare(cur.id); toast('Link gelöscht', 'success'); load(); onCreated && onCreated(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  const cancelNew = () => { const back = copyFrom || (links || [])[0]; if (back) choose(back); else onClose(); };
+  const url = cur ? location.origin + (basePath || '') + '/s/' + cur.token : '';
+  // Mail the link (again). "Update" lists what was added since the last mail.
+  const sendMail = async (update) => {
+    const list = mailTo.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean);
+    if (!list.length) { toast('Bitte eine E-Mail-Adresse eingeben', 'error'); return; }
+    setMailBusy(true);
+    try {
+      const d = await API.notifyShare(cur.id, { emails: list, message: mailMsg, update, share_base: location.origin + (basePath || '') });
+      if (d.sent) { toast(d.sent + (d.sent === 1 ? ' Mail' : ' Mails') + ' verschickt', 'success'); setMailMsg(''); patchLink({ id: cur.id, notified_at: new Date().toISOString(), notify_emails: list.join(', '), new_since_mail: 0 }); onCreated && onCreated(); }
+      else toast(d.mail_configured ? 'Mail konnte nicht verschickt werden' : 'Mailversand ist noch nicht eingerichtet (Einstellungen → Mail-Versand)', 'error');
+    } catch (e) { toast(e.message, 'error'); } finally { setMailBusy(false); }
+  };
+  const notifyOn = cur ? (cur.notify_owner === undefined || cur.notify_owner === null ? true : !!Number(cur.notify_owner)) : false;
+  const toggleNotify = async () => { try { const d = await API.updateShare(cur.id, { notify_owner: notifyOn ? 0 : 1 }); patchLink({ id: cur.id, notify_owner: d.share?.notify_owner ?? (notifyOn ? 0 : 1) }); } catch (e) { toast(e.message, 'error'); } };
+
+  const field = { width: '100%', height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' };
+  const heading = (t, extra) => <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 8 }}>{t}{extra && <span style={{ fontWeight: 400, color: 'var(--fg-3)' }}>{extra}</span>}</div>;
+
+  const nameField = (
+    <div style={{ marginBottom: 16 }}>
+      {heading('Name des Links', '· nur für dich sichtbar')}
+      <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} aria-label="Name des Links"
+        onBlur={isNew ? undefined : saveLabel} onKeyDown={(e) => { if (e.key === 'Enter') isNew ? create() : e.currentTarget.blur(); }}
+        placeholder="Wer bekommt ihn? z. B. Agentur Müller, Instagram" style={field}/>
+      {isNew && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 6 }}>
+        {copyFrom ? 'Gleiche Einstellungen wie „' + (copyFrom.label || 'Link ' + (links.indexOf(copyFrom) + 1)) + '“. ' : ''}Jeder Link zählt Aufrufe, Besucher und Downloads für sich.
+      </div>}
+    </div>
+  );
+  const urlRow = cur && (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 6px 6px 14px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 16 }}>
+      <span style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{Ic.link(14)}</span>
+      <span style={{ flex: 1, minWidth: 0, fontFamily: 'var(--font-mono)', fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{url}</span>
+      <Btn variant="primary" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(url); toast('Link kopiert', 'success'); }}>Kopieren</Btn>
+    </div>
+  );
+  const sum = stats?.summary || {};
+  const events = stats?.events || [];
+  const groups = [];
+  const shown = allEvents ? events : events.slice(0, 8);
+  shown.forEach((e) => { const d = dbDate(e.created_at); const g = groups[groups.length - 1]; if (g && g.k === d.toDateString()) g.items.push(e); else groups.push({ k: d.toDateString(), d, items: [e] }); });
+  const statsTiles = cur && (
+    <div style={{ marginBottom: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiny ? 2 : 4}, minmax(0, 1fr))`, gap: 8 }}>
+        {[['Aufrufe', sum.views, Ic.eye], ['Besucher', sum.visitors, Ic.users], ['Downloads', sum.downloads, Ic.download], ['Zuletzt', sum.last_view ? timeAgo(sum.last_view) : null, Ic.clock]].map(([l, v, ic]) => (
+          <div key={l} style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', minWidth: 0 }}>
+            <div style={{ fontSize: 11, color: 'var(--fg-3)', display: 'flex', alignItems: 'center', gap: 5 }}>{ic(12)} {l}</div>
+            <div style={{ fontSize: l === 'Zuletzt' ? 14 : 20, lineHeight: '28px', fontFamily: 'var(--font-display)', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{stats === null ? '…' : (v ?? (l === 'Zuletzt' ? 'noch nie' : 0))}</div>
+          </div>
+        ))}
+      </div>
+      {sum.first_view && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 8 }}>Zum ersten Mal geöffnet: {dayLabel(ymdOf(dbDate(sum.first_view)))}, {hhmm(dbDate(sum.first_view))}</div>}
+    </div>
+  );
+  const history = cur && (
+    <div style={{ marginBottom: 18 }}>
+      {heading('Verlauf')}
+      {stats === null ? <div style={{ color: 'var(--fg-3)', padding: 6 }}>{Ic.loader(16)}</div>
+        : events.length === 0 ? <div style={{ fontSize: 12.5, color: 'var(--fg-3)', padding: '12px 14px', borderRadius: 'var(--r-md)', border: '1px dashed var(--border)', lineHeight: 1.5 }}>Noch nicht geöffnet. Sobald jemand den Link öffnet, steht hier wann, wie oft und auf welchem Gerät.</div>
+        : groups.map((g) => (
+          <div key={g.k} style={{ marginBottom: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--fg-3)', marginBottom: 2 }}>{dayLabel(ymdOf(g.d))}</div>
+            {g.items.map((e) => { const dev = uaDevice(e.user_agent); return (
+              <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 0', fontSize: 12.5 }}>
+                <span style={{ color: e.type === 'view' ? 'var(--fg-3)' : 'var(--accent)', display: 'inline-flex' }}>{e.type === 'view' ? Ic.eye(13) : e.type === 'selection' ? Ic.heart(13) : e.type === 'extend_req' ? Ic.clock(13) : Ic.download(13)}</span>
+                <span style={{ flex: 1, minWidth: 0, color: 'var(--fg-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shareEventLabel(e)}{dev && <span style={{ color: 'var(--fg-3)' }}> · {dev}</span>}</span>
+                <span style={{ color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>{hhmm(dbDate(e.created_at))}</span>
+              </div>
+            ); })}
+          </div>
+        ))}
+      {shown.length < events.length && <Btn variant="glass" size="sm" onClick={() => setAllEvents(true)}>Alle {events.length} Einträge anzeigen</Btn>}
+      {allEvents && events.length >= 200 && <div style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>Die letzten 200 Einträge.</div>}
+    </div>
+  );
+  const mailCard = cur && (
+    <div style={{ padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 4 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+        <span style={{ color: 'var(--accent)', display: 'inline-flex' }}>{Ic.mail(15)}</span>
+        <span style={{ fontSize: 13.5, fontWeight: 600, flex: 1 }}>Per Mail senden</span>
+        {cur.notified_at && <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>zuletzt {timeAgo(String(cur.notified_at).replace('T', ' ').slice(0, 19))}</span>}
+      </div>
+      <input value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="kunde@firma.at, zweite@firma.at" aria-label="Empfänger" style={{ ...field, height: 38, fontSize: 13, background: 'var(--bg)' }}/>
+      <textarea value={mailMsg} onChange={(e) => setMailMsg(e.target.value)} rows={2} placeholder="Nachricht (optional)" aria-label="Nachricht" style={{ ...field, height: 'auto', marginTop: 8, padding: '8px 12px', fontSize: 13, background: 'var(--bg)', resize: 'vertical' }}/>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
+        {cur.notified_at && folder && (
+          <Btn variant="glass" size="sm" disabled={mailBusy} icon={Ic.rotate(13)} onClick={() => sendMail(true)}>
+            Update senden{Number(cur.new_since_mail) ? ' · ' + cur.new_since_mail + ' neu' : ''}
+          </Btn>
+        )}
+        <Btn variant="primary" size="sm" disabled={mailBusy} icon={mailBusy ? Ic.loader(13) : Ic.mail(13)} onClick={() => sendMail(false)}>{cur.notified_at ? 'Link erneut senden' : 'Link senden'}</Btn>
+      </div>
+    </div>
+  );
+  const notifyRow = cur && <ShareToggleRow icon={Ic.bell} title="Mich benachrichtigen" desc="Mail, wenn dieser Link geöffnet oder etwas heruntergeladen wird (gebündelt)" on={notifyOn} onToggle={toggleNotify}/>;
+  const invite = isNew && (<>
+    <ShareToggleRow icon={Ic.mail} title="Per E-Mail einladen" desc={withInvite ? 'Empfänger bekommen den Link' : 'Nur Link erstellen'} on={withInvite} onToggle={() => setWithInvite(!withInvite)}/>
+    {withInvite && (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+        <input value={emails} onChange={(e) => setEmails(e.target.value)} aria-label="E-Mails, durch Komma getrennt" placeholder="E-Mails, durch Komma getrennt" style={field}/>
+        <textarea value={message} onChange={(e) => setMessage(e.target.value)} aria-label="Nachricht (optional)" placeholder="Nachricht (optional)" style={{ ...field, height: 'auto', minHeight: 56, padding: '10px 12px', resize: 'vertical' }}/>
+      </div>
+    )}
+  </>);
+
   const coverPicker = (galleryMode && folder && folderImages.length > 0) ? (
     <div style={{ padding: '12px 0', borderTop: '1px solid var(--border)' }}>
       <div style={{ fontSize: 13.5, fontWeight: 500, marginBottom: 8 }}>Titelbild (optional)</div>
@@ -3692,145 +3845,102 @@ export function ShareModal({ folder, file, onClose, onCreated, basePath }) {
       </div>
     </div>
   ) : null;
-  const selectionToggle = (folder && galleryMode) ? (<>
-    <ShareToggleRow icon={Ic.heart} title="Kunde wählt aus" desc={selection ? (selMax ? 'Herz pro Bild, max. ' + selMax : 'Herz pro Bild, beliebig viele') : 'Kunde markiert Favoriten und schickt sie ab'} on={selection} onToggle={() => setSelection(!selection)}/>
-    {selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} aria-label="Maximale Anzahl (leer = unbegrenzt)" placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8, fontFamily: 'inherit' }}/>}
-  </>) : null;
-  const url = created ? location.origin + (basePath || '') + '/s/' + created.token : '';
-  // Mail the link (again). "Update" lists what was added since the last mail.
-  const [mailTo, setMailTo] = useState('');
-  const [mailMsg, setMailMsg] = useState('');
-  const [mailBusy, setMailBusy] = useState(false);
-  useEffect(() => { if (created?.notify_emails) setMailTo(created.notify_emails); }, [created?.id]);
-  const sendMail = async (update) => {
-    const list = mailTo.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean);
-    if (!list.length) { toast('Bitte eine E-Mail-Adresse eingeben', 'error'); return; }
-    setMailBusy(true);
-    try {
-      const d = await API.notifyShare(created.id, { emails: list, message: mailMsg, update, share_base: location.origin + (basePath || '') });
-      if (d.sent) { toast(d.sent + (d.sent === 1 ? ' Mail' : ' Mails') + ' verschickt', 'success'); setMailMsg(''); setCreated((c) => ({ ...c, notified_at: new Date().toISOString(), notify_emails: list.join(', '), new_since_mail: 0 })); onCreated && onCreated(); }
-      else toast(d.mail_configured ? 'Mail konnte nicht verschickt werden' : 'Mailversand ist noch nicht eingerichtet (Einstellungen → Mail-Versand)', 'error');
-    } catch (e) { toast(e.message, 'error'); } finally { setMailBusy(false); }
-  };
-  const delShare = async () => {
-    if (!created?.id) { setCreated(null); return; }
-    try { await API.deleteShare(created.id); toast('Link gelöscht', 'success'); setCreated(null); onCreated && onCreated(); }
-    catch (e) { toast(e.message, 'error'); }
-  };
+  const pwKept = isNew && hasPw(copyFrom);
+  const settings = (<>
+    <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
+    {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
+    {coverPicker}
+    {folder && galleryMode && <ShareToggleRow icon={Ic.heart} title="Kunde wählt aus" desc={selection ? (selMax ? 'Herz pro Bild, max. ' + selMax : 'Herz pro Bild, beliebig viele') : 'Kunde markiert Favoriten und schickt sie ab'} on={selection} onToggle={() => setSelection(!selection)}/>}
+    {folder && galleryMode && selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} aria-label="Maximale Anzahl (leer = unbegrenzt)" placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ ...field, height: 38, fontSize: 13, marginBottom: 8 }}/>}
+    <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
+    <ShareToggleRow icon={Ic.mail} title="Auf Englisch" desc={english ? 'Seite und Mails für diesen Link auf Englisch' : 'Seite und Mails auf Deutsch'} on={english} onToggle={() => setEnglish(!english)}/>
+    {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
+    <ShareToggleRow icon={Ic.lock} title="Mit Passwort schützen" desc={!withPassword ? 'Kein Schutz' : hasPw(cur) ? 'Aktiv · leer lassen = unverändert' : pwKept ? 'Gleiches Passwort wie der andere Link' : 'Neues Passwort setzen'} on={withPassword} onToggle={() => setWithPassword(!withPassword)}/>
+    {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Passwort" placeholder={hasPw(cur) ? 'Neues Passwort (leer = unverändert)' : pwKept ? 'Leer lassen = gleiches Passwort' : 'Passwort eingeben'} style={{ ...field, height: 38, fontSize: 13, marginBottom: 8 }}/>}
+    <ShareToggleRow icon={Ic.clock} title="Ablaufdatum" desc={withExpiry ? new Date(expiresAt + 'T12:00').toLocaleDateString('de-AT') : 'Nie'} on={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}/>
+    {withExpiry && (
+      <div style={{ marginBottom: 8 }}>
+        <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+          {[{ l: '1 Tag', d: 1 }, { l: '7 Tage', d: 7 }, { l: '14 Tage', d: 14 }, { l: '30 Tage', d: 30 }].map((p) => {
+            const dt = (() => { const x = new Date(); x.setDate(x.getDate() + p.d); return x.toISOString().slice(0, 10); })();
+            const active = expiresAt === dt;
+            return (
+              <button key={p.d} type="button" onClick={() => setExpiresAt(dt)} style={{
+                height: 30, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5,
+                border: '1px solid ' + (active ? 'transparent' : 'var(--border)'),
+                background: active ? 'var(--accent-grad)' : 'var(--surface-hi)', color: active ? '#fff' : 'var(--fg-2)',
+              }}>{p.l}</button>
+            );
+          })}
+        </div>
+        <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label="Ablaufdatum" style={{ ...field, height: 38, fontSize: 13 }}/>
+      </div>
+    )}
+  </>);
+
+  const chip = (on) => ({
+    flexShrink: 0, height: 34, maxWidth: 240, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 540,
+    display: 'inline-flex', alignItems: 'center', gap: 7,
+    border: '1px solid ' + (on ? 'color-mix(in oklab, var(--accent) 50%, transparent)' : 'var(--border)'),
+    background: on ? 'color-mix(in oklab, var(--accent) 16%, var(--surface-hi))' : 'var(--surface-hi)', color: on ? 'var(--fg)' : 'var(--fg-2)',
+  });
+  const pad = narrow ? 16 : 24;
+  const linkBar = links && links.length > 0 && (
+    <div style={{ display: 'flex', gap: 6, overflowX: 'auto', scrollbarWidth: 'none', padding: `0 ${pad}px 14px` }}>
+      {/* first, so it stays in view when the links scroll sideways on a phone */}
+      <button type="button" onClick={() => !isNew && startNew(cur)} aria-pressed={isNew} style={{ ...chip(isNew), ...(isNew ? {} : { borderStyle: 'dashed', color: 'var(--fg-3)' }) }}>{Ic.plus(13)} Neuer Link</button>
+      {links.map((s, i) => (
+        <button key={s.id} type="button" onClick={() => choose(s)} aria-pressed={String(s.id) === String(selId)} style={chip(String(s.id) === String(selId))}>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label || 'Link ' + (i + 1)}</span>
+          <span title="Aufrufe" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11.5, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>{Ic.eye(11)}{s.view_count || 0}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const tabs = isNew ? [['link', 'Link'], ['settings', 'Einstellungen']] : [['link', 'Link'], ['stats', 'Statistik'], ['settings', 'Einstellungen']];
+  const leftPane = isNew ? <>{nameField}{invite}</> : <>{nameField}{urlRow}{statsTiles}{history}{mailCard}{notifyRow}</>;
+  const tabPane = tab === 'settings' ? <div className="nyza-rows">{settings}</div> : tab === 'stats' && !isNew ? <>{statsTiles}{history}</> : isNew ? leftPane : <>{nameField}{urlRow}{mailCard}{notifyRow}</>;
 
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
-      <Glass style={{ width: '100%', maxWidth: 540, borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ padding: '24px 28px 0' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
-            <div style={{ width: 40, height: 40, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', boxShadow: '0 4px 16px var(--accent-glow)' }}>{Ic.share(18)}</div>
-            <div style={{ flex: 1 }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3 }}>{(folder?.name || file?.name) + ' teilen'}</h2>
-              <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2 }}>{folder ? `${folder.item_count || 0} Dateien · ${humanSize(folder.total_size || 0)}` : humanSize(file?.size)}</div>
+      <Glass style={{ width: '100%', maxWidth: narrow ? 560 : 940, maxHeight: 'min(820px, calc(100dvh - 48px))', display: 'flex', flexDirection: 'column', borderRadius: 'var(--r-xl)', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: `${narrow ? 16 : 22}px ${pad}px 14px` }}>
+          <div style={{ width: 40, height: 40, flexShrink: 0, borderRadius: 'var(--r-sm)', background: 'var(--accent-grad)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', boxShadow: '0 4px 16px var(--accent-glow)' }}>{Ic.share(18)}</div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 600, margin: 0, letterSpacing: -0.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{(folder?.name || file?.name) + ' teilen'}</h2>
+            <div style={{ fontSize: 12, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {[folder ? `${folder.item_count || 0} Dateien · ${humanSize(folder.total_size || 0)}` : humanSize(file?.size), links && links.length ? links.length + (links.length === 1 ? ' Link' : ' Links') : null].filter(Boolean).join(' · ')}
             </div>
-            <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
           </div>
-          {created ? (
-            <div style={{ paddingBottom: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 8px 8px 16px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 16 }}>
-                <span style={{ color: 'var(--fg-3)' }}>{Ic.link(14)}</span>
-                <span style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{url}</span>
-                <Btn variant="primary" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(url); toast('Link kopiert', 'success'); }}>Kopieren</Btn>
-              </div>
-              {stats && (
-                <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-                  {[['Aufrufe', (stats.summary?.views ?? stats.views) || 0, Ic.eye], ['Downloads', (stats.summary?.downloads ?? stats.downloads) || 0, Ic.download]].map(([l, v, ic]) => (
-                    <div key={l} style={{ flex: 1, padding: '10px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)' }}>
-                      <div style={{ fontSize: 11, color: 'var(--fg-3)', display: 'flex', alignItems: 'center', gap: 5 }}>{ic(12)} {l}</div>
-                      <div style={{ fontSize: 20, fontFamily: 'var(--font-display)', fontWeight: 600 }}>{v}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div style={{ padding: '12px 14px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 14 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <span style={{ color: 'var(--accent)', display: 'inline-flex' }}>{Ic.mail(15)}</span>
-                  <span style={{ fontSize: 13.5, fontWeight: 600, flex: 1 }}>Per Mail senden</span>
-                  {created.notified_at && <span style={{ fontSize: 11.5, color: 'var(--fg-3)' }}>zuletzt {timeAgo(String(created.notified_at).replace('T', ' ').slice(0, 19))}</span>}
-                </div>
-                <input value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder="kunde@firma.at, zweite@firma.at" aria-label="Empfänger" style={{ width: '100%', height: 38, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit' }}/>
-                <textarea value={mailMsg} onChange={(e) => setMailMsg(e.target.value)} rows={2} placeholder="Nachricht (optional)" aria-label="Nachricht" style={{ width: '100%', marginTop: 8, padding: '8px 12px', borderRadius: 'var(--r-sm)', background: 'var(--bg)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit', resize: 'vertical' }}/>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8, flexWrap: 'wrap' }}>
-                  {created.notified_at && folder && (
-                    <Btn variant="glass" size="sm" disabled={mailBusy} icon={Ic.rotate(13)} onClick={() => sendMail(true)}>
-                      Update senden{Number(created.new_since_mail) ? ' · ' + created.new_since_mail + ' neu' : ''}
-                    </Btn>
-                  )}
-                  <Btn variant="primary" size="sm" disabled={mailBusy} icon={mailBusy ? Ic.loader(13) : Ic.mail(13)} onClick={() => sendMail(false)}>{created.notified_at ? 'Link erneut senden' : 'Link senden'}</Btn>
-                </div>
-              </div>
-              <ShareToggleRow icon={Ic.bell} title="Mich benachrichtigen" desc="Mail, wenn der Link geöffnet oder etwas heruntergeladen wird (gebündelt)" on={created.notify_owner === undefined ? true : !!Number(created.notify_owner)}
-                onToggle={async () => { const v = !(created.notify_owner === undefined ? true : !!Number(created.notify_owner)); try { const d = await API.updateShare(created.id, { notify_owner: v ? 1 : 0 }); setCreated((c) => ({ ...c, notify_owner: d.share?.notify_owner ?? (v ? 1 : 0) })); } catch (e) { toast(e.message, 'error'); } }}/>
-              {/* Edit existing link settings in place */}
-              <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
-              {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
-              <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
-              <ShareToggleRow icon={Ic.mail} title="Auf Englisch" desc={english ? 'Seite und Mails für diesen Link auf Englisch' : 'Seite und Mails auf Deutsch'} on={english} onToggle={() => setEnglish(!english)}/>
-              {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
-              {coverPicker}
-              {selectionToggle}
-              <ShareToggleRow icon={Ic.lock} title="Mit Passwort schützen" desc={withPassword ? (created.has_password || created.password_hash ? 'Aktiv — leer lassen = unverändert' : 'Neues Passwort setzen') : 'Kein Schutz'} on={withPassword} onToggle={() => setWithPassword(!withPassword)}/>
-              {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={created.has_password || created.password_hash ? 'Neues Passwort (leer = unverändert)' : 'Passwort eingeben'} style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8 }}/>}
-              <ShareToggleRow icon={Ic.clock} title="Ablaufdatum" desc={withExpiry ? expiresAt : 'Nie'} on={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}/>
-              {withExpiry && <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8 }}/>}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
-                <Btn variant="ghost" size="sm" icon={Ic.trash(13)} onClick={delShare}>Löschen</Btn>
-                <Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => { setCreated(null); }}>Neuer Link</Btn>
-                <span style={{ flex: 1 }}/>
-                <Btn variant="primary" size="sm" disabled={busy} icon={busy ? Ic.loader(13) : Ic.check(13)} onClick={editShare}>Speichern</Btn>
-              </div>
-            </div>
-          ) : (
-            <>
-              <ShareToggleRow icon={Ic.download} title="Download erlauben" desc="ZIP & Einzeldownload" on={allowDownload} onToggle={() => setAllowDownload(!allowDownload)}/>
-              {folder && <ShareToggleRow icon={Ic.fileImg} title="Galerie-Ansicht" desc={galleryMode ? 'Bilder schön als Galerie' : 'Normale Dateiliste'} on={galleryMode} onToggle={() => setGalleryMode(!galleryMode)}/>}
-              <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
-              <ShareToggleRow icon={Ic.mail} title="Auf Englisch" desc={english ? 'Seite und Mails für diesen Link auf Englisch' : 'Seite und Mails auf Deutsch'} on={english} onToggle={() => setEnglish(!english)}/>
-              {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
-              {coverPicker}
-              {selectionToggle}
-              <ShareToggleRow icon={Ic.lock} title="Mit Passwort schützen" desc={withPassword ? 'Aktiv' : 'Kein Schutz'} on={withPassword} onToggle={() => setWithPassword(!withPassword)}/>
-              {withPassword && <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} aria-label="Passwort eingeben" placeholder="Passwort eingeben" style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', marginTop: 8 }}/>}
-              <ShareToggleRow icon={Ic.clock} title="Ablaufdatum" desc={withExpiry ? expiresAt : 'Nie'} on={withExpiry} onToggle={() => setWithExpiry(!withExpiry)}/>
-              {withExpiry && (
-                <div style={{ marginTop: 8 }}>
-                  <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
-                    {[{ l: '1 Tag', d: 1 }, { l: '7 Tage', d: 7 }, { l: '14 Tage', d: 14 }, { l: '30 Tage', d: 30 }].map((p) => {
-                      const dt = (() => { const x = new Date(); x.setDate(x.getDate() + p.d); return x.toISOString().slice(0, 10); })();
-                      const active = expiresAt === dt;
-                      return (
-                        <button key={p.d} type="button" onClick={() => setExpiresAt(dt)} style={{
-                          height: 30, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12.5,
-                          border: '1px solid ' + (active ? 'transparent' : 'var(--border)'),
-                          background: active ? 'var(--accent-grad)' : 'var(--surface-hi)', color: active ? '#fff' : 'var(--fg-2)',
-                        }}>{p.l}</button>
-                      );
-                    })}
-                  </div>
-                  <input type="date" value={expiresAt} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setExpiresAt(e.target.value)} style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)', fontFamily: 'inherit' }}/>
-                </div>
-              )}
-              <ShareToggleRow icon={Ic.users} title="Per E-Mail einladen" desc={withInvite ? 'Empfänger bekommen den Link' : 'Nur Link erstellen'} on={withInvite} onToggle={() => setWithInvite(!withInvite)}/>
-              {withInvite && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                  <input value={emails} onChange={(e) => setEmails(e.target.value)} aria-label="E-Mails, durch Komma getrennt" placeholder="E-Mails, durch Komma getrennt"
-                    style={{ width: '100%', height: 38, padding: '0 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg)' }}/>
-                  <textarea value={message} onChange={(e) => setMessage(e.target.value)} aria-label="Nachricht (optional)" placeholder="Nachricht (optional)"
-                    style={{ width: '100%', minHeight: 56, padding: '10px 14px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 13, color: 'var(--fg-2)', resize: 'vertical' }}/>
-                </div>
-              )}
-            </>
-          )}
+          <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
-        {!created && (
-          <div style={{ marginTop: 20, padding: '14px 28px', background: 'var(--surface-hi)', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'flex-end' }}>
-            <Btn variant="ghost" size="md" onClick={onClose}>Abbrechen</Btn>
-            <Btn variant="primary" size="md" disabled={busy} onClick={create} icon={busy ? Ic.loader(15) : Ic.link(15)}>{busy ? 'Erstelle…' : 'Link erstellen'}</Btn>
+        {linkBar}
+        {narrow && links !== null && (
+          <div className="nyza-gallery-tabs" role="tablist" style={{ margin: `0 ${pad}px 12px` }}>
+            {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+          </div>
+        )}
+        {links === null ? (
+          <div style={{ padding: 40, display: 'flex', justifyContent: 'center', color: 'var(--fg-3)', borderTop: '1px solid var(--border)' }}>{Ic.loader(22)}</div>
+        ) : narrow ? (
+          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: `16px ${pad}px 18px`, borderTop: '1px solid var(--border)' }}>{tabPane}</div>
+        ) : (
+          <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', borderTop: '1px solid var(--border)' }}>
+            <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', padding: `18px ${pad}px 22px` }}>{leftPane}</div>
+            <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', padding: `18px ${pad}px 22px`, borderLeft: '1px solid var(--border)' }}>{heading('Einstellungen', isNew ? null : '· gelten nur für diesen Link')}{settings}</div>
+          </div>
+        )}
+        {links !== null && (
+          <div style={{ padding: `12px ${pad}px`, background: 'var(--surface-hi)', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            {isNew ? (<>
+              <span style={{ flex: 1 }}/>
+              <Btn variant="ghost" size="md" onClick={cancelNew}>Abbrechen</Btn>
+              <Btn variant="primary" size="md" disabled={busy} onClick={create} icon={busy ? Ic.loader(15) : Ic.link(15)}>{busy ? 'Erstelle…' : 'Link erstellen'}</Btn>
+            </>) : (<>
+              <Btn variant="ghost" size="sm" icon={Ic.trash(13)} onClick={delShare}>Löschen</Btn>
+              <span style={{ flex: 1 }}/>
+              {(!narrow || tab === 'settings') && <Btn variant="primary" size="md" disabled={busy} icon={busy ? Ic.loader(15) : Ic.check(15)} onClick={editShare}>Speichern</Btn>}
+            </>)}
           </div>
         )}
       </Glass>
@@ -6228,12 +6338,11 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
     setHistId(id); setHistData(null);
     try { setHistData(await API.shareEvents(id)); } catch (e) { toast(e.message, 'error'); setHistData({ events: [] }); }
   };
-  const evLabel = (e) => e.type === 'download' ? 'Heruntergeladen: ' + (e.file_name || 'Datei') : e.type === 'zip' ? 'Alles als ZIP heruntergeladen' : e.type === 'selection' ? 'Auswahl abgeschickt: ' + (e.file_name || '') : e.type === 'extend_req' ? 'Verlängerung angefragt von ' + (e.file_name || 'Gast') : 'Link geöffnet';
   const [picksId, setPicksId] = useState(null);
 
   const del = async (id) => { if (!await confirmDialog({ title: 'Share-Link löschen?', message: 'Der Link wird sofort ungültig — niemand kann ihn mehr öffnen.', confirmLabel: 'Löschen', danger: true })) return; try { await API.deleteShare(id); toast('Gelöscht', 'success'); load(); afterChange && afterChange(); } catch (e) { toast(e.message, 'error'); } };
   const copy = (token) => { navigator.clipboard?.writeText(location.origin + (basePath || '') + '/s/' + token); toast('Link kopiert', 'success'); };
-  const edit = (s) => setEditTarget(s.folder_id ? { folder: { id: s.folder_id, name: s.folder_name || 'Ordner', kind: s.gallery ? 'gallery' : 'normal' } } : { file: { id: s.file_id, name: s.file_name || 'Datei' } });
+  const edit = (s) => setEditTarget({ shareId: s.id, ...(s.folder_id ? { folder: { id: s.folder_id, name: s.folder_name || 'Ordner', kind: s.gallery ? 'gallery' : 'normal' } } : { file: { id: s.file_id, name: s.file_name || 'Datei' } }) });
   const isMobile = useIsMobile(); // phones: one compact line per link, the rest in a "…" menu
   const openLink = (token) => window.open((basePath || '') + '/s/' + token, '_blank', 'noopener');
 
@@ -6252,7 +6361,7 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
                 <div style={{ width: isMobile ? 32 : 38, height: isMobile ? 32 : 38, borderRadius: 'var(--r-sm)', background: 'color-mix(in oklab, var(--accent) 16%, transparent)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{s.folder_id ? Ic.folder(18) : Ic.fileGen(18)}</div>
                 <div className="nyza-listrow-main" style={{ flex: isMobile ? 1 : '1 1 220px', minWidth: 0 }}>
                   <div style={{ fontSize: 14, fontWeight: 540, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {s.folder_name || s.file_name || (s.folder_id ? 'Ordner' : 'Datei')}
+                    {s.folder_name || s.file_name || (s.folder_id ? 'Ordner' : 'Datei')}{s.label && <span style={{ color: 'var(--fg-3)', fontWeight: 450 }}> · {s.label}</span>}
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {[s.folder_id ? (s.gallery ? 'Galerie' : 'Ordner') : 'Datei', (s.view_count || 0) + ' Aufrufe', s.password_hash && 'Passwort', !s.allow_download && 'kein Download',
@@ -6289,7 +6398,7 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
                           {histData.events.map((e) => (
                             <div key={e.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
                               <span style={{ color: e.type === 'view' ? 'var(--fg-3)' : 'var(--accent)', display: 'inline-flex' }}>{e.type === 'view' ? Ic.eye(13) : Ic.download(13)}</span>
-                              <span style={{ flex: 1, color: 'var(--fg-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{evLabel(e)}</span>
+                              <span style={{ flex: 1, color: 'var(--fg-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shareEventLabel(e)}</span>
                               {e.ip && <span style={{ color: 'var(--fg-4)' }}>{e.ip}</span>}
                               <span style={{ color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>{timeAgo(e.created_at)}</span>
                             </div>
@@ -6302,7 +6411,7 @@ function SharesView({ refreshTick, basePath, afterChange, embedded }) {
             ))}
           </div>
         )}
-        {editTarget && <ShareModal folder={editTarget.folder} file={editTarget.file} basePath={basePath} onClose={() => setEditTarget(null)} onCreated={() => { load(); afterChange && afterChange(); }}/>}
+        {editTarget && <ShareModal folder={editTarget.folder} file={editTarget.file} shareId={editTarget.shareId} basePath={basePath} onClose={() => setEditTarget(null)} onCreated={() => { load(); afterChange && afterChange(); }}/>}
       </>
   );
 
