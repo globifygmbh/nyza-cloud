@@ -192,6 +192,8 @@ input, textarea {
 /* Share dialog: link rows light up on hover, the link name is edited in place */
 .nyza-linkitem:not([aria-current="true"]):hover { background: var(--surface-hi) !important; }
 .nyza-inline-edit:hover, .nyza-inline-edit:focus { background: var(--surface-hi) !important; border-color: var(--border) !important; }
+/* Upload panel on a phone: the pause button takes the minimise arrow's place (tapping the header still folds it) */
+@media (max-width: 600px) { .nyza-upl-min { display: none !important; } }
 /* Grouped settings: rows in one card, a line between them (not above the first) */
 .nyza-group { padding: 0 14px; border-radius: var(--r-lg); background: var(--surface-hi); border: 1px solid var(--border); }
 .nyza-group > :first-child { border-top: 0 !important; }

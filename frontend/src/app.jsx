@@ -3388,13 +3388,14 @@ function UploadConflict({ files, dupes, folderName, folderKey, onChoose, onCance
 // Seconds only under a minute (they jump around anyway), so the line under the title stays one line.
 function fmtEta(s) { s = Math.max(0, Math.round(s)); if (s < 60) return s + 's'; const m = Math.ceil(s / 60); return m < 60 ? m + 'm' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'; }
 
-export function UploadProgress({ items, onClose, onCancel }) {
+export function UploadProgress({ items, onClose, onCancel, onPause, onResume }) {
   const [min, setMin] = useState(false);
   const total = items.reduce((s, x) => s + x.size, 0);
   const done = items.reduce((s, x) => s + (x.status === 'done' ? x.size : x.status === 'canceled' ? 0 : x.size * (x.pct || 0)), 0);
   const active = items.some((x) => x.status === 'uploading' || x.status === 'queued');
   const errors = items.filter((x) => x.status === 'error').length;
   const canceled = items.filter((x) => x.status === 'canceled').length;
+  const paused = items.filter((x) => x.status === 'paused').length;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const doneCount = items.filter((x) => x.status === 'done').length;
 
@@ -3423,7 +3424,7 @@ export function UploadProgress({ items, onClose, onCancel }) {
 
   let subtitle = `${doneCount} von ${items.length} · ${humanSize(done)} / ${humanSize(total)}`;
   if (active && eta != null) subtitle += ` · noch ${fmtEta(eta)}`;
-  const title = active ? 'Wird hochgeladen…' : ('Upload fertig' + (errors ? ` · ${errors} Fehler` : '') + (canceled ? ` · ${canceled} abgebrochen` : ''));
+  const title = active ? 'Wird hochgeladen…' : paused ? (paused === 1 ? '1 Upload pausiert' : paused + ' Uploads pausiert') : ('Upload fertig' + (errors ? ` · ${errors} Fehler` : '') + (canceled ? ` · ${canceled} abgebrochen` : ''));
   return (
     <div className="nyza-upload-widget">
       <Glass style={{ borderRadius: 'var(--r-lg)', overflow: 'hidden' }}>
@@ -3434,17 +3435,19 @@ export function UploadProgress({ items, onClose, onCancel }) {
             <div style={{ fontSize: 11.5, color: 'var(--fg-3)', lineHeight: 1.35, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</div>
           </div>
           <div style={{ display: 'flex', flexShrink: 0 }}>
-          <IconBtn size={30} title={min ? 'Aufklappen' : 'Minimieren'} onClick={(e) => { e.stopPropagation(); setMin((m) => !m); }}>
+          <IconBtn size={30} className={onPause && (active || paused) ? 'nyza-upl-min' : undefined} title={min ? 'Aufklappen' : 'Minimieren'} onClick={(e) => { e.stopPropagation(); setMin((m) => !m); }}>
             {min ? Ic.chevronU(15) : Ic.chevronD(15)}
           </IconBtn>
-          {active
-            ? <IconBtn size={30} title="Alle abbrechen" onClick={async (e) => { e.stopPropagation(); if (await confirmDialog({ title: 'Alle Uploads abbrechen?', message: 'Laufende und wartende Uploads werden gestoppt.', confirmLabel: 'Alle stoppen', danger: true })) { items.forEach((it) => { if (it.status === 'uploading' || it.status === 'queued') onCancel && onCancel(it.id); }); } }}>{Ic.close(15)}</IconBtn>
+          {onPause && active && <IconBtn size={30} title="Alle pausieren" onClick={(e) => { e.stopPropagation(); onPause(); }}>{Ic.pause(14)}</IconBtn>}
+          {onResume && !active && paused > 0 && <IconBtn size={30} title="Alle fortsetzen" onClick={(e) => { e.stopPropagation(); onResume(); }} style={{ color: 'var(--accent)' }}>{Ic.play(14)}</IconBtn>}
+          {active || paused
+            ? <IconBtn size={30} title="Alle abbrechen" onClick={async (e) => { e.stopPropagation(); if (await confirmDialog({ title: 'Alle Uploads abbrechen?', message: 'Laufende, wartende und pausierte Uploads werden gestoppt.', confirmLabel: 'Alle stoppen', danger: true })) { items.forEach((it) => { if (it.status === 'uploading' || it.status === 'queued' || it.status === 'paused') onCancel && onCancel(it.id); }); } }}>{Ic.close(15)}</IconBtn>
             : <IconBtn size={30} title="Schließen" onClick={(e) => { e.stopPropagation(); onClose(); }}>{Ic.close(15)}</IconBtn>}
           </div>
         </div>
         {!min && (
           <div style={{ borderTop: '1px solid var(--border)', padding: 10, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 300, overflowY: 'auto' }}>
-            {items.map((f) => <UploadRow key={f.id ?? f.name} file={f} onCancel={onCancel}/>)}
+            {items.map((f) => <UploadRow key={f.id ?? f.name} file={f} onCancel={onCancel} onPause={onPause} onResume={onResume}/>)}
           </div>
         )}
       </Glass>
@@ -3475,7 +3478,8 @@ function UploadThumb({ file }) {
   );
 }
 
-export function UploadRow({ file, onCancel }) {
+export function UploadRow({ file, onCancel, onPause, onResume }) {
+  const isPaused = file.status === 'paused';
   const isDone = file.status === 'done';
   const isError = file.status === 'error';
   const isUp = file.status === 'uploading';
@@ -3503,7 +3507,14 @@ export function UploadRow({ file, onCancel }) {
         {isError && <div style={{ fontSize: 11, color: 'var(--danger)' }}>Fehler</div>}
         {isCanceled && <div style={{ fontSize: 11, color: 'var(--fg-4)' }}>Abgebrochen</div>}
         {isUp && <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>{pct}%</div>}
-        {!isDone && !isError && !isUp && !isCanceled && <span style={{ fontSize: 11, color: 'var(--fg-4)' }}>wartet</span>}
+        {isPaused && <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{pct > 0 ? pct + '% · ' : ''}pausiert</span>}
+        {!isDone && !isError && !isUp && !isCanceled && !isPaused && <span style={{ fontSize: 11, color: 'var(--fg-4)' }}>wartet</span>}
+        {(isUp || file.status === 'queued') && onPause && (
+          <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Pausieren" title="Pausieren" onClick={(e) => { e.stopPropagation(); onPause(file.id); }} style={{ cursor: 'pointer', color: 'var(--fg-3)', display: 'inline-flex' }}>{Ic.pause(13)}</span>
+        )}
+        {isPaused && onResume && (
+          <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Fortsetzen" title="Fortsetzen" onClick={(e) => { e.stopPropagation(); onResume(file.id); }} style={{ cursor: 'pointer', color: 'var(--accent)', display: 'inline-flex' }}>{Ic.play(13)}</span>
+        )}
         {(isUp || (!isDone && !isError && !isCanceled)) && onCancel && (
           <span role="button" tabIndex={0} onKeyDown={pressKey} aria-label="Upload abbrechen" title="Upload abbrechen" onClick={doCancel} style={{ cursor: 'pointer', color: 'var(--fg-4)', display: 'inline-flex' }}>{Ic.close(14)}</span>
         )}
@@ -4896,7 +4907,7 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
   const syncUploadsUI = () => setUploads(uploadsRef.current.slice());
   const patchUpload = (id, patch) => { uploadsRef.current = uploadsRef.current.map((x) => x.id === id ? { ...x, ...patch } : x); syncUploadsUI(); };
   // While files are uploading, closing or reloading the tab asks first (dropping the file again later resumes it anyway).
-  const uploadingNow = uploads.some((u) => u.status === 'queued' || u.status === 'uploading');
+  const uploadingNow = uploads.some((u) => u.status === 'queued' || u.status === 'uploading' || u.status === 'paused'); // a paused file is lost on reload too
   useEffect(() => {
     if (!uploadingNow) return;
     const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
@@ -4996,18 +5007,31 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
             patchUpload(next.id, { status: 'done', pct: 1, file: null });
             refreshAll();
           } catch (err) {
-            if (err && err.code === 'aborted') patchUpload(next.id, { status: 'canceled', file: null });
+            if (err && err.code === 'aborted' && pausing.current.has(next.id)) patchUpload(next.id, { status: 'paused' }); // keeps its file; the server keeps what it already got
+            else if (err && err.code === 'aborted') patchUpload(next.id, { status: 'canceled', file: null });
             else { patchUpload(next.id, { status: 'error', file: null }); toast(err.message, 'error'); }
-          } finally { delete uploadCtrls.current[next.id]; }
+          } finally { delete uploadCtrls.current[next.id]; pausing.current.delete(next.id); }
         }
       } finally { uploadWorking.current = false; }
     });
   };
 
+  // Pause stops the transfer but keeps the file in the list. Resuming continues big files (chunked, > 8 MB)
+  // where the server left off, small ones start over. id null = all of them.
+  const pausing = useRef(new Set());
+  const pauseUploads = (id = null) => uploadsRef.current.forEach((x) => {
+    if (id != null && x.id !== id) return;
+    if (x.status === 'queued') patchUpload(x.id, { status: 'paused' });
+    else if (x.status === 'uploading' && uploadCtrls.current[x.id]) { pausing.current.add(x.id); uploadCtrls.current[x.id].abort(); }
+  });
+  const resumeUploads = (id = null) => {
+    uploadsRef.current.forEach((x) => { if (x.status === 'paused' && (id == null || x.id === id)) patchUpload(x.id, { status: 'queued' }); });
+    pumpUploads();
+  };
   const cancelUpload = (id) => {
     const it = uploadsRef.current.find((x) => x.id === id);
     if (!it) return;
-    if (it.status === 'queued') patchUpload(id, { status: 'canceled', file: null });
+    if (it.status === 'queued' || it.status === 'paused') patchUpload(id, { status: 'canceled', file: null });
     else if (it.status === 'uploading' && uploadCtrls.current[id]) uploadCtrls.current[id].abort();
   };
   const clearUploads = () => { uploadsRef.current = []; syncUploadsUI(); };
@@ -5337,7 +5361,7 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
           onClose={() => setShowUploadLinkModal(false)} onCreated={refreshAll}/>
       )}
       {showUploadProgress && (
-        <UploadProgress items={uploads} onCancel={cancelUpload} onClose={() => { setShowUploadProgress(false); clearUploads(); }}/>
+        <UploadProgress items={uploads} onCancel={cancelUpload} onPause={pauseUploads} onResume={resumeUploads} onClose={() => { setShowUploadProgress(false); clearUploads(); }}/>
       )}
       {showPasswordModal && <ChangePasswordModal onClose={() => setShowPasswordModal(false)}/>}
       {renameFolderTarget && (
