@@ -2581,6 +2581,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
     <div data-folder-card data-folder-id={sharedBy ? undefined : folder.id} role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} title={folder.name + ' · ' + meta + ' · geändert ' + timeAgo(folder.updated_at)}
       onClick={(e) => (onToggleSelect && (selecting || e.metaKey || e.ctrlKey || e.shiftKey)) ? onToggleSelect(folder.id) : onClick && onClick(e)}
       onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined}
+      onAuxClick={(e) => { if (e.button === 1 && !sharedBy) { e.preventDefault(); openFolderIn('tab', folder.id); } }}
       className="nyza-folder" style={{
         position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18, opacity: isCut ? 0.45 : 1,
         outline: selected ? '3px solid var(--accent)' : 'none', outlineOffset: 3,
@@ -4790,6 +4791,28 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
   const navKey = 'nyza.nav.' + (user?.id ?? '');
   const [nav, setNav] = useState(() => { try { localStorage.removeItem('nyza.nav'); const s = JSON.parse(localStorage.getItem(navKey) || 'null'); if (s && s.name) return s; } catch {} return { name: 'files' }; }); // {name:'files'|'shared'|'links'|'activity'|'folder'|'apps'|'app-*', id?}
   useEffect(() => { try { localStorage.setItem(navKey, JSON.stringify({ ...nav, section: undefined, t: undefined, doc: undefined })); } catch {} }, [nav, navKey]); // one-off jumps (settings section, invoice from the bell) shouldn't replay on every reload
+  // Tabs, like the Finder: each tab is a place in the cloud, the open one follows wherever you go.
+  const [tabs, setTabs] = useState(() => { try { const t = JSON.parse(localStorage.getItem(navKey + '.tabs') || 'null'); if (Array.isArray(t) && t.length > 1 && t.every((x) => x && x.name)) return t; } catch {} return [nav]; });
+  const [tabIdx, setTabIdx] = useState(() => { const i = Number(localStorage.getItem(navKey + '.tab')) || 0; return i < tabs.length ? i : 0; });
+  useEffect(() => { setTabs((ts) => (ts[tabIdx] === nav ? ts : ts.map((t, i) => (i === tabIdx ? nav : t)))); }, [nav]);
+  useEffect(() => { try { localStorage.setItem(navKey + '.tabs', JSON.stringify(tabs.map((t) => ({ name: t.name, id: t.id })))); localStorage.setItem(navKey + '.tab', String(tabIdx)); } catch {} }, [tabs, tabIdx]);
+  const goTab = (i, list = tabs) => { setTabIdx(i); setNav(list[i]); };
+  const closeTab = (i) => { const n = tabs.filter((_, j) => j !== i); goTab(i < tabIdx ? tabIdx - 1 : Math.min(tabIdx, n.length - 1), n); setTabs(n); };
+  // Two columns: a second folder view on the right with its own place, search and selection; drag across to move.
+  const [nav2, setNav2] = useState(() => { try { return JSON.parse(localStorage.getItem(navKey + '.split') || 'null'); } catch { return null; } });
+  useEffect(() => { try { if (nav2) localStorage.setItem(navKey + '.split', JSON.stringify({ name: nav2.name, id: nav2.id })); else localStorage.removeItem(navKey + '.split'); } catch {} }, [nav2]);
+  const [pane, setPane] = useState('L'); // the column the keyboard and ⌘V work in
+  const [search2, setSearch2] = useState('');
+  const openIn = useRef(null);
+  openIn.current = (where, n) => {
+    if (where === 'split') { setNav2(n); setPane('R'); return; }
+    const list = [...tabs, n]; setTabs(list); goTab(list.length - 1, list);
+  };
+  useEffect(() => {
+    const on = (e) => openIn.current(e.detail.where, { name: 'folder', id: e.detail.id });
+    window.addEventListener('nyza-open', on);
+    return () => window.removeEventListener('nyza-open', on);
+  }, []);
   // Browser-history integration: every in-app navigation pushes a history
   // entry, so the browser/phone back button steps through views (folder →
   // parent → … → dashboard) instead of jumping straight out.
@@ -5059,6 +5082,7 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
   // Cloud items copied with ⌘C win: their keydown handler cancels the paste.
   const pasteUpload = useRef(null);
   pasteUpload.current = (files) => {
+    const nav = split && pane === 'R' ? nav2 : navL; // eslint-disable-line no-shadow
     if (nav.name !== 'files' && nav.name !== 'folder') return false;
     const d = new Date(), p = (n) => String(n).padStart(2, '0');
     const stamp = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} um ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
@@ -5175,6 +5199,97 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
     : nav.name === 'shared' ? 'links'
     : nav.name.startsWith('app-') ? 'apps'
     : nav.name;
+  const navL = nav;
+  const wide = !useIsMobile(1099);
+  const split = wide && !!nav2 && fileArea;
+  const NAV_LABELS = { files: 'Meine Dateien', favorites: 'Favoriten', 'shared-with-me': 'Mit mir geteilt', links: 'Links', shared: 'Links', activity: 'Aktivität', trash: 'Papierkorb', apps: 'Apps' };
+  const navLabel = (n) => n.name === 'folder' ? (allFolders.find((f) => String(f.id) === String(n.id))?.name || 'Ordner') : NAV_LABELS[n.name] || (n.name.startsWith('app-') ? 'App' : 'Seite');
+  // Dragging tiles from one column into the other moves them there (onto a folder card still moves into that folder).
+  const dragSrc = useRef(null);
+  const [paneOver, setPaneOver] = useState(null);
+  const paneProps = (side, pn) => ({
+    onPointerDownCapture: () => setPane(side),
+    onDragStartCapture: () => { dragSrc.current = side; },
+    onDragEnd: () => { dragSrc.current = null; setPaneOver(null); },
+    onDragOver: (e) => { if (!dragSrc.current || dragSrc.current === side || !dndHas(e) || (pn.name !== 'folder' && pn.name !== 'files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; if (paneOver !== side) setPaneOver(side); },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setPaneOver(null); },
+    onDrop: (e) => { if (paneOver !== side) return; e.preventDefault(); setPaneOver(null); dragSrc.current = null; moveDropped(pn.name === 'folder' ? pn.id : null, dndRead(e), navLabel(pn)); },
+    style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', position: 'relative',
+      boxShadow: split && pane === side ? 'inset 0 2px 0 var(--accent)' : 'none', outline: paneOver === side ? '2px solid var(--accent)' : 'none', outlineOffset: -2 },
+  });
+  const showTabs = !isMobile && fileArea && (tabs.length > 1 || split);
+  // A file area (Meine Dateien or a folder) for either column: pn = where it is, go = navigate it.
+  const fileView = (pn, go, srch, active, gone) => pn.name === 'files' ? (
+      <FilesView
+        onMoveSelection={(sel) => openMove({ kind: 'mixed', ...sel })} onBulkChanged={refreshAll} foldersLoading={!foldersLoaded}
+        user={user} stats={stats} folders={folders} view={view} setView={setView}
+        sort={sort} setSort={setSort} search={srch[0]} setSearch={srch[1]}
+        refreshTick={refreshTick}
+        onOpenFolder={(f) => go({ name: 'folder', id: f.id })}
+        onShareFolder={(f) => setShareTarget({ folder: f })}
+        onRenameFolder={(f) => setRenameFolderTarget(f)}
+        onRenameFile={(f) => setRenameFileTarget(f)}
+        onMoveFolder={(f) => openMove({ kind: 'folder', folder: f })}
+        onFolderColor={setFolderColor}
+        onLockFolder={(f) => setLockTarget({ folder: f, mode: 'set' })}
+        onUnlockFolder={(f) => setLockTarget({ folder: f, mode: 'remove' })}
+        onMoveFiles={(ids) => openMove({ kind: 'files', ids })}
+        onDeleteFolder={async (f) => { if (!await confirmDialog({ title: 'Ordner in den Papierkorb?', message: `„${f.name}" und alle enthaltenen Dateien werden in den Papierkorb verschoben. Du kannst sie dort wiederherstellen.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFolder(f.id); toast('Ordner in den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
+        onNewFolder={async (name, kind, tone, templateId, encPw) => { try { const d = await API.newFolder({ name, kind, tone, ...(encPw ? { encrypt_password: encPw } : {}) }); if (templateId) { const tpls = JSON.parse(localStorage.getItem('nyza.folderTemplates') || '[]'); const tpl = tpls.find((t) => t.id === templateId); if (tpl) { for (const sub of (tpl.folders || [])) { await API.newFolder({ name: sub, kind: 'normal', tone, parent_id: d.folder.id }).catch(() => {}); } } } toast('Ordner erstellt', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
+        onUpload={(fid, fs) => handleUpload(fid, fs)}
+        onNewText={() => newText(null)}
+        onUploadLink={() => { setUploadLinkFolder(null); setShowUploadLinkModal(true); }}
+        onOpenFile={openViewer}
+        onShareFile={(f) => setShareTarget({ file: f })}
+        onShareInternalFile={(f) => setInternalTarget({ file: f })}
+        onShareInternalFolder={(f) => setInternalTarget({ folder: f })}
+        onToggleStar={toggleStar}
+        onDropFiles={dropToFolder}
+        onUnzip={doUnzip}
+        onVersions={(f) => setVersionsTarget(f)}
+        onDownloadFile={downloadOne}
+        onDeleteFile={async (f) => { if (!await confirmDialog({ title: 'In den Papierkorb?', message: `„${f.name}" wird in den Papierkorb verschoben. Du kannst sie dort wiederherstellen.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFile(f.id); toast('In den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
+        onPinFile={onPinFile}
+        onPinFolder={onPinFolder}
+           active={active}/>
+    ) : pn.name === 'folder' ? (
+      <FolderView
+        key={pn.id}
+        folderId={pn.id}
+        onMoveSelection={(sel) => openMove({ kind: 'mixed', ...sel })} view={view} setView={setView} sort={sort} setSort={setSort}
+        search={srch[0]} setSearch={srch[1]} refreshTick={refreshTick}
+        onBack={() => go({ name: 'files' })}
+        onGone={gone}
+        onOpenFolder={(f) => go({ name: 'folder', id: f.id })}
+        onUpload={(fid, fs) => handleUpload(fid, fs)}
+        onNewText={(fid) => newText(fid)}
+        onShareFolder={(f) => setShareTarget({ folder: f })}
+        onMoveFiles={(ids) => openMove({ kind: 'files', ids })}
+        onUploadLink={(f) => { setUploadLinkFolder(f.id); setShowUploadLinkModal(true); }}
+        onOpenFile={openViewer}
+        onShareFile={(f) => setShareTarget({ file: f })}
+        onShareInternalFile={(f) => setInternalTarget({ file: f })}
+        onShareInternalFolder={(f) => setInternalTarget({ folder: f })}
+        onToggleStar={toggleStar}
+        onDropFiles={dropToFolder}
+        onUnzip={doUnzip}
+        onVersions={(f) => setVersionsTarget(f)}
+        onDownloadFile={downloadOne}
+        onMoveFolder={(f) => openMove({ kind: 'folder', folder: f })}
+        onRenameFolder={(f) => setRenameFolderTarget(f)}
+        onRenameFile={(f) => setRenameFileTarget(f)}
+        onLockFolder={(f) => setLockTarget({ folder: f, mode: 'set' })}
+        onUnlockFolder={(f) => setLockTarget({ folder: f, mode: 'remove' })}
+        onShareFolderItem={(f) => setShareTarget({ folder: f })}
+        onFolderColor={setFolderColor}
+        onDeleteFolder={async (f) => { if (!await confirmDialog({ title: 'Ordner in den Papierkorb?', message: `„${f.name}" und alle enthaltenen Dateien werden in den Papierkorb verschoben.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFolder(f.id); toast('Ordner in den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
+        onDeleteFile={async (f) => { if (!await confirmDialog({ title: 'In den Papierkorb?', message: `„${f.name}" wird in den Papierkorb verschoben. Du kannst sie dort wiederherstellen.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFile(f.id); toast('In den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
+        afterChange={refreshAll}
+        onLabelFile={onLabelFile}
+        onPinFile={onPinFile}
+        onPinFolder={onPinFolder}
+           active={active}/>
+    ) : null;
 
   return (
     <div style={{ display: 'flex', height: '100%', position: 'relative', zIndex: 1 }}>
@@ -5201,40 +5316,24 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
         flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, margin: '10px 10px 10px 0', borderRadius: 22, overflow: 'hidden',
         border: '1px solid var(--border)', background: 'color-mix(in oklab, var(--surface) 55%, transparent)', boxShadow: '0 20px 60px -30px rgba(0,0,0,0.35)',
       }}>
-        {nav.name === 'files' && (
-          <FilesView
-            onMoveSelection={(sel) => openMove({ kind: 'mixed', ...sel })} onBulkChanged={refreshAll} foldersLoading={!foldersLoaded}
-            user={user} stats={stats} folders={folders} view={view} setView={setView}
-            sort={sort} setSort={setSort} search={search} setSearch={setSearch}
-            refreshTick={refreshTick}
-            onOpenFolder={(f) => setNav({ name: 'folder', id: f.id })}
-            onShareFolder={(f) => setShareTarget({ folder: f })}
-            onRenameFolder={(f) => setRenameFolderTarget(f)}
-            onRenameFile={(f) => setRenameFileTarget(f)}
-            onMoveFolder={(f) => openMove({ kind: 'folder', folder: f })}
-            onFolderColor={setFolderColor}
-            onLockFolder={(f) => setLockTarget({ folder: f, mode: 'set' })}
-            onUnlockFolder={(f) => setLockTarget({ folder: f, mode: 'remove' })}
-            onMoveFiles={(ids) => openMove({ kind: 'files', ids })}
-            onDeleteFolder={async (f) => { if (!await confirmDialog({ title: 'Ordner in den Papierkorb?', message: `„${f.name}" und alle enthaltenen Dateien werden in den Papierkorb verschoben. Du kannst sie dort wiederherstellen.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFolder(f.id); toast('Ordner in den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
-            onNewFolder={async (name, kind, tone, templateId, encPw) => { try { const d = await API.newFolder({ name, kind, tone, ...(encPw ? { encrypt_password: encPw } : {}) }); if (templateId) { const tpls = JSON.parse(localStorage.getItem('nyza.folderTemplates') || '[]'); const tpl = tpls.find((t) => t.id === templateId); if (tpl) { for (const sub of (tpl.folders || [])) { await API.newFolder({ name: sub, kind: 'normal', tone, parent_id: d.folder.id }).catch(() => {}); } } } toast('Ordner erstellt', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
-            onUpload={(fid, fs) => handleUpload(fid, fs)}
-            onNewText={() => newText(null)}
-            onUploadLink={() => { setUploadLinkFolder(null); setShowUploadLinkModal(true); }}
-            onOpenFile={openViewer}
-            onShareFile={(f) => setShareTarget({ file: f })}
-            onShareInternalFile={(f) => setInternalTarget({ file: f })}
-            onShareInternalFolder={(f) => setInternalTarget({ folder: f })}
-            onToggleStar={toggleStar}
-            onDropFiles={dropToFolder}
-            onUnzip={doUnzip}
-            onVersions={(f) => setVersionsTarget(f)}
-            onDownloadFile={downloadOne}
-            onDeleteFile={async (f) => { if (!await confirmDialog({ title: 'In den Papierkorb?', message: `„${f.name}" wird in den Papierkorb verschoben. Du kannst sie dort wiederherstellen.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFile(f.id); toast('In den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
-            onPinFile={onPinFile}
-            onPinFolder={onPinFolder}
-          />
+        {showTabs && (
+          <div className="nyza-tabs" role="tablist" aria-label="Tabs">
+            {tabs.map((t, i) => (
+              <div key={i} role="tab" aria-selected={i === tabIdx} tabIndex={0} onKeyDown={pressKey} className={'nyza-tab' + (i === tabIdx ? ' is-on' : '')}
+                onClick={() => i !== tabIdx && goTab(i)} onAuxClick={(e) => { if (e.button === 1 && tabs.length > 1) closeTab(i); }} title={navLabel(t)}>
+                <span style={{ display: 'inline-flex', opacity: 0.7 }}>{t.name === 'folder' ? Ic.folder(13) : t.name === 'favorites' ? Ic.star(13) : Ic.home(13)}</span>
+                <span className="nyza-tab-label">{navLabel(t)}</span>
+                {tabs.length > 1 && <button type="button" className="nyza-tab-x" aria-label={navLabel(t) + ' schließen'} title="Tab schließen" onClick={(e) => { e.stopPropagation(); closeTab(i); }}>{Ic.close(11)}</button>}
+              </div>
+            ))}
+            <button type="button" className="nyza-tab-add" title="Neuer Tab" aria-label="Neuer Tab" onClick={() => openIn.current('tab', { name: 'files' })}>{Ic.plus(14)}</button>
+            <span style={{ flex: 1 }}/>
+            {split && <button type="button" className="nyza-tab-add" style={{ width: 'auto', padding: '0 10px', gap: 6, fontSize: 12 }} title="Zweite Spalte schließen" onClick={() => { setNav2(null); setPane('L'); }}>{Ic.close(12)} Spalte schließen</button>}
+          </div>
         )}
+        <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+        <div {...paneProps('L', nav)}>
+        {nav.name === 'files' && fileView(nav, setNav, [search, setSearch], !split || pane === 'L')}
         {nav.name === 'favorites' && (
           <SimpleFileView title="Favoriten" emptyIcon={Ic.star(40)} emptyTitle="Keine Favoriten"
             emptyDesc="Markiere Dateien mit dem Stern oder Ordner per Rechtsklick → „Zu Favoriten“, dann erscheinen sie hier."
@@ -5244,44 +5343,7 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
         {nav.name === 'shared-with-me' && (
           <SharedWithMeView onOpenFolder={(f) => setNav({ name: 'folder', id: f.id })} onOpenFile={openViewer}/>
         )}
-        {nav.name === 'folder' && (
-          <FolderView
-            key={nav.id}
-            folderId={nav.id}
-            onMoveSelection={(sel) => openMove({ kind: 'mixed', ...sel })} view={view} setView={setView} sort={sort} setSort={setSort}
-            search={search} setSearch={setSearch} refreshTick={refreshTick}
-            onBack={() => setNav({ name: 'files' })}
-            onGone={() => { try { history.replaceState({ nyzaNav: { name: 'files' } }, ''); } catch {} navPopping.current = true; setNav({ name: 'files' }); }}
-            onOpenFolder={(f) => setNav({ name: 'folder', id: f.id })}
-            onUpload={(fid, fs) => handleUpload(fid, fs)}
-            onNewText={(fid) => newText(fid)}
-            onShareFolder={(f) => setShareTarget({ folder: f })}
-            onMoveFiles={(ids) => openMove({ kind: 'files', ids })}
-            onUploadLink={(f) => { setUploadLinkFolder(f.id); setShowUploadLinkModal(true); }}
-            onOpenFile={openViewer}
-            onShareFile={(f) => setShareTarget({ file: f })}
-            onShareInternalFile={(f) => setInternalTarget({ file: f })}
-            onShareInternalFolder={(f) => setInternalTarget({ folder: f })}
-            onToggleStar={toggleStar}
-            onDropFiles={dropToFolder}
-            onUnzip={doUnzip}
-            onVersions={(f) => setVersionsTarget(f)}
-            onDownloadFile={downloadOne}
-            onMoveFolder={(f) => openMove({ kind: 'folder', folder: f })}
-            onRenameFolder={(f) => setRenameFolderTarget(f)}
-            onRenameFile={(f) => setRenameFileTarget(f)}
-            onLockFolder={(f) => setLockTarget({ folder: f, mode: 'set' })}
-            onUnlockFolder={(f) => setLockTarget({ folder: f, mode: 'remove' })}
-            onShareFolderItem={(f) => setShareTarget({ folder: f })}
-            onFolderColor={setFolderColor}
-            onDeleteFolder={async (f) => { if (!await confirmDialog({ title: 'Ordner in den Papierkorb?', message: `„${f.name}" und alle enthaltenen Dateien werden in den Papierkorb verschoben.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFolder(f.id); toast('Ordner in den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
-            onDeleteFile={async (f) => { if (!await confirmDialog({ title: 'In den Papierkorb?', message: `„${f.name}" wird in den Papierkorb verschoben. Du kannst sie dort wiederherstellen.`, confirmLabel: 'In Papierkorb', danger: true })) return; try { await API.deleteFile(f.id); toast('In den Papierkorb', 'success'); refreshAll(); } catch (e) { toast(e.message, 'error'); } }}
-            afterChange={refreshAll}
-            onLabelFile={onLabelFile}
-            onPinFile={onPinFile}
-            onPinFolder={onPinFolder}
-          />
-        )}
+        {nav.name === 'folder' && fileView(nav, setNav, [search, setSearch], !split || pane === 'L', () => { try { history.replaceState({ nyzaNav: { name: 'files' } }, ''); } catch {} navPopping.current = true; setNav({ name: 'files' }); })}
         {(nav.name === 'links' || nav.name === 'shared') && (
           <LinksHub refreshTick={refreshTick} basePath={basePath}
             initialTab={nav.name === 'shared' ? 'shared' : 'shared'}
@@ -5346,6 +5408,13 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
         {nav.name === 'trash' && (
           <TrashView refreshTick={refreshTick} onOpenFile={openViewer} afterChange={refreshAll}/>
         )}
+        </div>
+        {split && (
+          <div {...paneProps('R', nav2)} key="right" className="nyza-pane-r">
+            {fileView(nav2, setNav2, [search2, setSearch2], pane === 'R', () => setNav2({ name: 'files' }))}
+          </div>
+        )}
+        </div>
       </div>
 
       {shareTarget && (
@@ -5615,7 +5684,7 @@ function useSelectionKeys(ref) { // ref.current is filled during render, after t
   useEffect(() => {
     const onKey = (e) => {
       const c = ref.current;
-      if (!c || keysBlocked(e)) return;
+      if (!c || c.active === false || keysBlocked(e)) return; // two columns: only the one you last clicked
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       const fi = [...c.selected], fo = [...c.selectedFolders];
@@ -5713,9 +5782,13 @@ async function toggleWatch(folder) {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+// The dashboard listens: a folder opens in a new tab or in the right-hand column.
+const openFolderIn = (where, id) => window.dispatchEvent(new CustomEvent('nyza-open', { detail: { where, id } }));
 function folderMenuItems(folder, o) {
   return [
     { label: 'Öffnen', icon: Ic.folder(15), onClick: () => o.onOpen(folder) },
+    window.innerWidth > 760 && { label: 'In neuem Tab öffnen', icon: Ic.layers(15), onClick: () => openFolderIn('tab', folder.id) },
+    window.innerWidth >= 1100 && { label: 'In zweiter Spalte öffnen', icon: Ic.grid(15), onClick: () => openFolderIn('split', folder.id) },
     !folder.encrypted && !folder.locked && { label: 'Herunterladen (ZIP)', icon: Ic.download(15), onClick: () => {
       if (folder.item_count === 0) { toast('Der Ordner ist leer', 'error'); return; }
       window.location.href = API.folderZipUrl(folder.id); // streams straight to disk, also for big folders
@@ -5747,7 +5820,7 @@ function FilesView({
   user, stats, folders, view, setView, sort, setSort, search, setSearch, refreshTick,
   onOpenFolder, onShareFolder, onRenameFolder, onRenameFile, onMoveFolder, onFolderColor, onMoveFiles, onDeleteFolder, onNewFolder, onUpload, onNewText, onUploadLink,
   onOpenFile, onShareFile, onShareInternalFile, onShareInternalFolder, onDeleteFile, onToggleStar, onDropFiles, onUnzip, onVersions, onDownloadFile,
-  onPinFile, onPinFolder, onLockFolder, onUnlockFolder, onMoveSelection, onBulkChanged, foldersLoading,
+  onPinFile, onPinFolder, onLockFolder, onUnlockFolder, onMoveSelection, onBulkChanged, foldersLoading, active,
 }) {
   const [recent, setRecent] = useState([]);
   const [over, dropProps] = useFileDrop((fs) => onUpload(null, fs));
@@ -5800,7 +5873,7 @@ function FilesView({
   const clearSel = () => { setSelected(new Set()); setSelectedFolders(new Set()); setSelectMode(false); };
   const keysRef = useRef(null);
   useSelectionKeys(keysRef);
-  keysRef.current = { all: searching ? (results || { files: [], folders: [] }) : { files: rootFiles, folders: fFolders }, selected, selectedFolders, setSelected, setSelectedFolders, clearSel, onDelete: () => doBulkDelete(), target: null, onRenameFile, onRenameFolder };
+  keysRef.current = { all: searching ? (results || { files: [], folders: [] }) : { files: rootFiles, folders: fFolders }, selected, selectedFolders, setSelected, setSelectedFolders, clearSel, onDelete: () => doBulkDelete(), target: null, onRenameFile, onRenameFolder, active };
   const doBulkDelete = async () => {
     const nf = selectedFolders.size, nd = selected.size;
     const what = [nf ? nf + ' Ordner (mit Inhalt)' : '', nd ? nd + (nd === 1 ? ' Datei' : ' Dateien') : ''].filter(Boolean).join(' und ');
@@ -6097,7 +6170,7 @@ function FolderView({
   folderId, view, setView, sort, setSort, search, setSearch, refreshTick,
   onBack, onOpenFolder, onUpload, onNewText, onShareFolder, onMoveFiles, onUploadLink, onOpenFile, onShareFile, onDeleteFile, onToggleStar, onDropFiles, afterChange,
   onUnzip, onVersions, onDownloadFile, onMoveFolder, onRenameFolder, onRenameFile, onShareFolderItem, onShareInternalFile, onShareInternalFolder, onDeleteFolder, onFolderColor, onLabelFile,
-  onPinFile, onPinFolder, onLockFolder, onUnlockFolder, onMoveSelection, onGone,
+  onPinFile, onPinFolder, onLockFolder, onUnlockFolder, onMoveSelection, onGone, active,
 }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -6196,7 +6269,7 @@ function FolderView({
   };
   const toggleFolderSelect = (id) => setSelectedFolders((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const clearSel = () => { setSelected(new Set()); setSelectedFolders(new Set()); setSelectMode(false); };
-  keysRef.current = { all: { files, folders: subfolders }, selected, selectedFolders, setSelected, setSelectedFolders, clearSel, onDelete: () => doBulkDelete(), target: folderId, onRenameFile, onRenameFolder };
+  keysRef.current = { all: { files, folders: subfolders }, selected, selectedFolders, setSelected, setSelectedFolders, clearSel, onDelete: () => doBulkDelete(), target: folderId, onRenameFile, onRenameFolder, active };
   const doZip = () => downloadZip([...selected], setZipBusy, clearSel);
   const doBulkDelete = async () => {
     const nf = selectedFolders.size, nd = selected.size;
