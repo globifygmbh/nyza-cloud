@@ -2579,7 +2579,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
   return (
     // A real folder shape: back tab + two sheets peeking out + the coloured front with the info on it.
     <div data-folder-card data-folder-id={sharedBy ? undefined : folder.id} role="button" tabIndex={0} onKeyDown={pressKey} aria-label={folder.name} title={folder.name + ' · ' + meta + ' · geändert ' + timeAgo(folder.updated_at)}
-      onClick={selecting && onToggleSelect ? () => onToggleSelect(folder.id) : onClick}
+      onClick={(e) => (onToggleSelect && (selecting || e.metaKey || e.ctrlKey || e.shiftKey)) ? onToggleSelect(folder.id) : onClick && onClick(e)}
       onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(folder, e); } : undefined}
       className="nyza-folder" style={{
         position: 'relative', height: 132, cursor: 'pointer', borderRadius: 18, opacity: isCut ? 0.45 : 1,
@@ -2771,13 +2771,13 @@ function FileGrid({ files, selected, onOpen, onToggleSelect, onDragSelect, onTog
     if (e.metaKey || e.ctrlKey) {
       onToggleSelect(f.id); lastIdx.current = idx; return;
     }
-    if (e.shiftKey && lastIdx.current != null && onDragSelect) {
+    if (e.shiftKey && lastIdx.current != null && selected.size && onDragSelect) {
       const [a, b] = [lastIdx.current, idx].sort((x, y) => x - y);
       const range = new Set(selected);
       for (let i = a; i <= b; i++) range.add(files[i].id);
       onDragSelect(range); return;
     }
-    if (selecting) { onToggleSelect(f.id); lastIdx.current = idx; return; }
+    if (selecting || e.shiftKey) { onToggleSelect(f.id); lastIdx.current = idx; return; } // shift with nothing to range from starts a selection
     onOpen(f);
   };
   const context = (f, idx, e) => {
@@ -2948,13 +2948,13 @@ function FileList({ files, selected, onOpen, onToggleSelect, onDragSelect, onSha
   const lastIdx = useRef(null);
   const activate = (f, idx, e) => {
     if (e.metaKey || e.ctrlKey) { onToggleSelect(f.id); lastIdx.current = idx; return; }
-    if (e.shiftKey && lastIdx.current != null && onDragSelect) {
+    if (e.shiftKey && lastIdx.current != null && selected.size && onDragSelect) {
       const [a, b] = [lastIdx.current, idx].sort((x, y) => x - y);
       const range = new Set(selected);
       for (let i = a; i <= b; i++) range.add(files[i].id);
       onDragSelect(range); return;
     }
-    if (selecting) { onToggleSelect(f.id); lastIdx.current = idx; return; }
+    if (selecting || e.shiftKey) { onToggleSelect(f.id); lastIdx.current = idx; return; }
     onOpen(f);
   };
   // Rubber-band drag-select (mouse) over the list rows.
@@ -3004,17 +3004,18 @@ function FileList({ files, selected, onOpen, onToggleSelect, onDragSelect, onSha
             fontSize: 13, transition: 'background .15s', cursor: 'pointer',
             background: sel ? 'color-mix(in oklab, var(--accent) 10%, transparent)' : 'transparent',
           }}
+          onClick={(e) => { if (!e.target.closest('button')) activate(r, i, e); }} // the whole row, like a Finder list; its buttons do their own thing
           onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(r, e, () => { if (!sel) { onDragSelect ? onDragSelect(new Set([r.id])) : onToggleSelect(r.id); } }); } : undefined}
           onMouseEnter={(e) => { if (!sel) e.currentTarget.style.background = 'var(--surface-hi)'; }}
           onMouseLeave={(e) => { if (!sel) e.currentTarget.style.background = 'transparent'; }}>
-            <span onClick={() => onToggleSelect(r.id)} style={{ cursor: 'pointer' }}>
+            <span onClick={(e) => { e.stopPropagation(); onToggleSelect(r.id); lastIdx.current = i; }} style={{ cursor: 'pointer' }}>
               <span style={{
                 width: 18, height: 18, borderRadius: 4, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 border: '1.5px solid ' + (sel ? 'transparent' : 'var(--border-hi)'),
                 background: sel ? 'var(--accent-grad)' : 'transparent', color: '#fff',
               }}>{sel && Ic.check(11)}</span>
             </span>
-            <div role="button" tabIndex={0} onKeyDown={pressKey} onClick={(e) => activate(r, i, e)} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <div role="button" tabIndex={0} onKeyDown={pressKey} style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <FileIcon kind={r.kind} size={15} tint={r.hue}/>
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
               {r.uploader_name && <span style={{ fontSize: 10.5, color: 'var(--accent)', flexShrink: 0 }}>· {r.uploader_name}</span>}
@@ -5570,8 +5571,10 @@ function useSelectionKeys(ref) { // ref.current is filled during render, after t
         if (f) (fi.length ? c.onRenameFile : c.onRenameFolder)(f);
       }
     };
+    const noTextSel = (e) => { if (e.shiftKey && e.target.closest?.('[data-fid], [data-folder-card]')) e.preventDefault(); };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('mousedown', noTextSel);
+    return () => { window.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', noTextSel); };
   }, []);
 }
 
@@ -5962,7 +5965,7 @@ function GalleryOwnerView({ files, onOpen, onLabel, onContext, selected, selectM
             {col.map((f) => {
               const sel = selected ? selected.has(f.id) : false;
               return (
-              <div key={f.id} data-fid={f.id} onClick={(e) => { if (selecting && onToggleSelect) { e.stopPropagation(); onToggleSelect(f.id); } else { onOpen(f); } }}
+              <div key={f.id} data-fid={f.id} onClick={(e) => { if (onToggleSelect && (selecting || e.metaKey || e.ctrlKey || e.shiftKey)) { e.stopPropagation(); onToggleSelect(f.id); } else { onOpen(f); } }}
                 onContextMenu={onContext ? (e) => { e.preventDefault(); e.stopPropagation(); onContext(f, e); } : undefined}
                 style={{ cursor: 'pointer', position: 'relative', outline: sel ? '3px solid var(--accent)' : 'none', outlineOffset: -3, borderRadius: 'var(--r-md)' }}>
                 {f.kind === 'image'
