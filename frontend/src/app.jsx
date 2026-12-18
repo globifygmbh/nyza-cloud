@@ -2617,6 +2617,7 @@ function FolderCard({ folder, onClick, onShare, onDelete, onRename, onMove, onDr
           ) : (
             <div style={chip}>{folder.kind === 'gallery' ? Ic.fileImg(14) : Ic.folder(14)}</div>
           )}
+          {!!folder.starred && !selecting && <div style={{ ...chip, color: 'oklch(0.86 0.16 85)' }} title="Favorit"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="m12 3 2.7 6.1 6.6.6-5 4.4 1.5 6.5L12 17.3 6.2 20.6l1.5-6.5-5-4.4 6.6-.6L12 3z"/></svg></div>}
           {!!folder.pinned && !selecting && <div style={chip} title="Angepinnt">{Ic.pin(12)}</div>}
           {!!folder.locked && <div style={chip} title="Gesperrt">{Ic.lock(12)}</div>}
           {!!folder.encrypted && <div style={chip} title="Verschlüsselt">{Ic.shield(12)}</div>}
@@ -2903,10 +2904,14 @@ function StorageBreakdown({ stats }) {
 
 // A standalone file list view (Favoriten) — fetches via `fetcher`, supports
 // open + star, no folder chrome.
-function SimpleFileView({ title, fetcher, refreshTick, onOpenFile, onToggleStar, emptyIcon, emptyTitle, emptyDesc }) {
+function SimpleFileView({ title, fetcher, folderFetcher, onOpenFolder, refreshTick, onOpenFile, onToggleStar, emptyIcon, emptyTitle, emptyDesc }) {
   const [files, setFiles] = useState(null);
+  const [folders, setFolders] = useState([]);
   const [selected, setSelected] = useState(new Set());
-  const load = useCallback(() => { fetcher().then((d) => setFiles(d.files || [])).catch(loadFail(setFiles)); }, [fetcher]);
+  const load = useCallback(() => {
+    fetcher().then((d) => setFiles(d.files || [])).catch(loadFail(setFiles));
+    if (folderFetcher) folderFetcher().then((d) => setFolders(d.folders || [])).catch(() => {});
+  }, [fetcher]);
   useEffect(() => { load(); }, [refreshTick]);
   const toggleSelect = (id) => {
     if (id === '__all__') { setSelected((s) => s.size === (files?.length || 0) ? new Set() : new Set((files || []).map((f) => f.id))); return; }
@@ -2917,9 +2922,19 @@ function SimpleFileView({ title, fetcher, refreshTick, onOpenFile, onToggleStar,
     <>
       <TopBar crumbs={[title]}/>
       <div data-scroll style={{ flex: 1, overflow: 'auto', padding: '28px 32px 80px' }}>
-        <SectionHeader title={title} count={files === null ? null : files.length}/>
+        {folders.length > 0 && (<>
+          <SectionHeader title="Ordner" count={folders.length}/>
+          <div className="nyza-folder-grid" style={{ display: 'grid', gridTemplateColumns: 'var(--tile-cols)', gap: 'var(--tile-gap)', marginBottom: 36 }}>
+            {folders.map((f) => <FolderCard key={f.id} folder={f} onClick={() => onOpenFolder(f)}
+              onContext={(x, e) => openContextMenu(e.clientX, e.clientY, [
+                { label: 'Öffnen', icon: Ic.folder(15), onClick: () => onOpenFolder(x) },
+                { label: 'Aus Favoriten entfernen', icon: Ic.star(15), onClick: async () => { await onToggleStar(x, 'folder'); load(); } },
+              ])}/>)}
+          </div>
+        </>)}
+        {!(folders.length && files?.length === 0) && <SectionHeader title={folders.length ? 'Dateien' : title} count={files === null ? null : files.length}/>}
         {files === null ? <SkeletonGrid count={6}/>
-          : files.length === 0 ? <EmptyHint icon={emptyIcon} title={emptyTitle} desc={emptyDesc}/>
+          : files.length === 0 ? (!folders.length && <EmptyHint icon={emptyIcon} title={emptyTitle} desc={emptyDesc}/>)
           : <FileGrid files={files} selected={selected} onOpen={(f) => onOpenFile(f, files)} onToggleSelect={toggleSelect} onDragSelect={setSelected} onToggleStar={star} onDragFiles={() => {}}/>}
       </div>
     </>
@@ -5089,8 +5104,8 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
     } catch (e) { toast(e.message, 'error'); }
   };
 
-  const toggleStar = async (f) => {
-    try { await API.starFile(f.id, !f.starred); refreshAll(); }
+  const toggleStar = async (f, kind) => {
+    try { await (kind === 'folder' ? API.starFolder : API.starFile)(f.id, !f.starred); refreshAll(); }
     catch (e) { toast(e.message, 'error'); }
   };
   const [versionsTarget, setVersionsTarget] = useState(null);
@@ -5177,8 +5192,8 @@ export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, baseP
         )}
         {nav.name === 'favorites' && (
           <SimpleFileView title="Favoriten" emptyIcon={Ic.star(40)} emptyTitle="Keine Favoriten"
-            emptyDesc="Markiere Dateien mit dem Stern, dann erscheinen sie hier."
-            fetcher={() => API.starredFiles()} refreshTick={refreshTick}
+            emptyDesc="Markiere Dateien mit dem Stern oder Ordner per Rechtsklick → „Zu Favoriten“, dann erscheinen sie hier."
+            fetcher={() => API.starredFiles()} folderFetcher={API.starredFolders} onOpenFolder={(f) => setNav({ name: 'folder', id: f.id })} refreshTick={refreshTick}
             onOpenFile={openViewer} onToggleStar={toggleStar}/>
         )}
         {nav.name === 'shared-with-me' && (
@@ -5660,6 +5675,7 @@ function folderMenuItems(folder, o) {
       if (folder.item_count === 0) { toast('Der Ordner ist leer', 'error'); return; }
       window.location.href = API.folderZipUrl(folder.id); // streams straight to disk, also for big folders
     } },
+    o.onStar && { label: folder.starred ? 'Aus Favoriten entfernen' : 'Zu Favoriten', icon: Ic.star(15), onClick: () => o.onStar(folder) },
     o.onPin && { label: folder.pinned ? 'Lösen' : 'Anpinnen', icon: Ic.pin(15), onClick: () => o.onPin(folder) },
     o.onRename && { label: 'Umbenennen', icon: Ic.fileGen(15), onClick: () => o.onRename(folder) },
     o.onMove && { label: 'Verschieben', icon: Ic.folder(15), onClick: () => o.onMove(folder) },
@@ -5763,7 +5779,7 @@ function FilesView({
 
   const folderCtx = (f, e) => openContextMenu(e.clientX, e.clientY, folderMenuItems(f, {
     onOpen: onOpenFolder, onRename: onRenameFolder, onMove: onMoveFolder, onShare: onShareFolder, onShareInternal: onShareInternalFolder, onColor: onFolderColor, onDelete: onDeleteFolder, onPin: onPinFolder,
-    onLock: onLockFolder, onUnlock: onUnlockFolder,
+    onLock: onLockFolder, onUnlock: onUnlockFolder, onStar: onToggleStar && ((x) => onToggleStar(x, 'folder')),
   }));
   const bgCtx = (e) => {
     if (e.target.closest('[data-fid]') || e.target.closest('[data-folder-card]')) return;
@@ -6163,7 +6179,7 @@ function FolderView({
   };
   const folderCtx = (f, e) => openContextMenu(e.clientX, e.clientY, folderMenuItems(f, {
     onOpen: onOpenFolder, onRename: onRenameFolder, onMove: onMoveFolder, onShare: onShareFolderItem, onShareInternal: onShareInternalFolder, onColor: onFolderColor, onDelete: onDeleteFolder, onPin: onPinFolder,
-    onLock: onLockFolder, onUnlock: onUnlockFolder,
+    onLock: onLockFolder, onUnlock: onUnlockFolder, onStar: onToggleStar && ((x) => onToggleStar(x, 'folder')),
   }));
   const bgCtx = (e) => {
     if (e.target.closest('[data-fid]')) return;

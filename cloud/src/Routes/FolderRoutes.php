@@ -25,6 +25,7 @@ final class FolderRoutes
             $g->patch('/{id}',    [self::class, 'rename']);
             $g->post('/{id}/copy', [self::class, 'copy']);
             $g->post('/{id}/pin', [self::class, 'pin']);
+            $g->post('/{id}/star', [self::class, 'star']);
             $g->post('/{id}/lock',   [self::class, 'lock']);
             $g->post('/{id}/unlock', [self::class, 'unlock']);
             $g->post('/{id}/open',   [self::class, 'openEncrypted']);
@@ -93,6 +94,13 @@ final class FolderRoutes
         // ?all=1 → flat list of every folder (used by the move-target picker).
         if (isset($qp['all'])) {
             $stmt = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND deleted_at IS NULL ORDER BY name');
+            $stmt->execute([$uid]);
+            return Json::ok($res, ['folders' => self::decorateWithStats($stmt->fetchAll(), $uid)]);
+        }
+
+        // ?starred=1 → the favourites, for "Favoriten"
+        if (isset($qp['starred'])) {
+            $stmt = $pdo->prepare('SELECT * FROM folders WHERE user_id = ? AND deleted_at IS NULL AND starred = 1 ORDER BY name');
             $stmt->execute([$uid]);
             return Json::ok($res, ['folders' => self::decorateWithStats($stmt->fetchAll(), $uid)]);
         }
@@ -566,6 +574,19 @@ final class FolderRoutes
             $frontier = $next;
         }
         return $out;
+    }
+
+    // shortcut: the star sits on the folder row, so only the owner can star it (same as files.starred); a folder shared with you can't be a favourite yet. A per-user table if colleagues ask for it.
+    public static function star(Request $req, Response $res, array $args): Response
+    {
+        $uid = (int)$req->getAttribute('uid');
+        $on = !empty(((array)$req->getParsedBody())['starred']) ? 1 : 0;
+        $own = Database::pdo()->prepare('SELECT 1 FROM folders WHERE id = ? AND user_id = ? AND deleted_at IS NULL');
+        $own->execute([(int)$args['id'], $uid]);
+        if (!$own->fetchColumn()) return Json::err($res, 'Nur eigene Ordner können Favoriten sein', 404);
+        Database::pdo()->prepare('UPDATE folders SET starred = ?, updated_at = updated_at WHERE id = ? AND user_id = ? AND deleted_at IS NULL') // a star is no change to the folder
+            ->execute([$on, (int)$args['id'], $uid]);
+        return Json::ok($res, ['ok' => true, 'starred' => (bool)$on]);
     }
 
     public static function pin(Request $req, Response $res, array $args): Response
