@@ -55,6 +55,8 @@ q "UPDATE share_events SET ip = '203.0.113.9' WHERE share_id = $IA AND user_agen
 stats() { curl -s "${A[@]}" $B/api/shares/$1/events | j '$d["summary"]["views"]."/".$d["summary"]["visitors"]."/".$d["summary"]["downloads"]."/".(int)!empty($d["summary"]["first_view"]).(int)!empty($d["summary"]["last_view"])'; }
 check "link A counts its own opens, visitors and downloads" "3/2/1/11" "$(stats $IA)"
 check "link B counts only its own" "1/1/0/11" "$(stats $IB)"
+lst() { curl -s "${A[@]}" $B/api/shares | j 'implode(" ", array_map(fn($s) => $s["download_count"]."/".(int)!empty($s["last_view_at"]), array_filter($d["shares"], fn($s) => $s["id"] == '$1')))'; }
+check "the list shows each link's downloads and last open" "1/1 0/1" "$(lst $IA) $(lst $IB)"
 check "the history names the device" 1 "$(curl -s "${A[@]}" $B/api/shares/$IA/events | j 'count(array_filter($d["events"], fn($e) => str_contains((string)($e["user_agent"] ?? ""), "iPhone")))')"
 
 check "renaming a link" "Newsletter" "$(curl -s "${A[@]}" -X PATCH -d '{"label":"Newsletter"}' $B/api/shares/$IB | j '$d["share"]["label"]')"

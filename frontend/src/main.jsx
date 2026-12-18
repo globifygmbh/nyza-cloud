@@ -59,15 +59,25 @@ if (typeof window !== 'undefined') {
 }
 
 function Root() {
-  const [theme, setTheme] = useState(() => document.documentElement.getAttribute('data-theme') || 'dark');
+  // 'system' follows the device and switches live with it (e.g. dark in the evening); 'dark'/'light' stay fixed.
+  const [themeMode, setThemeMode] = useState(() => { const s = localStorage.getItem('nyza.theme'); return s === 'dark' || s === 'light' ? s : 'system'; });
+  const [sysDark, setSysDark] = useState(() => !!window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const on = (e) => setSysDark(e.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const theme = themeMode === 'system' ? (sysDark ? 'dark' : 'light') : themeMode;
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [route, setRoute] = useState(getRoute());
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('nyza.theme', theme);
-  }, [theme]);
+    localStorage.setItem('nyza.theme', themeMode);
+  }, [theme, themeMode]);
 
   useEffect(() => {
     const onPop = () => setRoute(getRoute());
@@ -87,7 +97,8 @@ function Root() {
   // Apply the owner's accent preset once we know the user.
   useEffect(() => { if (user?.accent) applyAccent(user.accent); }, [user?.accent]);
 
-  const toggleTheme = useCallback(() => setTheme((t) => t === 'dark' ? 'light' : 'dark'), []);
+  // Menus call it without a mode (flip to the other fixed design); settings pass 'system', 'dark' or 'light'.
+  const toggleTheme = useCallback((m) => setThemeMode(typeof m === 'string' ? m : theme === 'dark' ? 'light' : 'dark'), [theme]);
 
   if (!authChecked) return <><NyzaAmbient/><CenteredLoader/></>;
 
@@ -120,7 +131,7 @@ function Root() {
   return (
     <>
       <NyzaAmbient/>
-      <Dashboard user={user} onUserChange={setUser} theme={theme} onTheme={toggleTheme} basePath={BASE}/>
+      <Dashboard user={user} onUserChange={setUser} theme={theme} themeMode={themeMode} onTheme={toggleTheme} basePath={BASE}/>
       <ToastHost/>
       <ConfirmHost/>
       <ContextMenuHost/>

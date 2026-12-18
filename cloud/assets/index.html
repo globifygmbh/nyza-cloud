@@ -21,13 +21,13 @@
 <script>
   // Apply theme before paint to avoid flash.
   (function () {
-    var saved = localStorage.getItem('nyza.theme');
+    var saved = localStorage.getItem('nyza.theme'); // 'dark', 'light' or 'system' (follow the device)
     var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    document.documentElement.setAttribute('data-theme', saved || (prefersDark ? 'dark' : 'light'));
+    document.documentElement.setAttribute('data-theme', saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light'));
   })();
 </script>
-  <script type="module" crossorigin src="./app-Bh90nn9R.js"></script>
-  <link rel="stylesheet" crossorigin href="./style-CaOlB8Wg.css">
+  <script type="module" crossorigin src="./app-CxRjsgBD.js"></script>
+  <link rel="stylesheet" crossorigin href="./style-C0J6smjd.css">
 </head>
 <body>
 <div id="root"></div>

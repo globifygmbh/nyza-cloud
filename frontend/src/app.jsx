@@ -1608,7 +1608,7 @@ function GroupBrandCard() {
   );
 }
 
-function AppearanceSection({ user, theme, onTheme, onSaved }) {
+function AppearanceSection({ user, theme, themeMode, onTheme, onSaved }) {
   const [accent, setAccent] = useState(user.accent || 'violet');
   const [showRecent, setShowRecent] = useState(() => { try { return localStorage.getItem('nyza.showRecent') !== '0'; } catch { return true; } });
   const pickAccent = (k) => {
@@ -1616,9 +1616,9 @@ function AppearanceSection({ user, theme, onTheme, onSaved }) {
     API.updateProfile({ accent: k }).then((d) => onSaved && d?.user && onSaved({ ...user, ...d.user })).catch((e) => toast(e.message, 'error'));
   };
   const themeCard = (key, label, bg, fg) => {
-    const on = theme === key;
+    const on = (themeMode || theme) === key;
     return (
-      <button key={key} onClick={() => { if (!on) onTheme(); }} style={{ flex: '1 1 160px', padding: 10, borderRadius: 'var(--r-md)', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', background: 'var(--surface-hi)', border: '2px solid ' + (on ? 'var(--accent)' : 'var(--border)') }}>
+      <button key={key} onClick={() => onTheme(key)} style={{ flex: '1 1 160px', padding: 10, borderRadius: 'var(--r-md)', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', background: 'var(--surface-hi)', border: '2px solid ' + (on ? 'var(--accent)' : 'var(--border)') }}>
         <div style={{ height: 70, borderRadius: 'var(--r-sm)', background: bg, padding: 10, display: 'flex', gap: 6, boxSizing: 'border-box' }}>
           <div style={{ width: 28, borderRadius: 4, background: fg, opacity: 0.15 }}/>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -1628,7 +1628,7 @@ function AppearanceSection({ user, theme, onTheme, onSaved }) {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 13, fontWeight: 600, color: 'var(--fg)' }}>
-          {key === 'dark' ? Ic.moon(14) : Ic.sun(14)}{label}
+          {key === 'dark' ? Ic.moon(14) : key === 'light' ? Ic.sun(14) : Ic.rotate(14)}{label}
           {on && <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>{Ic.check(14)}</span>}
         </div>
       </button>
@@ -1637,8 +1637,9 @@ function AppearanceSection({ user, theme, onTheme, onSaved }) {
   return (
     <>
       <SectionHead title="Darstellung" desc="Design und Akzentfarbe gelten sofort, auch für deine Share-Seiten."/>
-      <SettingsCard title="Design">
+      <SettingsCard title="Design" desc="Automatisch wechselt mit deinem Gerät zwischen Hell und Dunkel.">
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          {themeCard('system', 'Automatisch', 'linear-gradient(135deg, #111118 50%, #f4f4f7 50%)', '#888')}
           {themeCard('dark', 'Dunkel', '#111118', '#fff')}
           {themeCard('light', 'Hell', '#f4f4f7', '#111')}
         </div>
@@ -3685,7 +3686,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     if (withPassword && !password && !pwFrom) { toast('Bitte ein Passwort eingeben', 'error'); setTab('settings'); return; }
     setBusy(true);
     try {
-      const body = { folder_id: folder?.id, file_id: file?.id, label, allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
+      const body = { folder_id: folder?.id, file_id: file?.id, label: label.trim() || 'Link ' + (links.length + 1), allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
       if (folder && galleryMode) body.gallery = true;
       if (withPassword && password) body.password = password;
       else if (pwFrom) body.password_from = pwFrom;
@@ -3746,22 +3747,44 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   const field = { width: '100%', height: 40, padding: '0 12px', borderRadius: 'var(--r-sm)', background: 'var(--surface-hi)', border: '1px solid var(--border)', outline: 'none', fontSize: 14, color: 'var(--fg)', fontFamily: 'inherit' };
   const heading = (t, extra) => <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 12, fontWeight: 600, color: 'var(--fg-2)', marginBottom: 8 }}>{t}{extra && <span style={{ fontWeight: 400, color: 'var(--fg-3)' }}>{extra}</span>}</div>;
 
-  const nameField = (
-    <div style={{ marginBottom: 16 }}>
-      {heading('Name des Links', '· nur für dich sichtbar')}
-      <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} aria-label="Name des Links"
-        onBlur={isNew ? undefined : saveLabel} onKeyDown={(e) => { if (e.key === 'Enter') isNew ? create() : e.currentTarget.blur(); }}
-        placeholder="Wer bekommt ihn? z. B. Agentur Müller, Instagram" style={field}/>
-      {isNew && <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 6 }}>
-        {copyFrom ? 'Gleiche Einstellungen wie „' + (copyFrom.label || 'Link ' + (links.indexOf(copyFrom) + 1)) + '“. ' : ''}Jeder Link zählt Aufrufe, Besucher und Downloads für sich.
-      </div>}
-    </div>
+  const nameOf = (s) => s.label || 'Link ' + (links.indexOf(s) + 1);
+  const copyLink = (s) => { navigator.clipboard?.writeText(location.origin + (basePath || '') + '/s/' + s.token); toast('„' + nameOf(s) + '“ kopiert', 'success'); };
+  const nameInput = (
+    <input autoFocus={isNew} value={label} onChange={(e) => setLabel(e.target.value)} onClick={(e) => e.stopPropagation()} maxLength={120} aria-label="Name des Links"
+      onBlur={isNew ? undefined : saveLabel} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') isNew ? create() : e.currentTarget.blur(); }}
+      placeholder="Name, z. B. Agentur Müller oder Instagram" style={{ ...field, height: 36, background: 'var(--bg)' }}/>
   );
-  const urlRow = cur && (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 6px 6px 14px', borderRadius: 999, background: 'var(--surface-hi)', border: '1px solid var(--border)', marginBottom: 16 }}>
-      <span style={{ color: 'var(--fg-3)', display: 'inline-flex' }}>{Ic.link(14)}</span>
-      <span style={{ flex: 1, minWidth: 0, fontFamily: 'var(--font-mono)', fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{url}</span>
-      <Btn variant="primary" size="sm" icon={Ic.copy(13)} onClick={() => { navigator.clipboard?.writeText(url); toast('Link kopiert', 'success'); }}>Kopieren</Btn>
+  const rowStyle = (on) => ({
+    display: 'flex', alignItems: 'center', gap: 10, padding: '10px 10px 10px 14px', borderRadius: 'var(--r-md)', cursor: on ? 'default' : 'pointer',
+    background: on ? 'color-mix(in oklab, var(--accent) 10%, var(--surface-hi))' : 'var(--surface-hi)',
+    border: '1px solid ' + (on ? 'color-mix(in oklab, var(--accent) 45%, transparent)' : 'var(--border)'),
+  });
+  const meta = (s) => [(s.view_count || 0) + (Number(s.view_count) === 1 ? ' Aufruf' : ' Aufrufe'), Number(s.download_count) ? s.download_count + (Number(s.download_count) === 1 ? ' Download' : ' Downloads') : null, s.last_view_at ? 'zuletzt ' + timeAgo(s.last_view_at) : 'noch nicht geöffnet'].filter(Boolean).join(' · ');
+  const linkList = links && (
+    <div style={{ marginBottom: 18 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, minHeight: 32 }}>
+        <div style={{ flex: 1, fontSize: 12, fontWeight: 600, color: 'var(--fg-2)' }}>Links{links.length > 0 && <span style={{ fontWeight: 400, color: 'var(--fg-3)' }}> · {links.length}{narrow ? '' : ', jeder mit eigenem Namen und eigener Statistik'}</span>}</div>
+        {!isNew && <Btn variant="glass" size="sm" icon={Ic.plus(13)} onClick={() => startNew(cur)}>Neuer Link</Btn>}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {links.map((s) => { const on = !isNew && String(s.id) === String(selId); return (
+          <div key={s.id} role="button" tabIndex={on ? -1 : 0} aria-pressed={on} onClick={() => !on && choose(s)} onKeyDown={pressKey} style={rowStyle(on)}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {on ? nameInput : <div style={{ fontSize: 14, fontWeight: 560, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: s.label ? 'var(--fg)' : 'var(--fg-2)' }}>{nameOf(s)}</div>}
+              <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: on ? 6 : 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: on ? 'var(--font-mono)' : undefined }}>{on ? url : meta(s)}</div>
+            </div>
+            <Btn variant={on ? 'primary' : 'glass'} size="sm" icon={Ic.copy(13)} title={'Link „' + nameOf(s) + '“ kopieren'} onClick={(e) => { e.stopPropagation(); copyLink(s); }}>Kopieren</Btn>
+          </div>
+        ); })}
+        {isNew && (
+          <div style={rowStyle(true)}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {nameInput}
+              <div style={{ fontSize: 11.5, color: 'var(--fg-3)', marginTop: 6 }}>{copyFrom ? 'Gleiche Einstellungen wie „' + nameOf(copyFrom) + '“, eigene Statistik' : 'Der Link zählt Aufrufe, Besucher und Downloads für sich'}</div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
   const sum = stats?.summary || {};
@@ -3771,6 +3794,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   shown.forEach((e) => { const d = dbDate(e.created_at); const g = groups[groups.length - 1]; if (g && g.k === d.toDateString()) g.items.push(e); else groups.push({ k: d.toDateString(), d, items: [e] }); });
   const statsTiles = cur && (
     <div style={{ marginBottom: 16 }}>
+      {heading('Statistik', '· ' + nameOf(cur))}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(${tiny ? 2 : 4}, minmax(0, 1fr))`, gap: 8 }}>
         {[['Aufrufe', sum.views, Ic.eye], ['Besucher', sum.visitors, Ic.users], ['Downloads', sum.downloads, Ic.download], ['Zuletzt', sum.last_view ? timeAgo(sum.last_view) : null, Ic.clock]].map(([l, v, ic]) => (
           <div key={l} style={{ padding: '10px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-hi)', border: '1px solid var(--border)', minWidth: 0 }}>
@@ -3878,28 +3902,11 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     )}
   </>);
 
-  const chip = (on) => ({
-    flexShrink: 0, height: 34, maxWidth: 240, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 540,
-    display: 'inline-flex', alignItems: 'center', gap: 7,
-    border: '1px solid ' + (on ? 'color-mix(in oklab, var(--accent) 50%, transparent)' : 'var(--border)'),
-    background: on ? 'color-mix(in oklab, var(--accent) 16%, var(--surface-hi))' : 'var(--surface-hi)', color: on ? 'var(--fg)' : 'var(--fg-2)',
-  });
   const pad = narrow ? 16 : 24;
-  const linkBar = links && links.length > 0 && (
-    <div style={{ display: 'flex', gap: 6, overflowX: 'auto', scrollbarWidth: 'none', padding: `0 ${pad}px 14px` }}>
-      {/* first, so it stays in view when the links scroll sideways on a phone */}
-      <button type="button" onClick={() => !isNew && startNew(cur)} aria-pressed={isNew} style={{ ...chip(isNew), ...(isNew ? {} : { borderStyle: 'dashed', color: 'var(--fg-3)' }) }}>{Ic.plus(13)} Neuer Link</button>
-      {links.map((s, i) => (
-        <button key={s.id} type="button" onClick={() => choose(s)} aria-pressed={String(s.id) === String(selId)} style={chip(String(s.id) === String(selId))}>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label || 'Link ' + (i + 1)}</span>
-          <span title="Aufrufe" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11.5, color: 'var(--fg-3)', fontVariantNumeric: 'tabular-nums' }}>{Ic.eye(11)}{s.view_count || 0}</span>
-        </button>
-      ))}
-    </div>
-  );
   const tabs = isNew ? [['link', 'Link'], ['settings', 'Einstellungen']] : [['link', 'Link'], ['stats', 'Statistik'], ['settings', 'Einstellungen']];
-  const leftPane = isNew ? <>{nameField}{invite}</> : <>{nameField}{urlRow}{statsTiles}{history}{mailCard}{notifyRow}</>;
-  const tabPane = tab === 'settings' ? <div className="nyza-rows">{settings}</div> : tab === 'stats' && !isNew ? <>{statsTiles}{history}</> : isNew ? leftPane : <>{nameField}{urlRow}{mailCard}{notifyRow}</>;
+  const settingsHead = heading('Einstellungen', isNew ? '· für den neuen Link' : cur ? '· nur für „' + nameOf(cur) + '“' : null);
+  const leftPane = isNew ? <>{linkList}{invite}</> : <>{linkList}{statsTiles}{history}{mailCard}{notifyRow}</>;
+  const tabPane = tab === 'settings' ? <>{settingsHead}{settings}</> : tab === 'stats' && !isNew ? <>{statsTiles}{history}</> : isNew ? leftPane : <>{linkList}{mailCard}{notifyRow}</>;
 
   return (
     <div className="nyza-modal-backdrop" onClick={onClose}>
@@ -3914,7 +3921,6 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
           </div>
           <IconBtn size={32} title="Schließen" onClick={onClose}>{Ic.close(16)}</IconBtn>
         </div>
-        {linkBar}
         {narrow && links !== null && (
           <div className="nyza-gallery-tabs" role="tablist" style={{ margin: `0 ${pad}px 12px` }}>
             {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} onClick={() => setTab(k)}>{l}</button>)}
@@ -3927,7 +3933,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
         ) : (
           <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', borderTop: '1px solid var(--border)' }}>
             <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', padding: `18px ${pad}px 22px` }}>{leftPane}</div>
-            <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', padding: `18px ${pad}px 22px`, borderLeft: '1px solid var(--border)' }}>{heading('Einstellungen', isNew ? null : '· gelten nur für diesen Link')}{settings}</div>
+            <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', padding: `18px ${pad}px 22px`, borderLeft: '1px solid var(--border)' }}>{settingsHead}{settings}</div>
           </div>
         )}
         {links !== null && (
@@ -4707,7 +4713,7 @@ function GlobalSearch({ onClose, onPickFile, onPickFolder, onGoto }) {
 }
 
 // ───── Dashboard (router shell) ────────────────────────────────────────────
-export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
+export function Dashboard({ user, onUserChange, theme, themeMode, onTheme, basePath }) {
   setPosterOwner(user?.id);
   const [view, setView] = useState('grid');
   const [sort, setSort] = useState({ by: 'date', dir: 'desc' });
@@ -5199,7 +5205,7 @@ export function Dashboard({ user, onUserChange, theme, onTheme, basePath }) {
         )}
         {nav.name === 'app-settings' && (
           <SettingsApp key={nav.t || 0} user={user} initialSection={nav.section} onBack={() => setNav({ name: 'apps' })}
-            theme={theme} onTheme={onTheme} onUserChange={onUserChange} onChangePassword={() => setShowPasswordModal(true)}/>
+            theme={theme} themeMode={themeMode} onTheme={onTheme} onUserChange={onUserChange} onChangePassword={() => setShowPasswordModal(true)}/>
         )}
         {nav.name === 'app-accounting' && (
           <BuchhaltungApp openDocId={nav.doc} onBack={() => setNav({ name: 'apps' })} onOpenSettings={() => openSettings('company')}/>
@@ -9631,7 +9637,7 @@ function BrandingSection() {
   );
 }
 
-function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onChangePassword }) {
+function SettingsApp({ user, initialSection, theme, themeMode, onTheme, onUserChange, onChangePassword }) {
   const [c, setC] = useState(null);
   const [busy, setBusy] = useState(false);
   const isAdmin = user?.role === 'admin';
@@ -9760,7 +9766,7 @@ function SettingsApp({ user, initialSection, theme, onTheme, onUserChange, onCha
       <TopBar crumbs={['Einstellungen']}/>
       <SettingsLayout groups={groups} initial={initialSection}>
         <SettingsBlock k="profile"><ProfileSection key={user.id} user={user} onSaved={saved}/></SettingsBlock>
-        <SettingsBlock k="appearance"><AppearanceSection user={user} theme={theme} onTheme={onTheme} onSaved={saved}/></SettingsBlock>
+        <SettingsBlock k="appearance"><AppearanceSection user={user} theme={theme} themeMode={themeMode} onTheme={onTheme} onSaved={saved}/></SettingsBlock>
         <SettingsBlock k="security"><SecuritySection user={user} onChanged={refetchMe} onChangePassword={onChangePassword}/></SettingsBlock>
         {adminBlock('notifications', 'Benachrichtigungen', 'Push-Mitteilungen auf diesem Gerät und worüber du informiert wirst.', <NotificationsSection/>)}
         <SettingsBlock k="storage"><StorageSection user={user} onSaved={saved}/></SettingsBlock>

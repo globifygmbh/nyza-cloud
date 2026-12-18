@@ -342,6 +342,8 @@ final class ShareRoutes
             . '  (SELECT name FROM folders WHERE id = s.folder_id) AS folder_name, '
             . '  (SELECT name FROM files   WHERE id = s.file_id)   AS file_name, '
             . '  (SELECT COUNT(*) FROM share_selections WHERE share_id = s.id AND submitted_at IS NOT NULL) AS selection_count, '
+            . "  (SELECT COUNT(*) FROM share_events WHERE share_id = s.id AND type IN ('download', 'zip')) AS download_count, "
+            . "  (SELECT MAX(created_at) FROM share_events WHERE share_id = s.id AND type = 'view') AS last_view_at, "
             . '  (SELECT COUNT(*) FROM files fx WHERE s.notified_at IS NOT NULL AND fx.folder_id = s.folder_id AND fx.deleted_at IS NULL AND fx.created_at > s.notified_at) AS new_since_mail '
             . 'FROM share_links s WHERE s.user_id = ? ORDER BY s.created_at DESC'
         );
