@@ -272,6 +272,9 @@ function MasonryMedia({ token, f, password }) {
   );
 }
 
+// The file name under a picture, when the link is set to show names (galleries hide them by default).
+const TileName = ({ f }) => <div title={f.name} style={{ fontSize: 12, color: 'var(--fg-2)', padding: '6px 2px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</div>;
+
 // RAW/PSD/HEIC/AI only show through their stored preview; without one they're a plain document (icon, download).
 const noPreview = (f) => !!specialKind(f.name) && !Number(f.has_poster);
 const forViewer = (f) => (f.kind === 'image' && noPreview(f) ? { ...f, kind: 'doc' } : f); // the viewer then offers the download
@@ -608,7 +611,8 @@ export function PublicSharePage({ token }) {
                 {col.map((f) => {
                   const picked = sel.has(f.id);
                   return (
-                  <div key={f.id} className="share-tile" onContextMenu={fileMenu(f)} style={{ position: 'relative', cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', outline: picked ? '3px solid var(--accent)' : 'none', outlineOffset: -3 }}
+                  <div key={f.id}>
+                  <div className="share-tile" onContextMenu={fileMenu(f)} style={{ position: 'relative', cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', outline: picked ? '3px solid var(--accent)' : 'none', outlineOffset: -3 }}
                     onClick={() => { if (selMode) { setSel((s) => { const n = new Set(s); n.has(f.id) ? n.delete(f.id) : n.add(f.id); return n; }); } else { setViewing(f); } }}>
                     <MasonryMedia token={token} f={f} password={password}/>
                     {selMode && (
@@ -636,6 +640,8 @@ export function PublicSharePage({ token }) {
                       {dlFile && <button type="button" title={tr('Herunterladen')} aria-label={tr('Herunterladen')} onClick={(e) => { e.stopPropagation(); dlFile(f); }}
                         style={{ width: 26, height: 26, borderRadius: '50%', border: 'none', background: 'transparent', color: '#fff', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{Ic.download(15)}</button>}
                     </div>}
+                  </div>
+                  {data.show_names && <TileName f={f}/>}
                   </div>
                   );
                 })}
@@ -848,10 +854,13 @@ export function PublicSharePage({ token }) {
                 {Array.from({ length: cols }, (_, ci) => media.slice(0, visibleCount).filter((_, i) => i % cols === ci)).map((col, ci) => (
                   <div key={ci} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {col.map((f) => (
-                      <div key={f.id} className="share-tile" role="button" tabIndex={0} onKeyDown={pressKey} aria-label={f.name} onClick={() => setViewing(f)} onContextMenu={fileMenu(f)}
+                      <div key={f.id}>
+                      <div className="share-tile" role="button" tabIndex={0} onKeyDown={pressKey} aria-label={f.name} onClick={() => setViewing(f)} onContextMenu={fileMenu(f)}
                         style={{ position: 'relative', cursor: 'pointer', borderRadius: 'var(--r-md)', overflow: 'hidden', border: '1px solid var(--border)', background: 'var(--surface-hi)' }}>
                         <MasonryMedia token={token} f={f} password={password}/>
                         {dlFile && <HoverDownload onClick={() => dlFile(f)}/>}
+                      </div>
+                      {data.show_names && <TileName f={f}/>}
                       </div>
                     ))}
                   </div>

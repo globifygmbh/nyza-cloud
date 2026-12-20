@@ -393,17 +393,9 @@ final class PortalRoutes
      *  sees in their own folder tiles (tone, item count, size). */
     private static function uploadFoldersDetailed(int $portalId): array
     {
-        $s = Database::pdo()->prepare(
-            'SELECT f.id, f.name, f.tone, f.kind, '
-            . '(SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS item_count, '
-            . '(SELECT COALESCE(SUM(size),0) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS total_size '
-            . 'FROM portal_upload_folders u JOIN folders f ON f.id = u.folder_id WHERE u.portal_id = ? ORDER BY f.name'
-        );
+        $s = Database::pdo()->prepare('SELECT f.id, f.name, f.tone, f.kind FROM portal_upload_folders u JOIN folders f ON f.id = u.folder_id WHERE u.portal_id = ? ORDER BY f.name');
         $s->execute([$portalId]);
-        return array_map(static fn($r) => [
-            'id' => (int)$r['id'], 'name' => $r['name'], 'tone' => $r['tone'], 'kind' => $r['kind'],
-            'item_count' => (int)$r['item_count'], 'total_size' => (int)$r['total_size'],
-        ], $s->fetchAll());
+        return array_map(static fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'tone' => $r['tone'], 'kind' => $r['kind']] + ShareRoutes::treeTotals((int)$r['id']), $s->fetchAll());
     }
 
     public static function uploadFolderShow(Request $req, Response $res, array $args): Response
@@ -413,20 +405,10 @@ final class PortalRoutes
         $folderId = (int)$args['fid'];
         $err = self::browseGate($p, $req, $folderId);
         if ($err) return Json::err($res, $err['error'], $err['status']);
-        $sub = Database::pdo()->prepare(
-            'SELECT f.id, f.name, f.tone, '
-            . '(SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS item_count, '
-            . '(SELECT COALESCE(SUM(size),0) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS total_size '
-            . 'FROM folders f WHERE parent_id = ? AND deleted_at IS NULL ORDER BY name'
-        );
-        $sub->execute([$folderId]);
         $s = Database::pdo()->prepare('SELECT * FROM files WHERE folder_id = ? AND deleted_at IS NULL ORDER BY pinned DESC, created_at DESC');
         $s->execute([$folderId]);
         return Json::ok($res, [
-            'subfolders' => array_map(static fn($f) => [
-                'id' => (int)$f['id'], 'name' => $f['name'], 'tone' => $f['tone'],
-                'item_count' => (int)$f['item_count'], 'total_size' => (int)$f['total_size'],
-            ], $sub->fetchAll()),
+            'subfolders' => ShareRoutes::subfolders($folderId),
             'files' => array_map(static fn($f) => [
                 'id' => (int)$f['id'], 'name' => $f['name'], 'kind' => $f['kind'], 'size' => (int)$f['size'],
                 'hue' => (int)$f['hue'], 'created_at' => $f['created_at'] ?? null, 'has_poster' => (int)($f['has_poster'] ?? 0),

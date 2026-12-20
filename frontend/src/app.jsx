@@ -3657,6 +3657,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   const [showInfo, setShowInfo] = useState(false);
   const [english, setEnglish] = useState(false); // share page + mails in English
   const [showLabels, setShowLabels] = useState(true);
+  const [showNames, setShowNames] = useState(false);
   const [coverId, setCoverId] = useState(null);
   const [selection, setSelection] = useState(false);
   const [selMax, setSelMax] = useState('');
@@ -3685,6 +3686,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     setShowInfo(!!Number(m.show_info));
     setEnglish(m.lang === 'en');
     setShowLabels(m.show_labels === undefined || m.show_labels === null ? true : !!Number(m.show_labels));
+    setShowNames(!!Number(m.show_names));
     setCoverId(m.cover_file_id ? Number(m.cover_file_id) : null);
     setSelection(!!Number(m.selection));
     setSelMax(m.selection_max ? String(m.selection_max) : '');
@@ -3702,7 +3704,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     if (from) initFromShare(from); // same settings, its own name and its own counter
     setView('detail');
   };
-  const load = (pick) => API.shares().then((d) => {
+  const load = (pick) => API.shares(folder ? { folder_id: folder.id } : { file_id: file.id }).then((d) => {
     const mine = (d.shares || []).filter((s) => (folder && String(s.folder_id) === String(folder.id)) || (file && String(s.file_id) === String(file.id))).reverse();
     setLinks(mine);
     const s = mine.find((x) => String(x.id) === String(pick)) || mine[0];
@@ -3716,7 +3718,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     if (withPassword && !password && !pwFrom) { toast('Bitte ein Passwort eingeben', 'error'); return; }
     setBusy(true);
     try {
-      const body = { folder_id: folder?.id, file_id: file?.id, label: label.trim() || 'Link ' + (links.length + 1), allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
+      const body = { folder_id: folder?.id, file_id: file?.id, label: label.trim() || 'Link ' + (links.length + 1), allow_download: allowDownload, lang: english ? 'en' : '', show_info: showInfo, show_labels: showLabels, show_names: showNames, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null };
       if (folder && galleryMode) body.gallery = true;
       if (withPassword && password) body.password = password;
       else if (pwFrom) body.password_from = pwFrom;
@@ -3740,7 +3742,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   const editShare = async () => {
     setBusy(true);
     try {
-      const body = { allow_download: allowDownload, lang: english ? 'en' : '', gallery: galleryMode, show_info: showInfo, show_labels: showLabels, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null, expires_at: withExpiry && expiresAt ? expiresAt + ' 23:59:59' : '' };
+      const body = { allow_download: allowDownload, lang: english ? 'en' : '', gallery: galleryMode, show_info: showInfo, show_labels: showLabels, show_names: showNames, cover_file_id: (galleryMode && coverId) ? coverId : null, selection: galleryMode && selection, selection_max: selMax || null, expires_at: withExpiry && expiresAt ? expiresAt + ' 23:59:59' : '' };
       if (!withPassword) body.clear_password = true;
       else if (password) body.password = password;
       const d = await API.updateShare(cur.id, body);
@@ -3857,6 +3859,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     {coverPicker}
     {folder && galleryMode && <ShareToggleRow icon={Ic.heart} title="Kunde wählt aus" desc={selection ? (selMax ? 'Herz pro Bild, max. ' + selMax : 'Herz pro Bild, beliebig viele') : 'Kunde markiert Favoriten und schickt sie ab'} on={selection} onToggle={() => setSelection(!selection)}/>}
     {folder && galleryMode && selection && <input type="number" min="1" value={selMax} onChange={(e) => setSelMax(e.target.value.replace(/\D/g, ''))} aria-label="Maximale Anzahl (leer = unbegrenzt)" placeholder="Maximale Anzahl (leer = unbegrenzt)" style={{ ...field, height: 38, fontSize: 13, background: 'var(--bg)', marginBottom: 8 }}/>}
+    {folder && <ShareToggleRow icon={Ic.fileGen} title="Dateinamen anzeigen" desc={showNames ? 'Name unter jedem Bild' : 'Nur die Bilder, ohne Namen'} on={showNames} onToggle={() => setShowNames(!showNames)}/>}
     {folder && <ShareToggleRow icon={Ic.star} title="Bewertungs-Punkte" desc="Rot/Gelb/Grün markieren erlauben" on={showLabels} onToggle={() => setShowLabels(!showLabels)}/>}
     <ShareToggleRow icon={Ic.eye} title="Datei-Infos anzeigen" desc="Größe, Dateiname, Datum im Viewer" on={showInfo} onToggle={() => setShowInfo(!showInfo)}/>
     <ShareToggleRow icon={Ic.mail} title="Auf Englisch" desc={english ? 'Seite und Mails für diesen Link auf Englisch' : 'Seite und Mails auf Deutsch'} on={english} onToggle={() => setEnglish(!english)}/>
@@ -3913,6 +3916,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, fontSize: 11.5, color: 'var(--fg-3)', marginTop: 3, whiteSpace: 'nowrap', overflow: 'hidden' }}>
             <span title="Aufrufe" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontVariantNumeric: 'tabular-nums' }}>{Ic.eye(11)}{s.view_count || 0}</span>
             {dl > 0 && <span title="Downloads" style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontVariantNumeric: 'tabular-nums' }}>{Ic.download(11)}{dl}</span>}
+            {s.mine === false && s.creator_name && <span title="Erstellt von">von {s.creator_name}</span>}
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.last_view_at ? timeAgo(s.last_view_at) : 'noch nicht geöffnet'}</span>
           </div>
         </div>
@@ -3924,7 +3928,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
   };
   const linkList = links && (
     <div style={{ display: 'flex', flexDirection: 'column', gap: narrow ? 8 : 2 }}>
-      {!narrow && <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-3)', padding: '2px 4px 8px' }}>Deine Links</div>}
+      {!narrow && <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--fg-3)', padding: '2px 4px 8px' }}>{links.some((s) => s.mine === false) ? 'Links' : 'Deine Links'}</div>}
       {links.map(linkItem)}
       <button type="button" onClick={() => !isNew && startNew(cur || links[links.length - 1])} aria-current={isNew ? 'true' : undefined} style={{
         marginTop: 6, height: 40, borderRadius: 'var(--r-md)', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, fontWeight: 540,
@@ -3935,7 +3939,7 @@ export function ShareModal({ folder, file, shareId, onClose, onCreated, basePath
     </div>
   );
   const metaLine = cur && [
-    'erstellt ' + timeAgo(String(cur.created_at || '').replace('T', ' ').slice(0, 19)),
+    'erstellt ' + (cur.mine === false && cur.creator_name ? 'von ' + cur.creator_name + ' ' : '') + timeAgo(String(cur.created_at || '').replace('T', ' ').slice(0, 19)),
     hasPw(cur) && 'mit Passwort',
     cur.expires_at && 'läuft ab ' + new Date(String(cur.expires_at).slice(0, 10) + 'T12:00').toLocaleDateString('de-AT'),
     (cur.allow_download === false || String(cur.allow_download) === '0') && 'ohne Download',

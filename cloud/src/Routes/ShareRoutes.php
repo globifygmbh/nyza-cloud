@@ -87,6 +87,24 @@ final class ShareRoutes
         return $ids;
     }
 
+    /** File count and size of a folder plus everything below it, whoever uploaded it. */
+    public static function treeTotals(int $folderId): array
+    {
+        $ids = self::folderTreeIds($folderId);
+        $stmt = Database::pdo()->prepare('SELECT COUNT(*) AS c, COALESCE(SUM(size),0) AS s FROM files WHERE folder_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') AND deleted_at IS NULL');
+        $stmt->execute($ids);
+        $t = $stmt->fetch();
+        return ['item_count' => (int)($t['c'] ?? 0), 'total_size' => (int)($t['s'] ?? 0)];
+    }
+
+    /** Direct subfolders of a shared folder; their counts include files in deeper subfolders, so a folder of folders isn't "0 Dateien". */
+    public static function subfolders(int $parentId): array
+    {
+        $stmt = Database::pdo()->prepare('SELECT id, name, tone FROM folders WHERE parent_id = ? AND deleted_at IS NULL ORDER BY name');
+        $stmt->execute([$parentId]);
+        return array_map(static fn($r) => ['id' => (int)$r['id'], 'name' => $r['name'], 'tone' => $r['tone']] + self::treeTotals((int)$r['id']), $stmt->fetchAll());
+    }
+
     public static function fileThumb(Request $req, Response $res, array $args): Response
     {
         $share = self::shareForFile($args['token'], (int)$args['id'], $req);
@@ -282,9 +300,7 @@ final class ShareRoutes
     {
         $uid = (int)$req->getAttribute('uid');
         $pdo = Database::pdo();
-        $own = $pdo->prepare('SELECT id FROM share_links WHERE id = ? AND user_id = ?');
-        $own->execute([(int)$args['id'], $uid]);
-        if (!$own->fetch()) return Json::err($res, 'Not found', 404);
+        if (!self::managed($uid, (int)$args['id'])) return Json::err($res, 'Not found', 404);
         $st = $pdo->prepare('SELECT * FROM share_selections WHERE share_id = ? ORDER BY submitted_at IS NULL, COALESCE(submitted_at, updated_at) DESC');
         $st->execute([(int)$args['id']]);
         $out = [];
@@ -320,36 +336,59 @@ final class ShareRoutes
     {
         $uid = (int)$req->getAttribute('uid');
         $ids = array_values(array_unique(array_map('intval', (array)(((array)$req->getParsedBody())['done_ids'] ?? []))));
-        Database::pdo()->prepare('UPDATE share_selections s JOIN share_links l ON l.id = s.share_id SET s.done_ids = ? WHERE s.id = ? AND l.id = ? AND l.user_id = ?')
-            ->execute([json_encode(array_slice($ids, 0, 5000)), (int)$args['sid'], (int)$args['id'], $uid]);
+        if (!self::managed($uid, (int)$args['id'])) return Json::err($res, 'Not found', 404);
+        Database::pdo()->prepare('UPDATE share_selections SET done_ids = ? WHERE id = ? AND share_id = ?')
+            ->execute([json_encode(array_slice($ids, 0, 5000)), (int)$args['sid'], (int)$args['id']]);
         return Json::ok($res, ['ok' => true, 'done_ids' => $ids]);
     }
 
     public static function deleteSelection(Request $req, Response $res, array $args): Response
     {
         $uid = (int)$req->getAttribute('uid');
-        Database::pdo()->prepare('DELETE s FROM share_selections s JOIN share_links l ON l.id = s.share_id WHERE s.id = ? AND l.id = ? AND l.user_id = ?')
-            ->execute([(int)$args['sid'], (int)$args['id'], $uid]);
+        if (!self::managed($uid, (int)$args['id'])) return Json::err($res, 'Not found', 404);
+        Database::pdo()->prepare('DELETE FROM share_selections WHERE id = ? AND share_id = ?')->execute([(int)$args['sid'], (int)$args['id']]);
         return Json::ok($res, ['ok' => true]);
+    }
+
+    /** A link may be managed by its creator, or by an admin of the same team who can open the shared folder/file. */
+    private static function canManage(int $uid, array $s): bool
+    {
+        if ((int)$s['user_id'] === $uid) return true;
+        if (!\Nyza\CompanyContext::isAdmin($uid) || !\Nyza\WorkspaceContext::sameGroup($uid, (int)$s['user_id'])) return false;
+        return $s['folder_id'] ? InternalShareRoutes::accessibleFolder($uid, (int)$s['folder_id']) : InternalShareRoutes::accessibleFile($uid, (int)$s['file_id']);
+    }
+
+    /** The link row if $uid may manage it (see canManage), else null. */
+    private static function managed(int $uid, int $id): ?array
+    {
+        $st = Database::pdo()->prepare('SELECT * FROM share_links WHERE id = ?');
+        $st->execute([$id]);
+        $s = $st->fetch();
+        return $s && self::canManage($uid, $s) ? $s : null;
     }
 
     public static function list(Request $req, Response $res): Response
     {
         $uid = (int)$req->getAttribute('uid');
+        // ?folder_id= / ?file_id= (the share dialog): every link to that item this user may manage, the team's too.
+        $q = $req->getQueryParams();
+        [$where, $arg] = !empty($q['folder_id']) ? ['s.folder_id = ?', (int)$q['folder_id']] : (!empty($q['file_id']) ? ['s.file_id = ?', (int)$q['file_id']] : ['s.user_id = ?', $uid]);
         // Include the shared item's NAME so the list shows what's shared, not just
         // the opaque token.
         $stmt = Database::pdo()->prepare(
             'SELECT s.*, '
+            . '  (SELECT name FROM users WHERE id = s.user_id) AS creator_name, '
             . '  (SELECT name FROM folders WHERE id = s.folder_id) AS folder_name, '
             . '  (SELECT name FROM files   WHERE id = s.file_id)   AS file_name, '
             . '  (SELECT COUNT(*) FROM share_selections WHERE share_id = s.id AND submitted_at IS NOT NULL) AS selection_count, '
             . "  (SELECT COUNT(*) FROM share_events WHERE share_id = s.id AND type IN ('download', 'zip')) AS download_count, "
             . "  (SELECT MAX(created_at) FROM share_events WHERE share_id = s.id AND type = 'view') AS last_view_at, "
             . '  (SELECT COUNT(*) FROM files fx WHERE s.notified_at IS NOT NULL AND fx.folder_id = s.folder_id AND fx.deleted_at IS NULL AND fx.created_at > s.notified_at) AS new_since_mail '
-            . 'FROM share_links s WHERE s.user_id = ? ORDER BY s.created_at DESC'
+            . "FROM share_links s WHERE $where ORDER BY s.created_at DESC"
         );
-        $stmt->execute([$uid]);
-        return Json::ok($res, ['shares' => $stmt->fetchAll()]);
+        $stmt->execute([$arg]);
+        $rows = array_values(array_filter($stmt->fetchAll(), fn($r) => self::canManage($uid, $r)));
+        return Json::ok($res, ['shares' => array_map(fn($r) => $r + ['mine' => (int)$r['user_id'] === $uid], $rows)]);
     }
 
     public static function create(Request $req, Response $res): Response
@@ -359,6 +398,7 @@ final class ShareRoutes
         $folder = isset($b['folder_id']) ? (int)$b['folder_id'] : null;
         $file = isset($b['file_id']) ? (int)$b['file_id'] : null;
         if (!$folder && !$file) return Json::err($res, 'folder_id or file_id required', 422);
+        if (($folder && !InternalShareRoutes::accessibleFolder($uid, $folder)) || ($file && !InternalShareRoutes::accessibleFile($uid, $file))) return Json::err($res, 'Not found', 404); // only what you can open
         if (FolderRoutes::encGuard($folder, $file)) return Json::err($res, 'Verschlüsselte Ordner können nicht geteilt werden', 422, 'encrypted');
 
         $token = Auth::randomToken(24);
@@ -369,21 +409,20 @@ final class ShareRoutes
         $gallery = ($folder && !empty($b['gallery'])) ? 1 : 0;
         $showInfo = isset($b['show_info']) ? (int)(bool)$b['show_info'] : 0;
         $showLabels = isset($b['show_labels']) ? (int)(bool)$b['show_labels'] : 1;
+        $showNames = ($folder && !empty($b['show_names'])) ? 1 : 0;
         $cover = ($folder && !empty($b['cover_file_id'])) ? (int)$b['cover_file_id'] : null;
         $selection = ($folder && !empty($b['selection'])) ? 1 : 0;
         $selMax = self::selMax($b['selection_max'] ?? null);
         $label = self::label($b['label'] ?? null);
         if ($passwordHash === null && !empty($b['password_from'])) { // another link to the same thing keeps that link's password
-            $q = Database::pdo()->prepare('SELECT password_hash FROM share_links WHERE id = ? AND user_id = ?');
-            $q->execute([(int)$b['password_from'], $uid]);
-            $passwordHash = $q->fetchColumn() ?: null;
+            $passwordHash = self::managed($uid, (int)$b['password_from'])['password_hash'] ?? null;
         }
 
         $ins = Database::pdo()->prepare(
-            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, cover_file_id, selection, selection_max, lang, label) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO share_links (user_id, folder_id, file_id, token, password_hash, expires_at, allow_download, gallery, show_info, show_labels, show_names, cover_file_id, selection, selection_max, lang, label) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $cover, $selection, $selMax, ($b['lang'] ?? '') === 'en' ? 'en' : null, $label]);
+        $ins->execute([$uid, $folder, $file, $token, $passwordHash, $expires, $allowDownload, $gallery, $showInfo, $showLabels, $showNames, $cover, $selection, $selMax, ($b['lang'] ?? '') === 'en' ? 'en' : null, $label]);
         $id = (int)Database::pdo()->lastInsertId();
 
         // Optional: invite people by email. The frontend passes the fully-built
@@ -411,7 +450,7 @@ final class ShareRoutes
                 'folder_id' => $folder, 'file_id' => $file,
                 'expires_at' => $expires, 'allow_download' => (bool)$allowDownload,
                 'has_password' => $passwordHash !== null, 'gallery' => (bool)$gallery,
-                'show_info' => (bool)$showInfo, 'show_labels' => (bool)$showLabels,
+                'show_info' => (bool)$showInfo, 'show_labels' => (bool)$showLabels, 'show_names' => (bool)$showNames,
                 'selection' => (bool)$selection, 'selection_max' => $selMax,
                 'invited' => $sent,
             ],
@@ -498,9 +537,7 @@ final class ShareRoutes
     {
         $uid = (int)$req->getAttribute('uid');
         $pdo = Database::pdo();
-        $st = $pdo->prepare('SELECT * FROM share_links WHERE id = ? AND user_id = ?');
-        $st->execute([(int)$args['id'], $uid]);
-        $share = $st->fetch();
+        $share = self::managed($uid, (int)$args['id']);
         if (!$share) return Json::err($res, 'Not found', 404);
         if (!\Nyza\RateLimiter::allow('share_notify:' . $uid, 30, 3600)) return Json::err($res, 'Zu viele Mails — bitte später', 429, 'rate_limited');
         $b = (array)$req->getParsedBody();
@@ -543,9 +580,7 @@ final class ShareRoutes
         $uid = (int)$req->getAttribute('uid');
         $id = (int)$args['id'];
         $pdo = Database::pdo();
-        $stmt = $pdo->prepare('SELECT * FROM share_links WHERE id = ? AND user_id = ?');
-        $stmt->execute([$id, $uid]);
-        $share = $stmt->fetch();
+        $share = self::managed($uid, $id);
         if (!$share) return Json::err($res, 'Not found', 404);
 
         $b = (array) $req->getParsedBody();
@@ -556,6 +591,7 @@ final class ShareRoutes
         if (array_key_exists('label', $b)) { $sets[] = 'label = ?'; $params[] = self::label($b['label']); }
         if (array_key_exists('lang', $b)) { $sets[] = 'lang = ?'; $params[] = ($b['lang'] ?? '') === 'en' ? 'en' : null; }
         if (array_key_exists('show_labels', $b)) { $sets[] = 'show_labels = ?'; $params[] = (int)(bool)$b['show_labels']; }
+        if (array_key_exists('show_names', $b)) { $sets[] = 'show_names = ?'; $params[] = ($share['folder_id'] && !empty($b['show_names'])) ? 1 : 0; }
         if (array_key_exists('notify_owner', $b)) { $sets[] = 'notify_owner = ?'; $params[] = !empty($b['notify_owner']) ? 1 : 0; }
         if (array_key_exists('selection', $b)) { $sets[] = 'selection = ?'; $params[] = ($share['folder_id'] && !empty($b['selection'])) ? 1 : 0; }
         if (array_key_exists('selection_max', $b)) { $sets[] = 'selection_max = ?'; $params[] = self::selMax($b['selection_max']); }
@@ -565,11 +601,10 @@ final class ShareRoutes
         elseif (array_key_exists('password', $b) && (string)$b['password'] !== '') { $sets[] = 'password_hash = ?'; $params[] = password_hash((string)$b['password'], PASSWORD_BCRYPT); }
 
         if ($sets) {
-            $params[] = $id; $params[] = $uid;
-            $pdo->prepare('UPDATE share_links SET ' . implode(', ', $sets) . ' WHERE id = ? AND user_id = ?')->execute($params);
+            $params[] = $id;
+            $pdo->prepare('UPDATE share_links SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
         }
-        $stmt->execute([$id, $uid]);
-        $row = $stmt->fetch();
+        $row = self::managed($uid, $id);
         $row['has_password'] = !empty($row['password_hash']);
         return Json::ok($res, ['share' => $row]);
     }
@@ -578,7 +613,7 @@ final class ShareRoutes
     {
         $uid = (int)$req->getAttribute('uid');
         $id = (int)$args['id'];
-        Database::pdo()->prepare('DELETE FROM share_links WHERE id = ? AND user_id = ?')->execute([$id, $uid]);
+        if (self::managed($uid, $id)) Database::pdo()->prepare('DELETE FROM share_links WHERE id = ?')->execute([$id]);
         return Json::ok($res, ['ok' => true]);
     }
 
@@ -605,9 +640,7 @@ final class ShareRoutes
         $uid = (int)$req->getAttribute('uid');
         $id = (int)$args['id'];
         $pdo = Database::pdo();
-        $own = $pdo->prepare('SELECT id FROM share_links WHERE id = ? AND user_id = ?');
-        $own->execute([$id, $uid]);
-        if (!$own->fetch()) return Json::err($res, 'Not found', 404);
+        if (!self::managed($uid, $id)) return Json::err($res, 'Not found', 404);
 
         $stmt = $pdo->prepare(
             'SELECT id, type, file_name, ip, user_agent, created_at FROM share_events '
@@ -717,6 +750,7 @@ final class ShareRoutes
             'gallery' => !empty($share['gallery']),
             'show_info' => !empty($share['show_info']),
             'show_labels' => !isset($share['show_labels']) || !empty($share['show_labels']),
+            'show_names' => !empty($share['show_names']),
             'lang' => ($share['lang'] ?? null) === 'en' ? 'en' : 'de',
             'cover_file_id' => !empty($share['cover_file_id']) ? (int)$share['cover_file_id'] : null,
             'selection' => !empty($share['selection']) && !empty($share['folder_id']),
@@ -739,29 +773,13 @@ final class ShareRoutes
             // nested file being dumped into one flat list with no structure.
             $files = $pdo->prepare('SELECT id, name, kind, size, mime_type, hue, label, taken_at, created_at, has_poster FROM files WHERE folder_id = ? AND deleted_at IS NULL ORDER BY created_at DESC');
             $files->execute([(int)$share['folder_id']]);
-            $sub = $pdo->prepare(
-                'SELECT f.id, f.name, f.tone, '
-                . '(SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS item_count, '
-                . '(SELECT COALESCE(SUM(size),0) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS total_size '
-                . 'FROM folders f WHERE parent_id = ? AND deleted_at IS NULL ORDER BY name'
-            );
-            $sub->execute([(int)$share['folder_id']]);
-
-            // Whole-tree totals for the header summary (recursive).
-            $ids = self::folderTreeIds((int)$share['folder_id']);
-            $place = implode(',', array_fill(0, count($ids), '?'));
-            $totalStmt = $pdo->prepare("SELECT COUNT(*) AS c, COALESCE(SUM(size),0) AS s FROM files WHERE folder_id IN ($place) AND deleted_at IS NULL");
-            $totalStmt->execute($ids);
-            $totals = $totalStmt->fetch();
+            $totals = self::treeTotals((int)$share['folder_id']); // whole tree, for the header summary
 
             $payload['folder'] = $folder ?: null;
             $payload['files'] = $files->fetchAll();
-            $payload['subfolders'] = array_map(static fn($r) => [
-                'id' => (int)$r['id'], 'name' => $r['name'], 'tone' => $r['tone'],
-                'item_count' => (int)$r['item_count'], 'total_size' => (int)$r['total_size'],
-            ], $sub->fetchAll());
-            $payload['total_files'] = (int)($totals['c'] ?? 0);
-            $payload['total_size'] = (int)($totals['s'] ?? 0);
+            $payload['subfolders'] = self::subfolders((int)$share['folder_id']);
+            $payload['total_files'] = $totals['item_count'];
+            $payload['total_size'] = $totals['total_size'];
         } elseif ($share['file_id']) {
             $f = $pdo->prepare('SELECT id, name, kind, size, mime_type, hue, label, taken_at, created_at, has_poster FROM files WHERE id = ?');
             $f->execute([(int)$share['file_id']]);
@@ -792,23 +810,12 @@ final class ShareRoutes
         $f->execute([$fid]);
         $folder = $f->fetch();
 
-        $sub = $pdo->prepare(
-            'SELECT f.id, f.name, f.tone, '
-            . '(SELECT COUNT(*) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS item_count, '
-            . '(SELECT COALESCE(SUM(size),0) FROM files WHERE folder_id = f.id AND deleted_at IS NULL) AS total_size '
-            . 'FROM folders f WHERE parent_id = ? AND deleted_at IS NULL ORDER BY name'
-        );
-        $sub->execute([$fid]);
-
         $files = $pdo->prepare('SELECT id, name, kind, size, mime_type, hue, label, taken_at, created_at, has_poster FROM files WHERE folder_id = ? AND deleted_at IS NULL ORDER BY created_at DESC');
         $files->execute([$fid]);
 
         return Json::ok($res, [
             'folder' => $folder ?: null,
-            'subfolders' => array_map(static fn($r) => [
-                'id' => (int)$r['id'], 'name' => $r['name'], 'tone' => $r['tone'],
-                'item_count' => (int)$r['item_count'], 'total_size' => (int)$r['total_size'],
-            ], $sub->fetchAll()),
+            'subfolders' => self::subfolders($fid),
             'files' => $files->fetchAll(),
         ]);
     }

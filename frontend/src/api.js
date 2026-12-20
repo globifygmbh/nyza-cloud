@@ -308,7 +308,7 @@ export const API = {
   emptyTrash:   () => request('/api/trash/empty', { method: 'POST', body: {} }),
 
   // Shares
-  shares:      () => request('/api/shares'),
+  shares:      (q) => request('/api/shares' + (q ? '?' + new URLSearchParams(q) : '')), // q = { folder_id } / { file_id }: the team's links to it too
   newShare:    (body) => request('/api/shares', { method: 'POST', body }),
   updateShare: (id, body) => request('/api/shares/' + id, { method: 'PATCH', body }),
   deleteShare: (id) => request('/api/shares/' + id, { method: 'DELETE' }),
