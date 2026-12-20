@@ -608,7 +608,7 @@ final class FileRoutes
         return $dateTime;
     }
 
-    private static function makeThumb(string $src, string $dst, string $mime, int $max): bool
+    public static function makeThumb(string $src, string $dst, string $mime, int $max): bool
     {
         try {
             $img = match ($mime) {

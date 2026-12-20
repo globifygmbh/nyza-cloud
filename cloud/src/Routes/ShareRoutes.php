@@ -38,6 +38,7 @@ final class ShareRoutes
         $app->get('/api/s/{token}/zip',      [self::class, 'downloadZip']);
         $app->get('/api/s/{token}/file/{id}',[self::class, 'downloadFile']);
         $app->get('/api/s/{token}/file/{id}/thumb', [self::class, 'fileThumb']);
+        $app->get('/api/og/{kind:s|u|f|sign|portal}/{token:[A-Za-z0-9_-]+}.jpg', [\Nyza\OgImage::class, 'serve']); // link preview banner
         $app->get('/api/s/{token}/file/{id}/comments',  [self::class, 'fileComments']);
         $app->post('/api/s/{token}/file/{id}/comments', [self::class, 'addFileComment']);
         $app->post('/api/s/{token}/extend-request', [self::class, 'extendRequest']);
