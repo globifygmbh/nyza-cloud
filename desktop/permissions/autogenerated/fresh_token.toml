@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fresh-token"
+description = "Enables the fresh_token command without any pre-configured scope."
+commands.allow = ["fresh_token"]
+
+[[permission]]
+identifier = "deny-fresh-token"
+description = "Denies the fresh_token command without any pre-configured scope."
+commands.deny = ["fresh_token"]

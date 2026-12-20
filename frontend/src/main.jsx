@@ -8,7 +8,7 @@ import './nyza.css';
 import { API, BASE, getToken, setToken } from './api.js';
 import { NyzaAmbient, applyAccent } from './system.jsx';
 import { AuthScreen, Dashboard } from './app.jsx';
-import { PublicSharePage, PublicUploadPage, PublicSignPage, PublicFormPage, PublicPortalPage, ResetPasswordPage, CenteredLoader } from './pubpages.jsx';
+import { PublicSharePage, PublicUploadPage, PublicSignPage, PublicFormPage, PublicPortalPage, ResetPasswordPage, CenteredLoader, CenteredMessage } from './pubpages.jsx';
 import { PublicContentPlanPage } from './contentplan.jsx';
 import { ToastHost } from './toast.jsx';
 import { ConfirmHost, ContextMenuHost } from './overlays.jsx';
@@ -72,6 +72,7 @@ function Root() {
   const theme = themeMode === 'system' ? (sysDark ? 'dark' : 'light') : themeMode;
   const [user, setUser] = useState(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [offline, setOffline] = useState(false);
   const [route, setRoute] = useState(getRoute());
 
   useEffect(() => {
@@ -85,13 +86,29 @@ function Root() {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  // Only the server saying this sign-in is gone (401, or the account deleted: 404) signs out. No connection
+  // (offline, server down) keeps it and tries again, so the home-screen app and the Mac app stay signed in.
   useEffect(() => {
     if (route.kind !== 'app') { setAuthChecked(true); return; }
     if (!getToken()) { setAuthChecked(true); return; }
-    API.me()
-      .then((d) => { setUser(d.user); })
-      .catch(() => { setToken(null); })
-      .finally(() => setAuthChecked(true));
+    let live = true, busy = false, timer;
+    const check = () => {
+      if (busy) return;
+      busy = true;
+      clearTimeout(timer);
+      API.me()
+        .then((d) => { if (live) { setUser(d.user); setOffline(false); } })
+        .catch((e) => {
+          if (!live) return;
+          if (e.status === 401 || e.status === 404) { setToken(null); setOffline(false); return; }
+          setOffline(true);
+          timer = setTimeout(check, 5000);
+        })
+        .finally(() => { busy = false; if (live) setAuthChecked(true); });
+    };
+    check();
+    window.addEventListener('online', check);
+    return () => { live = false; clearTimeout(timer); window.removeEventListener('online', check); };
   }, [route.kind]);
 
   // Apply the owner's accent preset once we know the user.
@@ -124,6 +141,9 @@ function Root() {
     return <><NyzaAmbient/><PublicPortalPage token={route.token}/><ToastHost/><ContextMenuHost/></>;
   }
 
+  if (!user && offline) {
+    return <><NyzaAmbient/><CenteredMessage title="Keine Verbindung" desc="Du bleibst angemeldet. Sobald die Cloud wieder erreichbar ist, geht es hier von selbst weiter."/></>;
+  }
   if (!user) {
     return <><NyzaAmbient/><AuthScreen onAuth={(u) => setUser(u)}/><ToastHost/></>;
   }

@@ -300,6 +300,12 @@ impl Client {
         Ok(t)
     }
 
+    /// A new token from the app password, not the kept one (that may be the one that expired).
+    pub fn renew(&self) -> Result<String, Error> {
+        *self.token.lock().unwrap() = None;
+        self.token()
+    }
+
     pub fn call(&self, method: &str, path: &str, body: Body, mut progress: Option<&mut dyn FnMut(u64)>) -> Result<Value, Error> {
         for attempt in 0..2 {
             let t = self.token()?;

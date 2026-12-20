@@ -12,6 +12,36 @@
     var t = window.__TAURI_INTERNALS__;
     return t ? t.invoke(cmd, args || {}) : Promise.reject('no ipc');
   };
+
+  // Stays signed in like any desktop app: a page that lost its sign-in (opened offline, token expired, an older
+  // web that signs out when the network is gone) gets a fresh token from the app password as soon as the cloud
+  // answers, and a page that has one gets a new one twice a day. "Abmelden" clicked in the page is meant: this
+  // window stays signed out (switching in the app menu or a restart signs in again).
+  var OUT = 'nyza.desk.out';
+  var removeItem = Storage.prototype.removeItem;
+  Storage.prototype.removeItem = function (k) {
+    if (k === 'nyza.token' && navigator.userActivation && navigator.userActivation.isActive) {
+      try { sessionStorage.setItem(OUT, '1'); } catch (e) {}
+    }
+    return removeItem.apply(this, arguments);
+  };
+  var renewed = C.token ? Date.now() : 0, asking = false, gone = false;
+  setInterval(function () {
+    var t = null, out = null;
+    try { t = localStorage.getItem('nyza.token'); out = sessionStorage.getItem(OUT); } catch (e) { return; }
+    if (t && out) { sessionStorage.removeItem(OUT); out = null; }
+    var lost = !t && !out;
+    if (lost && Date.now() - (+sessionStorage.getItem('nyza.desk.fix') || 0) < 60000) return; // no reload loop
+    if (asking || gone || !(lost || (t && Date.now() - renewed > 12 * 3600e3))) return;
+    asking = true;
+    invoke('fresh_token').then(function (nt) {
+      renewed = Date.now();
+      localStorage.setItem('nyza.token', nt);
+      if (lost) { sessionStorage.setItem('nyza.desk.fix', String(Date.now())); location.reload(); }
+    }, function (e) {
+      if (e === 'signed_out') gone = true; // the app password was deleted: only signing in again helps
+    }).then(function () { asking = false; });
+  }, 5000);
   // The web keeps the open view per user: {name:'folder', id} in a folder, else somewhere else (= top level).
   var folder = function () {
     try {

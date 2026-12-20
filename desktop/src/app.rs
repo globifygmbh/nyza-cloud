@@ -91,6 +91,29 @@ async fn add_account(app: AppHandle, server: String, email: String, password: St
     Ok(())
 }
 
+/// A fresh token for the cloud the window shows: its page asks when it lost its sign-in (opened offline,
+/// token expired) and twice a day, so the app stays signed in like any desktop app. "signed_out" = the app
+/// password is gone, asking again won't help.
+#[tauri::command]
+async fn fresh_token(app: AppHandle, webview: tauri::Webview) -> Result<String, String> {
+    let client = {
+        let st = app.state::<AppState>();
+        let acc = st.account.lock().unwrap().clone().ok_or("kein Konto")?;
+        let from = webview.url().map(|u| u.origin().ascii_serialization()).unwrap_or_default();
+        if from != origin_of(&acc.server) {
+            return Err("andere Seite".into()); // a token only ever goes to its own cloud
+        }
+        st.engine.client(&acc.id)?
+    };
+    tauri::async_runtime::spawn_blocking(move || client.renew())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| match e {
+            api::Error::Http(401, _) => "signed_out".to_string(),
+            e => e.to_string(),
+        })
+}
+
 // ───── window ─────
 
 fn origin_of(server: &str) -> String {
@@ -116,7 +139,8 @@ fn allow_origin(app: &AppHandle, origin: &str) -> tauri::Result<()> {
                 .permission("allow-clear-list")
                 .permission("allow-upload-job")
                 .permission("allow-cancel-all")
-                .permission("allow-resolve-conflicts"),
+                .permission("allow-resolve-conflicts")
+                .permission("allow-fresh-token"),
         )?;
     }
     Ok(())
@@ -403,7 +427,7 @@ pub fn run() {
             seq: Mutex::default(),
             tray_items: Mutex::default(),
         })
-        .invoke_handler(tauri::generate_handler![tick, toggle_pause, upload_job, cancel_all, resolve_conflicts, retry_failed, clear_list, has_accounts, cancel_add, add_account])
+        .invoke_handler(tauri::generate_handler![tick, toggle_pause, upload_job, cancel_all, resolve_conflicts, retry_failed, clear_list, has_accounts, cancel_add, add_account, fresh_token])
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .setup(|app| {
             TrayIconBuilder::with_id("tray")

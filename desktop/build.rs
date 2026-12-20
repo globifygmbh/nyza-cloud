@@ -11,6 +11,7 @@ fn main() {
         "has_accounts",
         "cancel_add",
         "add_account",
+        "fresh_token",
     ])))
     .expect("tauri build");
 }

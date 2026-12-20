@@ -38,6 +38,12 @@ sagen beim Anmelden „Server kennt die Desktop-App noch nicht“. Dann zuerst n
   (⌘R). Dasselbe steht im Symbol in der Menüleiste unter „Clouds“. Die Anmeldung bleibt über Beenden und
   Neustart gespeichert. Meldest du dich bei einer Cloud noch einmal an, wird sie erneuert und nicht doppelt
   angelegt.
+- **Angemeldet bleiben:** ohne Internet zeigt die Cloud „Keine Verbindung“ und macht von selbst weiter, sobald
+  sie wieder erreichbar ist. Hat die Seite ihre Anmeldung trotzdem verloren (abgelaufen, offline gestartet), holt
+  die App mit dem App-Passwort eine neue, sobald die Cloud antwortet, und lädt die Seite neu. Zweimal am Tag
+  erneuert sie die Anmeldung ohnehin. Abgemeldet ist die App nur, wenn du das App-Passwort in der Cloud
+  löschst oder im App-Menü „Diese Cloud abmelden…“ wählst. „Abmelden“ in der Seite selbst meldet nur dieses
+  Fenster ab, bis du die Cloud im Menü wieder wählst oder die App neu startest.
 - **Hochladen:** Dateien oder ganze Ordner ins Fenster ziehen. Sie landen in dem Ordner, der gerade offen ist,
   außerhalb eines Ordners auf der obersten Ebene. Die Ordnerstruktur wird übernommen. Gibt es einen Ordner
   gleichen Namens schon, wird er weiterverwendet. Gibt es eine Datei schon, fragt die App wie das Web:
